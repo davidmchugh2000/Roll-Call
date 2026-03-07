@@ -1,0 +1,265 @@
+import { useState } from 'react';
+import {
+  View,
+  Text,
+  FlatList,
+  TextInput,
+  TouchableOpacity,
+  Switch,
+  Alert,
+  ActivityIndicator,
+  Image,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { useFriendsStore } from '@/stores/friendsStore';
+import type { GameEntry } from '@/types/bgg';
+
+function thumbUri(url: string): string {
+  if (!url) return '';
+  return url.startsWith('//') ? `https:${url}` : url;
+}
+
+export default function FriendsScreen() {
+  const friends = useFriendsStore((s) => s.friends);
+  const addFriend = useFriendsStore((s) => s.addFriend);
+  const removeFriend = useFriendsStore((s) => s.removeFriend);
+  const toggleFriend = useFriendsStore((s) => s.toggleFriend);
+  const toggleFriendGame = useFriendsStore((s) => s.toggleFriendGame);
+  const syncFriend = useFriendsStore((s) => s.syncFriend);
+
+  const [input, setInput] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [expandedFriends, setExpandedFriends] = useState<Set<string>>(new Set());
+  const [searchByFriend, setSearchByFriend] = useState<Record<string, string>>({});
+
+  const handleAdd = async () => {
+    const username = input.trim();
+    if (!username) return;
+    setAdding(true);
+    try {
+      await addFriend(username);
+      setInput('');
+    } catch {
+      Alert.alert('Error', `Could not load collection for "${username}". Check the username and try again.`);
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleRemove = (username: string) => {
+    Alert.alert(
+      'Remove Friend',
+      `Remove ${username}'s collection from Roll For Game?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: () => removeFriend(username) },
+      ]
+    );
+  };
+
+  const toggleExpanded = (username: string) => {
+    setExpandedFriends((prev) => {
+      const next = new Set(prev);
+      if (next.has(username)) {
+        next.delete(username);
+      } else {
+        next.add(username);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-background">
+      <FlatList
+        data={friends}
+        keyExtractor={(item) => item.username}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
+        ListHeaderComponent={
+          <View className="pt-6 pb-3">
+            <Text className="text-textPrimary text-2xl font-bold mb-1">Friends</Text>
+            <Text className="text-textMuted text-xs mb-4">
+              Add a friend's BGG username to include their collection in your rolls.
+            </Text>
+
+            {/* Add friend input */}
+            <View className="flex-row mb-6" style={{ gap: 8 }}>
+              <TextInput
+                className="flex-1 bg-surface text-textPrimary rounded-xl px-4 py-3 border border-border"
+                placeholder="BGG username…"
+                placeholderTextColor="#737373"
+                value={input}
+                onChangeText={setInput}
+                autoCapitalize="none"
+                autoCorrect={false}
+                onSubmitEditing={handleAdd}
+                returnKeyType="done"
+              />
+              <TouchableOpacity
+                className="bg-primary rounded-xl px-4 items-center justify-center"
+                onPress={handleAdd}
+                disabled={adding || !input.trim()}
+              >
+                {adding ? (
+                  <ActivityIndicator color="#000" size="small" />
+                ) : (
+                  <Text className="text-black font-semibold">Add</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        }
+        ListEmptyComponent={
+          <View className="items-center justify-center px-6 mt-16">
+            <Text className="text-textSecondary text-center">
+              No friends added yet. Enter a BGG username above to share their collection.
+            </Text>
+          </View>
+        }
+        renderItem={({ item }) => {
+          const isExpanded = expandedFriends.has(item.username);
+          const search = searchByFriend[item.username] ?? '';
+          const baseGames = item.games.filter((g) => !g.isExpansion);
+          const filtered = baseGames.filter((g) =>
+            g.title.toLowerCase().includes(search.toLowerCase())
+          );
+
+          return (
+            <View className="mb-3">
+              {/* Friend row */}
+              <View className="bg-surface rounded-xl px-4 py-3 border border-border flex-row items-center">
+                <View className="flex-1">
+                  <Text className="text-textPrimary font-semibold">{item.username}</Text>
+                  <Text className="text-textMuted text-xs mt-0.5">
+                    {item.fetchStatus === 'loading'
+                      ? 'Loading…'
+                      : item.fetchStatus === 'error'
+                      ? 'Error loading collection'
+                      : `${baseGames.length} games`}
+                  </Text>
+                </View>
+
+                {/* Sync */}
+                <TouchableOpacity
+                  className="mr-3"
+                  onPress={() => syncFriend(item.username, true)}
+                  disabled={item.fetchStatus === 'loading'}
+                >
+                  {item.fetchStatus === 'loading' ? (
+                    <ActivityIndicator color="#06B6D4" size="small" />
+                  ) : (
+                    <Text className="text-primary text-xs font-semibold">Sync</Text>
+                  )}
+                </TouchableOpacity>
+
+                {/* Include in roll toggle */}
+                <Switch
+                  value={item.enabled}
+                  onValueChange={() => toggleFriend(item.username)}
+                  trackColor={{ false: '#262626', true: '#06B6D4' }}
+                  thumbColor="#fff"
+                />
+
+                {/* Remove */}
+                <TouchableOpacity onPress={() => handleRemove(item.username)} className="ml-3">
+                  <Text className="text-danger text-lg">✕</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* View games toggle */}
+              {baseGames.length > 0 && (
+                <TouchableOpacity
+                  onPress={() => toggleExpanded(item.username)}
+                  className="flex-row items-center justify-center py-2"
+                >
+                  <Text className="text-primary text-xs font-semibold mr-1">
+                    {isExpanded ? 'Hide games' : `View ${baseGames.length} games`}
+                  </Text>
+                  <Text className="text-primary text-xs">{isExpanded ? '▲' : '▼'}</Text>
+                </TouchableOpacity>
+              )}
+
+              {/* Expanded game list */}
+              {isExpanded && (
+                <View className="mt-1">
+                  {baseGames.length > 6 && (
+                    <TextInput
+                      className="bg-surface text-textPrimary rounded-xl px-4 py-2 mb-2 border border-border text-sm"
+                      placeholder="Search…"
+                      placeholderTextColor="#737373"
+                      value={search}
+                      onChangeText={(v) =>
+                        setSearchByFriend((prev) => ({ ...prev, [item.username]: v }))
+                      }
+                    />
+                  )}
+                  {filtered.map((game) => (
+                    <FriendGameRow
+                      key={game.bggId}
+                      game={game}
+                      onToggle={() => toggleFriendGame(item.username, game.bggId)}
+                    />
+                  ))}
+                  {filtered.length === 0 && (
+                    <Text className="text-textMuted text-xs text-center py-3">No games found.</Text>
+                  )}
+                </View>
+              )}
+            </View>
+          );
+        }}
+      />
+    </SafeAreaView>
+  );
+}
+
+function FriendGameRow({ game, onToggle }: { game: GameEntry; onToggle: () => void }) {
+  const uri = thumbUri(game.thumbnail);
+  const router = useRouter();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#1A1A1A',
+        borderRadius: 12,
+        marginBottom: 4,
+        borderWidth: 1,
+        borderColor: '#2A2A2A',
+        overflow: 'hidden',
+        opacity: game.enabled ? 1 : 0.5,
+      }}
+    >
+      <TouchableOpacity
+        style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+        activeOpacity={0.7}
+        onPress={() => router.push(`/game/${game.bggId}`)}
+      >
+        {uri ? (
+          <Image source={{ uri }} style={{ width: 56, height: 56 }} resizeMode="cover" />
+        ) : (
+          <View style={{ width: 56, height: 56, backgroundColor: '#262626', alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontSize: 20 }}>🎲</Text>
+          </View>
+        )}
+        <View style={{ flex: 1, paddingHorizontal: 12, paddingVertical: 8 }}>
+          <Text className="text-textPrimary font-semibold text-sm" numberOfLines={1}>
+            {game.title}
+          </Text>
+          <Text className="text-textMuted text-xs" style={{ marginTop: 2 }}>
+            {game.averageWeight > 0 ? `${game.complexityLabel} · ` : ''}{game.minPlayers === game.maxPlayers ? `${game.minPlayers} ${game.minPlayers === 1 ? 'player' : 'players'}` : `${game.minPlayers}–${game.maxPlayers} players`}
+          </Text>
+        </View>
+      </TouchableOpacity>
+      <View style={{ justifyContent: 'center', alignSelf: 'center', paddingRight: 8 }}>
+        <Switch
+          value={game.enabled}
+          onValueChange={onToggle}
+          trackColor={{ false: '#262626', true: '#06B6D4' }}
+          thumbColor="#fff"
+        />
+      </View>
+    </View>
+  );
+}

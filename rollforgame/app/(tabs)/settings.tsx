@@ -1,0 +1,297 @@
+import { useState, useRef } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  Alert,
+  Image,
+  PanResponder,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { useCollectionStore } from '@/stores/collectionStore';
+
+export default function SettingsScreen() {
+  const bggUsername = useSettingsStore((s) => s.bggUsername);
+  const bggPassword = useSettingsStore((s) => s.bggPassword);
+  const notRecommendedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
+  const setBggUsername = useSettingsStore((s) => s.setBggUsername);
+  const setBggPassword = useSettingsStore((s) => s.setBggPassword);
+
+  const fetchStatus = useCollectionStore((s) => s.fetchStatus);
+  const syncCollection = useCollectionStore((s) => s.syncCollection);
+  const lastUpdated = useCollectionStore((s) => s.lastUpdated);
+  const errorMessage = useCollectionStore((s) => s.errorMessage);
+  const blacklistedIds = useCollectionStore((s) => s.blacklistedIds);
+  const blacklistedGames = useCollectionStore((s) => s.blacklistedGames);
+  const unblacklistGame = useCollectionStore((s) => s.unblacklistGame);
+
+  const [usernameInput, setUsernameInput] = useState(bggUsername);
+  const [passwordInput, setPasswordInput] = useState(bggPassword);
+
+  const handleSaveAccount = () => {
+    const trimmedUser = usernameInput.trim();
+    if (!trimmedUser) return;
+    setBggUsername(trimmedUser);
+    setBggPassword(passwordInput);
+    syncCollection(trimmedUser, true);
+  };
+
+  const handleClearCache = () => {
+    Alert.alert(
+      'Clear Cache',
+      'This will force a fresh sync next time. Your enabled/disabled states will be preserved.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear',
+          style: 'destructive',
+          onPress: () => syncCollection(bggUsername, true),
+        },
+      ]
+    );
+  };
+
+  const lastUpdatedText = lastUpdated
+    ? `Last synced ${Math.round((Date.now() - lastUpdated) / 60000)} min ago`
+    : 'Never synced';
+
+  return (
+    <SafeAreaView className="flex-1 bg-background">
+      <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+        <View className="px-4 pt-6">
+          <Text className="text-textPrimary text-2xl font-bold mb-6">Settings</Text>
+
+          {/* BGG Account section */}
+          <SectionHeader title="BoardGameGeek Account" />
+          <View className="bg-surface rounded-xl p-4 border border-border mb-6">
+            <Text className="text-textSecondary text-sm mb-2">BGG Username</Text>
+            <TextInput
+              className="bg-background text-textPrimary rounded-xl px-4 py-3 border border-border mb-3"
+              placeholder="your-bgg-username"
+              placeholderTextColor="#737373"
+              value={usernameInput}
+              onChangeText={setUsernameInput}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <Text className="text-textSecondary text-sm mb-2">BGG Password</Text>
+            <TextInput
+              className="bg-background text-textPrimary rounded-xl px-4 py-3 border border-border mb-3"
+              placeholder="your-bgg-password"
+              placeholderTextColor="#737373"
+              value={passwordInput}
+              onChangeText={setPasswordInput}
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry
+            />
+            <TouchableOpacity
+              className="bg-primary rounded-xl px-4 py-3 items-center"
+              onPress={handleSaveAccount}
+            >
+              <Text className="text-black font-semibold">Save & Sync</Text>
+            </TouchableOpacity>
+            <Text className="text-textMuted text-xs mt-2">{lastUpdatedText}</Text>
+            {fetchStatus === 'error' && errorMessage ? (
+              <Text className="text-danger text-xs mt-1 font-mono">{errorMessage}</Text>
+            ) : null}
+          </View>
+
+          {/* Roll settings — coming soon (requires BGG /thing endpoint for weight + poll data) */}
+          <View className="flex-row items-center gap-2 mb-2 ml-1">
+            <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest">Roll Settings</Text>
+            <Text className="text-textMuted text-xs">(coming soon)</Text>
+          </View>
+          <View className="bg-surface rounded-xl p-4 border border-border mb-6" style={{ opacity: 0.4 }} pointerEvents="none">
+            <Text className="text-textSecondary text-sm mb-1">
+              Not Recommended threshold: <Text className="text-textPrimary font-semibold">{notRecommendedThreshold}%</Text>
+            </Text>
+            <Text className="text-textMuted text-xs mb-4">
+              Games where {notRecommendedThreshold}% or more BGG voters rate a player count as "Not
+              Recommended" will be excluded for that count.
+            </Text>
+            <SimpleSlider
+              value={notRecommendedThreshold}
+              min={20}
+              max={60}
+              step={5}
+              onChange={() => {}}
+            />
+            <View className="flex-row justify-between mt-1">
+              <Text className="text-textMuted text-xs">20%</Text>
+              <Text className="text-textMuted text-xs">60%</Text>
+            </View>
+          </View>
+
+          {/* Cache section */}
+          <SectionHeader title="Data" />
+          <View className="bg-surface rounded-xl p-4 border border-border mb-6">
+            <TouchableOpacity
+              className="flex-row items-center justify-between"
+              onPress={handleClearCache}
+              disabled={fetchStatus === 'loading'}
+            >
+              <View>
+                <Text className="text-textPrimary font-semibold">Force Sync Collection</Text>
+                <Text className="text-textMuted text-xs mt-0.5">
+                  Re-fetch your collection from BGG now
+                </Text>
+              </View>
+              <Text className="text-primary text-sm font-semibold">
+                {fetchStatus === 'loading' ? 'Syncing…' : 'Sync'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Excluded Games section */}
+          {blacklistedIds.length > 0 && (
+            <>
+              <SectionHeader title="Excluded Games" />
+              <View className="bg-surface rounded-xl p-4 border border-border mb-6">
+                <Text className="text-textSecondary text-sm mb-3">
+                  These games are permanently excluded and won't return on sync.
+                </Text>
+                {blacklistedIds.map((id) => {
+                  const info = blacklistedGames[id];
+                  const uri = info?.thumbnail?.startsWith('//')
+                    ? `https:${info.thumbnail}`
+                    : info?.thumbnail ?? '';
+                  return (
+                    <View
+                      key={id}
+                      style={{
+                        flexDirection: 'row', alignItems: 'center',
+                        paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#2A2A2A',
+                      }}
+                    >
+                      {uri ? (
+                        <Image source={{ uri }} style={{ width: 40, height: 40, borderRadius: 6, marginRight: 10 }} resizeMode="cover" />
+                      ) : (
+                        <View style={{ width: 40, height: 40, borderRadius: 6, backgroundColor: '#262626', marginRight: 10, alignItems: 'center', justifyContent: 'center' }}>
+                          <Text style={{ fontSize: 18 }}>🎲</Text>
+                        </View>
+                      )}
+                      <Text className="text-textSecondary text-sm flex-1" numberOfLines={1}>
+                        {info?.title ?? id}
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => unblacklistGame(id)}
+                        style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#2A2A2A', marginLeft: 8 }}
+                      >
+                        <Text className="text-primary text-xs font-semibold">Restore</Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+                <TouchableOpacity
+                  className="mt-4 items-center"
+                  onPress={() => {
+                    Alert.alert(
+                      'Clear All Exclusions',
+                      'Restore all excluded games? They will return on your next sync.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Clear All',
+                          onPress: () => blacklistedIds.forEach((id) => unblacklistGame(id)),
+                        },
+                      ]
+                    );
+                  }}
+                >
+                  <Text className="text-danger text-sm font-semibold">Clear All Exclusions</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
+
+          {/* About section */}
+          <SectionHeader title="About" />
+          <View className="bg-surface rounded-xl p-4 border border-border">
+            <Text className="text-textSecondary text-sm">This is a small passion project created since my buddies and I can never decide on a game.</Text>
+            <Text className="text-textSecondary text-sm"></Text>
+            <Text className="text-textSecondary text-sm">Roll For Game v1.0.0</Text>
+            <Text className="text-textMuted text-xs mt-1">
+              Game data provided by BoardGameGeek via the BGG XML API 2.
+            </Text>
+          </View>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function SectionHeader({ title }: { title: string }) {
+  return (
+    <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-2 ml-1">
+      {title}
+    </Text>
+  );
+}
+
+function SimpleSlider({
+  value,
+  min,
+  max,
+  step,
+  onChange,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (v: number) => void;
+}) {
+  const trackWidthRef = useRef(0);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (e) => {
+        if (!trackWidthRef.current) return;
+        const pct = Math.max(0, Math.min(1, e.nativeEvent.locationX / trackWidthRef.current));
+        const v = min + pct * (max - min);
+        onChangeRef.current(Math.max(min, Math.min(max, Math.round(v / step) * step)));
+      },
+      onPanResponderMove: (e) => {
+        if (!trackWidthRef.current) return;
+        const pct = Math.max(0, Math.min(1, e.nativeEvent.locationX / trackWidthRef.current));
+        const v = min + pct * (max - min);
+        onChangeRef.current(Math.max(min, Math.min(max, Math.round(v / step) * step)));
+      },
+    })
+  ).current;
+
+  const pct = (value - min) / (max - min);
+
+  return (
+    <View
+      style={{ height: 40, justifyContent: 'center' }}
+      onLayout={(e) => { trackWidthRef.current = e.nativeEvent.layout.width; }}
+      {...panResponder.panHandlers}
+    >
+      <View style={{ height: 4, backgroundColor: '#2A2A2A', borderRadius: 2 }}>
+        <View style={{ height: 4, width: `${pct * 100}%`, backgroundColor: '#06B6D4', borderRadius: 2 }} />
+      </View>
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: `${pct * 100}%` as any,
+          transform: [{ translateX: -10 }],
+          width: 20,
+          height: 20,
+          backgroundColor: '#06B6D4',
+          borderRadius: 10,
+          top: 10,
+        }}
+      />
+    </View>
+  );
+}

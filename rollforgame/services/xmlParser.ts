@@ -1,0 +1,121 @@
+import { XMLParser } from 'fast-xml-parser';
+import type {
+  BGGCollectionItem,
+  BGGThingItem,
+  BGGLink,
+  PlayerPollEntry,
+  ComplexityLabel,
+} from '@/types/bgg';
+
+const parser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: '_',
+  isArray: (name) =>
+    ['item', 'name', 'link', 'poll', 'result', 'results'].includes(name),
+});
+
+export function complexityLabel(weight: number): ComplexityLabel {
+  if (weight < 2.0) return 'Light';
+  if (weight < 2.5) return 'Medium Light';
+  if (weight < 3.1) return 'Medium';
+  if (weight < 3.8) return 'Medium Heavy';
+  return 'Heavy';
+}
+
+export function parseCollection(xml: string): BGGCollectionItem[] {
+  const parsed = parser.parse(xml);
+  const items = parsed?.items?.item;
+  if (!items || !Array.isArray(items)) return [];
+
+  return items.map((item: any): BGGCollectionItem => {
+    const nameEl = Array.isArray(item.name) ? item.name[0] : item.name;
+    return {
+    objectid: String(item._objectid ?? ''),
+    subtype: String(item._subtype ?? 'boardgame'),
+    name: String(nameEl?.['#text'] ?? nameEl ?? ''),
+    yearpublished: String(item.yearpublished ?? '0'),
+    thumbnail: String(item.thumbnail ?? ''),
+    image: String(item.image ?? ''),
+    minplayers: String(item.stats?._minplayers ?? item.minplayers ?? '1'),
+    maxplayers: String(item.stats?._maxplayers ?? item.maxplayers ?? '1'),
+    minplaytime: String(item.stats?._minplaytime ?? item.minplaytime ?? '0'),
+    maxplaytime: String(item.stats?._maxplaytime ?? item.maxplaytime ?? '0'),
+    averageweight: String(
+      item.stats?.rating?.averageweight?._value ??
+      item.stats?.rating?.averageweight ??
+      '0'
+    ),
+    own: item.status?._own === '1' || item.status?._own === 1,
+    };
+  });
+}
+
+export function parseThings(xml: string): BGGThingItem[] {
+  const parsed = parser.parse(xml);
+  const items = parsed?.items?.item;
+  if (!items || !Array.isArray(items)) return [];
+
+  return items.map((item: any): BGGThingItem => {
+    const links: BGGLink[] = (item.link ?? []).map((l: any): BGGLink => ({
+      type: String(l._type ?? ''),
+      id: String(l._id ?? ''),
+      value: String(l._value ?? ''),
+      inbound: l._inbound === 'true',
+    }));
+
+    const playerPollData = parsePlayerPoll(item);
+
+    const names: string[] = (item.name ?? []).map((n: any) =>
+      String(n._value ?? n ?? '')
+    );
+    const primaryName =
+      (item.name ?? []).find((n: any) => n._type === 'primary')?._value ??
+      names[0] ??
+      '';
+
+    return {
+      id: String(item._id ?? ''),
+      type: String(item._type ?? 'boardgame'),
+      thumbnail: String(item.thumbnail ?? ''),
+      image: String(item.image ?? ''),
+      name: primaryName,
+      yearpublished: String(item.yearpublished?._value ?? item.yearpublished ?? '0'),
+      minplayers: String(item.minplayers?._value ?? item.minplayers ?? '1'),
+      maxplayers: String(item.maxplayers?._value ?? item.maxplayers ?? '1'),
+      minplaytime: String(item.minplaytime?._value ?? item.minplaytime ?? '0'),
+      maxplaytime: String(item.maxplaytime?._value ?? item.maxplaytime ?? '0'),
+      description: String(item.description ?? ''),
+      averageweight: String(
+        item.statistics?.ratings?.averageweight?._value ??
+        item.statistics?.ratings?.averageweight ??
+        '0'
+      ),
+      playerPollData,
+      links,
+    };
+  });
+}
+
+function parsePlayerPoll(item: any): PlayerPollEntry[] {
+  const polls: any[] = item.poll ?? [];
+  const playerCountPoll = polls.find(
+    (p: any) => p._name === 'suggested_numplayers'
+  );
+  if (!playerCountPoll) return [];
+
+  const resultGroups: any[] = playerCountPoll.results ?? [];
+  return resultGroups.map((group: any): PlayerPollEntry => {
+    const results: any[] = group.result ?? [];
+    const getVotes = (value: string) =>
+      parseInt(
+        results.find((r: any) => r._value === value)?._numvotes ?? '0',
+        10
+      );
+    return {
+      numPlayers: String(group._numplayers ?? ''),
+      best: getVotes('Best'),
+      recommended: getVotes('Recommended'),
+      notRecommended: getVotes('Not Recommended'),
+    };
+  });
+}
