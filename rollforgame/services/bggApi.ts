@@ -1,66 +1,18 @@
-import { NativeModules } from 'react-native';
-import Constants from 'expo-constants';
 import { parseCollection, parseThings, complexityLabel } from './xmlParser';
 import type { GameEntry, BGGCollectionItem, BGGThingItem } from '@/types/bgg';
+import { BGG_API_TOKEN } from '@/secrets';
 
 const BASE_URL = 'https://boardgamegeek.com/xmlapi2';
-
-// In dev, route /thing through the local proxy (bgg-proxy.js) to bypass Cloudflare TLS blocking.
-// Works on both simulator and real device / Expo Go by finding the Mac's LAN IP.
-function getDevHost(): string {
-  const debuggerHost =
-    (Constants.manifest as any)?.debuggerHost ||
-    (Constants.expoGoConfig as any)?.debuggerHost ||
-    (Constants.manifest2 as any)?.extra?.expoGo?.debuggerHost;
-  if (debuggerHost) {
-    return debuggerHost.split(':')[0];
-  }
-  const scriptURL: string = NativeModules?.SourceCode?.scriptURL ?? '';
-  const match = scriptURL.match(/^(?:https?|exp):\/\/([^:/]+)/);
-  return match?.[1] ?? 'localhost';
-}
-
-const THING_BASE_URL = __DEV__ ? `http://${getDevHost()}:3001/xmlapi2` : BASE_URL;
 const BATCH_SIZE = 20;
 const MAX_RETRIES = 8;
 const RETRY_DELAY_MS = 4000;
 
-let _sessionCookie: string | null = null;
-
-export async function loginBGG(username: string, password: string): Promise<void> {
-  const response = await fetch('https://boardgamegeek.com/login/api/v1', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Origin': 'https://boardgamegeek.com',
-      'Referer': 'https://boardgamegeek.com/login',
-    },
-    body: JSON.stringify({ credentials: { username, password } }),
-  });
-  if (!response.ok) {
-    throw new Error(`BGG login failed (${response.status}) — check your username and password`);
-  }
-  // Extract specific cookies by name using regex (Set-Cookie dates contain commas, can't simple-split)
-  const setCookie = response.headers.get('set-cookie') ?? '';
-  const extract = (name: string) => {
-    const m = setCookie.match(new RegExp(`(?:^|,\\s*)${name}=([^;,\\s]+)`));
-    return m ? `${name}=${m[1]}` : null;
-  };
-  _sessionCookie = ['bggusername', 'bggpassword', 'SessionID']
-    .map(extract).filter(Boolean).join('; ');
-}
-
-export function setCredentials(_username: string, _password: string) {
-  // No-op: credentials are managed via loginBGG session cookies
-}
-
 async function fetchBGG(url: string): Promise<string> {
-  const headers: Record<string, string> = {};
-  if (_sessionCookie) headers['Cookie'] = _sessionCookie;
-  // Use a short timeout for local proxy calls so a dead proxy fails fast
-  const timeoutMs = url.includes('localhost') || url.match(/https?:\/\/192\./) ? 15000 : 30000;
+  const headers: Record<string, string> = {
+    'Authorization': `Bearer ${BGG_API_TOKEN}`,
+  };
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), 30000);
   let response: Response;
   try {
     response = await fetch(url, { headers, signal: controller.signal });
@@ -73,7 +25,7 @@ async function fetchBGG(url: string): Promise<string> {
     throw new Error(`BGG returned HTML (status ${response.status}) — possibly Cloudflare blocked`);
   }
   if (response.status === 401) {
-    throw new Error('BGG authentication failed — enter your password in Settings and save');
+    throw new Error('BGG authentication failed — check your BGG token');
   }
   return text;
 }
@@ -81,7 +33,6 @@ async function fetchBGG(url: string): Promise<string> {
 async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<string> {
   for (let attempt = 0; attempt <= retries; attempt++) {
     const xml = await fetchBGG(url);
-
     if (xml.includes('Your request for this collection has been accepted')) {
       if (attempt < retries) {
         await delay(RETRY_DELAY_MS);
@@ -89,7 +40,6 @@ async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<strin
       }
       throw new Error('BGG collection still queued after max retries');
     }
-
     return xml;
   }
   throw new Error('BGG fetch failed after max retries');
@@ -116,7 +66,7 @@ export async function fetchThingDetails(ids: string[]): Promise<BGGThingItem[]> 
 
   for (let i = 0; i < ids.length; i += BATCH_SIZE) {
     const batch = ids.slice(i, i + BATCH_SIZE);
-    const url = `${THING_BASE_URL}/thing?id=${batch.join(',')}&stats=1`;
+    const url = `${BASE_URL}/thing?id=${batch.join(',')}&stats=1`;
     try {
       const xml = await fetchWithRetry(url);
       results.push(...parseThings(xml));

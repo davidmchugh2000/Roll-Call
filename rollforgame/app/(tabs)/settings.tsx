@@ -7,6 +7,7 @@ import {
   ScrollView,
   Alert,
   Image,
+  Linking,
   PanResponder,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,10 +16,9 @@ import { useCollectionStore } from '@/stores/collectionStore';
 
 export default function SettingsScreen() {
   const bggUsername = useSettingsStore((s) => s.bggUsername);
-  const bggPassword = useSettingsStore((s) => s.bggPassword);
   const notRecommendedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
   const setBggUsername = useSettingsStore((s) => s.setBggUsername);
-  const setBggPassword = useSettingsStore((s) => s.setBggPassword);
+  const setNotRecommendedThreshold = useSettingsStore((s) => s.setNotRecommendedThreshold);
 
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
@@ -29,13 +29,11 @@ export default function SettingsScreen() {
   const unblacklistGame = useCollectionStore((s) => s.unblacklistGame);
 
   const [usernameInput, setUsernameInput] = useState(bggUsername);
-  const [passwordInput, setPasswordInput] = useState(bggPassword);
 
   const handleSaveAccount = () => {
     const trimmedUser = usernameInput.trim();
     if (!trimmedUser) return;
     setBggUsername(trimmedUser);
-    setBggPassword(passwordInput);
     syncCollection(trimmedUser, true);
   };
 
@@ -77,17 +75,6 @@ export default function SettingsScreen() {
               autoCapitalize="none"
               autoCorrect={false}
             />
-            <Text className="text-textSecondary text-sm mb-2">BGG Password</Text>
-            <TextInput
-              className="bg-background text-textPrimary rounded-xl px-4 py-3 border border-border mb-3"
-              placeholder="your-bgg-password"
-              placeholderTextColor="#737373"
-              value={passwordInput}
-              onChangeText={setPasswordInput}
-              autoCapitalize="none"
-              autoCorrect={false}
-              secureTextEntry
-            />
             <TouchableOpacity
               className="bg-primary rounded-xl px-4 py-3 items-center"
               onPress={handleSaveAccount}
@@ -100,12 +87,9 @@ export default function SettingsScreen() {
             ) : null}
           </View>
 
-          {/* Roll settings — coming soon (requires BGG /thing endpoint for weight + poll data) */}
-          <View className="flex-row items-center gap-2 mb-2 ml-1">
-            <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest">Roll Settings</Text>
-            <Text className="text-textMuted text-xs">(coming soon)</Text>
-          </View>
-          <View className="bg-surface rounded-xl p-4 border border-border mb-6" style={{ opacity: 0.4 }} pointerEvents="none">
+          {/* Roll settings */}
+          <SectionHeader title="Roll Settings" />
+          <View className="bg-surface rounded-xl p-4 border border-border mb-6">
             <Text className="text-textSecondary text-sm mb-1">
               Not Recommended threshold: <Text className="text-textPrimary font-semibold">{notRecommendedThreshold}%</Text>
             </Text>
@@ -118,7 +102,7 @@ export default function SettingsScreen() {
               min={20}
               max={60}
               step={5}
-              onChange={() => {}}
+              onChange={setNotRecommendedThreshold}
             />
             <View className="flex-row justify-between mt-1">
               <Text className="text-textMuted text-xs">20%</Text>
@@ -211,12 +195,15 @@ export default function SettingsScreen() {
           {/* About section */}
           <SectionHeader title="About" />
           <View className="bg-surface rounded-xl p-4 border border-border">
-            <Text className="text-textSecondary text-sm">This is a small passion project created since my buddies and I can never decide on a game.</Text>
-            <Text className="text-textSecondary text-sm"></Text>
-            <Text className="text-textSecondary text-sm">Roll For Game v1.0.0</Text>
-            <Text className="text-textMuted text-xs mt-1">
-              Game data provided by BoardGameGeek via the BGG XML API 2.
-            </Text>
+            <Text className="text-textSecondary text-sm">A small passion project — because my buddies and I can never decide on a game.</Text>
+            <Text className="text-textSecondary text-sm mt-2">Roll For Game v1.0.0</Text>
+            <TouchableOpacity className="mt-4 items-center" onPress={() => Linking.openURL('https://boardgamegeek.com')}>
+              <Image
+                source={require('@/assets/powered-by-bgg.png')}
+                style={{ width: 160, height: 50 }}
+                resizeMode="contain"
+              />
+            </TouchableOpacity>
           </View>
         </View>
       </ScrollView>

@@ -210,9 +210,14 @@ export default function GameDetailScreen() {
           {/* BGG poll breakdown */}
           {game.playerPollData.length > 0 && (
             <View className="mb-5">
-              <Text className="text-textSecondary text-sm font-semibold mb-2">
-                Community Player Count Ratings
-              </Text>
+              <View className="flex-row items-center justify-between mb-2">
+                <Text className="text-textSecondary text-sm font-semibold">Community Player Count</Text>
+                <View className="flex-row gap-3">
+                  <Text className="text-xs" style={{ color: '#10B981' }}>● Best</Text>
+                  <Text className="text-xs" style={{ color: '#06B6D4' }}>● Rec</Text>
+                  <Text className="text-xs" style={{ color: '#EF4444' }}>● Not Rec</Text>
+                </View>
+              </View>
               {game.playerPollData.map((poll) => {
                 const total = poll.best + poll.recommended + poll.notRecommended;
                 if (total === 0) return null;
@@ -220,17 +225,12 @@ export default function GameDetailScreen() {
                 const recPct = Math.round((poll.recommended / total) * 100);
                 const notRecPct = Math.round((poll.notRecommended / total) * 100);
                 return (
-                  <View key={poll.numPlayers} className="mb-3">
-                    <Text className="text-textMuted text-xs mb-1">{poll.numPlayers} players</Text>
-                    <View className="flex-row h-4 rounded-full overflow-hidden bg-surfaceAlt">
+                  <View key={poll.numPlayers} className="flex-row items-center mb-1.5 gap-2">
+                    <Text className="text-textMuted text-xs w-6 text-right">{poll.numPlayers}</Text>
+                    <View className="flex-1 flex-row h-3 rounded-full overflow-hidden bg-surfaceAlt">
                       {bestPct > 0 && <View style={{ width: `${bestPct}%`, backgroundColor: '#10B981' }} />}
                       {recPct > 0 && <View style={{ width: `${recPct}%`, backgroundColor: '#06B6D4' }} />}
                       {notRecPct > 0 && <View style={{ width: `${notRecPct}%`, backgroundColor: '#EF4444' }} />}
-                    </View>
-                    <View className="flex-row gap-3 mt-1">
-                      <Text className="text-xs" style={{ color: '#10B981' }}>Best {bestPct}%</Text>
-                      <Text className="text-xs" style={{ color: '#06B6D4' }}>Rec {recPct}%</Text>
-                      <Text className="text-xs" style={{ color: '#EF4444' }}>Not Rec {notRecPct}%</Text>
                     </View>
                   </View>
                 );

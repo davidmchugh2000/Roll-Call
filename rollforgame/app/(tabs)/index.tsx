@@ -255,9 +255,6 @@ export default function RollScreen() {
               );
             })}
           </View>
-          <Text className="text-textMuted text-xs mb-3">
-            Works for games with a complexity override set. BGG weight data coming soon.
-          </Text>
 
           {/* Play time */}
           <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
