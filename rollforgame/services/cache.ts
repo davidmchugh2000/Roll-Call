@@ -10,6 +10,8 @@ const KEYS = {
   blacklist: '@rfg/blacklist',
   blacklistInfo: '@rfg/blacklistInfo',
   gamePrefs: '@rfg/gamePrefs',
+  manualAdds: '@rfg/manualAdds',
+  removedIds: '@rfg/removedIds',
 };
 
 const STALE_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -116,6 +118,31 @@ export async function loadBlacklistInfo(): Promise<BlacklistInfo> {
   const raw = await AsyncStorage.getItem(KEYS.blacklistInfo);
   if (!raw) return {};
   return JSON.parse(raw) as BlacklistInfo;
+}
+
+// Games the user added by hand (not in their BGG collection), keyed by bggId.
+export type ManualAdds = Record<string, GameEntry>;
+
+export async function saveManualAdds(adds: ManualAdds): Promise<void> {
+  await AsyncStorage.setItem(KEYS.manualAdds, JSON.stringify(adds));
+}
+
+export async function loadManualAdds(): Promise<ManualAdds> {
+  const raw = await AsyncStorage.getItem(KEYS.manualAdds);
+  if (!raw) return {};
+  return JSON.parse(raw) as ManualAdds;
+}
+
+// Games the user removed from their collection in the app (kept hidden even
+// though BGG still lists them).
+export async function saveRemovedIds(ids: string[]): Promise<void> {
+  await AsyncStorage.setItem(KEYS.removedIds, JSON.stringify(ids));
+}
+
+export async function loadRemovedIds(): Promise<string[]> {
+  const raw = await AsyncStorage.getItem(KEYS.removedIds);
+  if (!raw) return [];
+  return JSON.parse(raw) as string[];
 }
 
 export async function clearUserData(username: string): Promise<void> {

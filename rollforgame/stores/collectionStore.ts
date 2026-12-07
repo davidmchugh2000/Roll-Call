@@ -21,14 +21,22 @@ import {
   loadBlacklistInfo,
   saveGamePrefs,
   loadGamePrefs,
+  saveManualAdds,
+  loadManualAdds,
+  saveRemovedIds,
+  loadRemovedIds,
   type BlacklistInfo,
+  type ManualAdds,
 } from '@/services/cache';
+import { buildCollection, enabledStatesOf } from '@/services/collectionMerge';
 
 type CollectionStore = {
   games: GameEntry[];
   blacklistedIds: string[];
   blacklistedGames: BlacklistInfo;
   gamePrefs: Record<string, GamePref>;
+  manualAdds: ManualAdds;
+  removedIds: string[];
   fetchStatus: 'idle' | 'loading' | 'success' | 'error' | 'queued';
   errorMessage: string | null;
   lastUpdated: number | null;
@@ -59,32 +67,35 @@ export const useCollectionStore = create<CollectionStore>((set, get) => ({
   blacklistedIds: [],
   blacklistedGames: {},
   gamePrefs: {},
+  manualAdds: {},
+  removedIds: [],
   fetchStatus: 'idle',
   errorMessage: null,
   lastUpdated: null,
 
   loadFromCache: async (username) => {
-    const [cached, enabledStates, blacklistedIds, blacklistedGames, gamePrefs, age] = await Promise.all([
-      loadCollection(username),
-      loadEnabledStates(),
-      loadBlacklist(),
-      loadBlacklistInfo(),
-      loadGamePrefs(),
-      getCollectionAge(username),
-    ]);
+    const [cached, enabledStates, blacklistedIds, blacklistedGames, gamePrefs, manualAdds, removedIds, age] =
+      await Promise.all([
+        loadCollection(username),
+        loadEnabledStates(),
+        loadBlacklist(),
+        loadBlacklistInfo(),
+        loadGamePrefs(),
+        loadManualAdds(),
+        loadRemovedIds(),
+        getCollectionAge(username),
+      ]);
 
-    set({ blacklistedIds, blacklistedGames, gamePrefs });
-
-    if (cached) {
-      const blacklistSet = new Set(blacklistedIds);
-      const merged = cached
-        .filter((g) => !blacklistSet.has(g.bggId))
-        .map((g) => ({
-          ...g,
-          enabled: enabledStates[g.bggId] ?? g.enabled,
-        }));
-      set({ games: merged, lastUpdated: age ? Date.now() - age : null });
-    }
+    const games = buildCollection(cached ?? [], { enabledStates, blacklistedIds, removedIds, manualAdds });
+    set({
+      blacklistedIds,
+      blacklistedGames,
+      gamePrefs,
+      manualAdds,
+      removedIds,
+      games,
+      lastUpdated: age != null ? Date.now() - age : null,
+    });
   },
 
   syncCollection: async (username, force = false) => {
@@ -97,7 +108,9 @@ export const useCollectionStore = create<CollectionStore>((set, get) => ({
 
     try {
       const enabledStates = await loadEnabledStates();
-      const existingMap = new Map(get().games.map((g) => [g.bggId, g]));
+      // Details we already have, including games the user has hidden.
+      const saved = (await loadCollection(username)) ?? [];
+      const existingMap = new Map([...saved, ...get().games].map((g) => [g.bggId, g]));
 
       const [baseItems, expansionItems] = await Promise.all([
         fetchCollection(username),
@@ -110,26 +123,18 @@ export const useCollectionStore = create<CollectionStore>((set, get) => ({
 
       // Never replace a good collection with an empty one: BGG sometimes
       // answers with an empty list while it is having problems.
-      if (allItems.length === 0 && existingMap.size > 0) {
+      if (allItems.length === 0 && saved.length > 0) {
         throw new Error('BGG returned an empty collection. Keeping your saved games.');
       }
       const detailsComplete = hasAllDetails(ids, thingDetails, existingMap);
 
-      const blacklistSet = new Set(get().blacklistedIds);
-      const games = mergeCollectionWithDetails(
-        allItems,
-        thingDetails,
-        'own',
-        undefined,
-        existingMap
-      )
-        .filter((g) => !blacklistSet.has(g.bggId))
-        .map((g) => ({
-          ...g,
-          enabled: enabledStates[g.bggId] ?? g.enabled,
-        }));
+      const synced = mergeCollectionWithDetails(allItems, thingDetails, 'own', undefined, existingMap);
+      // Save BGG's list as-is; the user's own changes are stored separately
+      // and applied on top, so they survive every sync and restart.
+      await saveCollection(username, synced, detailsComplete);
 
-      await saveCollection(username, games, detailsComplete);
+      const { blacklistedIds, removedIds, manualAdds } = get();
+      const games = buildCollection(synced, { enabledStates, blacklistedIds, removedIds, manualAdds });
       set({ games, fetchStatus: 'success', lastUpdated: Date.now() });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';
@@ -149,10 +154,15 @@ export const useCollectionStore = create<CollectionStore>((set, get) => ({
 
   removeGame: async (bggId) => {
     const games = get().games.filter((g) => g.bggId !== bggId);
-    set({ games });
-
-    const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-    await saveEnabledStates(states);
+    const removedIds = [...get().removedIds.filter((id) => id !== bggId), bggId];
+    const manualAdds = { ...get().manualAdds };
+    delete manualAdds[bggId];
+    set({ games, removedIds, manualAdds });
+    await Promise.all([
+      saveRemovedIds(removedIds),
+      saveManualAdds(manualAdds),
+      saveEnabledStates(enabledStatesOf(games)),
+    ]);
   },
 
   blacklistGame: async (bggId) => {
@@ -200,10 +210,14 @@ export const useCollectionStore = create<CollectionStore>((set, get) => ({
     const existing = get().games.find((g) => g.bggId === game.bggId);
     if (existing) return;
     const games = [...get().games, game];
-    set({ games });
-
-    const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-    await saveEnabledStates(states);
+    const removedIds = get().removedIds.filter((id) => id !== game.bggId);
+    const manualAdds = { ...get().manualAdds, [game.bggId]: game };
+    set({ games, removedIds, manualAdds });
+    await Promise.all([
+      saveRemovedIds(removedIds),
+      saveManualAdds(manualAdds),
+      saveEnabledStates(enabledStatesOf(games)),
+    ]);
   },
 
   setEnabledForAll: async (enabled) => {
