@@ -12,6 +12,20 @@ export const DETAILS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_CACHED = 100;
 const MAX_DESCRIPTION = 4000;
 const MAX_NAMES = 6;
+/**
+ * How long to wait for BGG in total. fetchThingDetails retries for minutes
+ * when offline; screens should hear about a failure well before that. A guess.
+ */
+export const FETCH_TIMEOUT_MS = 12000;
+
+export type CatalogDetailsErrorKind = 'invalid' | 'timeout' | 'failed';
+
+export class CatalogDetailsError extends Error {
+  constructor(message: string, public readonly kind: CatalogDetailsErrorKind) {
+    super(message);
+    this.name = 'CatalogDetailsError';
+  }
+}
 
 export type CatalogDetails = {
   id: string;
@@ -97,7 +111,8 @@ export function playerCountSummary(
 ): { bestWith: string[]; recommendedWith: string[] } {
   const bestWith: string[] = [];
   const recommendedWith: string[] = [];
-  for (const p of poll) {
+  for (const p of poll ?? []) {
+    if (!p) continue;
     const total = p.best + p.recommended + p.notRecommended;
     if (total < minVotes) continue;
     if (p.best >= p.recommended && p.best >= p.notRecommended) bestWith.push(p.numPlayers);
@@ -106,36 +121,63 @@ export function playerCountSummary(
   return { bestWith, recommendedWith };
 }
 
-const int = (s: string, fallback = 0) => {
-  const n = parseInt(s, 10);
+const int = (s: unknown, fallback = 0) => {
+  const n = parseInt(String(s ?? ''), 10);
   return Number.isFinite(n) ? n : fallback;
 };
 
+/** A count or minutes: never negative. */
+const count = (s: unknown) => Math.max(0, int(s));
+
+/** Ranges sometimes arrive backwards (min above max). */
+function ordered(a: number, b: number): [number, number] {
+  return b > 0 && a > b ? [b, a] : [a, b];
+}
+
 export function toCatalogDetails(thing: BGGThingItem): CatalogDetails {
-  const weight = parseFloat(thing.averageweight) || 0;
+  const weight = Math.max(0, parseFloat(thing.averageweight) || 0);
+  const links = Array.isArray(thing.links) ? thing.links.filter(Boolean) : [];
   const linkNames = (type: string) =>
-    thing.links.filter((l) => l.type === type && !l.inbound).slice(0, MAX_NAMES).map((l) => l.value);
-  const base = thing.links.find((l) => l.type === 'boardgameexpansion' && l.inbound);
+    links.filter((l) => l.type === type && !l.inbound).slice(0, MAX_NAMES).map((l) => String(l.value ?? ''));
+  const base = links.find((l) => l.type === 'boardgameexpansion' && l.inbound);
+  const [minPlayers, maxPlayers] = ordered(count(thing.minplayers), count(thing.maxplayers));
+  const [minPlaytime, maxPlaytime] = ordered(count(thing.minplaytime), count(thing.maxplaytime));
+  const name = Array.isArray(thing.name) ? thing.name[0] : thing.name;
   return {
-    id: thing.id,
-    name: Array.isArray(thing.name) ? thing.name[0] ?? '' : thing.name,
+    id: String(thing.id),
+    name: typeof name === 'string' ? name : '',
     year: int(thing.yearpublished),
-    image: thing.image,
-    thumbnail: thing.thumbnail,
-    minPlayers: int(thing.minplayers),
-    maxPlayers: int(thing.maxplayers),
-    minPlaytime: int(thing.minplaytime),
-    maxPlaytime: int(thing.maxplaytime),
+    image: typeof thing.image === 'string' ? thing.image : '',
+    thumbnail: typeof thing.thumbnail === 'string' ? thing.thumbnail : '',
+    minPlayers,
+    maxPlayers,
+    minPlaytime,
+    maxPlaytime,
     weight,
     complexity: weight > 0 ? complexityLabel(weight) : null,
-    description: trimText(decodeEntities(thing.description), MAX_DESCRIPTION),
-    ...playerCountSummary(thing.playerPollData),
+    description: trimText(decodeEntities(typeof thing.description === 'string' ? thing.description : ''), MAX_DESCRIPTION),
+    ...playerCountSummary(Array.isArray(thing.playerPollData) ? thing.playerPollData : []),
     designers: linkNames('boardgamedesigner'),
     categories: linkNames('boardgamecategory'),
     mechanics: linkNames('boardgamemechanic'),
     isExpansion: thing.type === 'boardgameexpansion',
-    baseGame: base ? { id: base.id, name: base.value } : null,
+    baseGame: base ? { id: String(base.id), name: String(base.value ?? '') } : null,
   };
+}
+
+/** True when a value read back from the device cache has the shape the page relies on. */
+export function isCatalogDetails(v: unknown): v is CatalogDetails {
+  if (typeof v !== 'object' || v === null) return false;
+  const d = v as Record<string, unknown>;
+  return (
+    typeof d.id === 'string' &&
+    typeof d.name === 'string' &&
+    typeof d.description === 'string' &&
+    typeof d.image === 'string' &&
+    ['year', 'minPlayers', 'maxPlayers', 'minPlaytime', 'maxPlaytime', 'weight'].every((k) => typeof d[k] === 'number') &&
+    ['bestWith', 'recommendedWith', 'designers', 'categories', 'mechanics'].every((k) => Array.isArray(d[k])) &&
+    typeof d.isExpansion === 'boolean'
+  );
 }
 
 export function formatPlayers(min: number, max: number): string {
@@ -151,28 +193,60 @@ export function formatPlaytime(min: number, max: number): string {
   return `${min}–${max} min`;
 }
 
-async function fetchCatalogDetails(id: string): Promise<CatalogDetails> {
-  // fetchThingDetails logs and swallows errors, returning nothing.
-  const [thing] = await fetchThingDetails([id]);
-  if (!thing) throw new Error('Could not load this game from BGG');
-  return toCatalogDetails(thing);
+const isGameId = (id: string) => /^\d{1,9}$/.test(id);
+
+async function fetchCatalogDetails(id: string, timeoutMs: number): Promise<CatalogDetails> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new CatalogDetailsError('BGG took too long to answer', 'timeout')), timeoutMs);
+  });
+  // fetchThingDetails logs and swallows errors, returning nothing, and it can
+  // keep retrying after the deadline passes (its result is then ignored).
+  const request = (async () => fetchThingDetails([id]))();
+  request.catch(() => undefined);
+  try {
+    const things = await Promise.race([request, deadline]);
+    const thing = Array.isArray(things) ? things.find((t) => t && String(t.id) === id) : undefined;
+    if (!thing) throw new CatalogDetailsError('Could not load this game from BGG', 'failed');
+    const details = toCatalogDetails(thing);
+    // A game with no name is a broken response, not something to keep for a week.
+    if (!details.name.trim()) throw new CatalogDetailsError('BGG sent a game without a name', 'failed');
+    return details;
+  } catch (err) {
+    if (err instanceof CatalogDetailsError) throw err;
+    throw new CatalogDetailsError(err instanceof Error ? err.message : 'Could not load this game from BGG', 'failed');
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const detailsCache = createDeviceCache<CatalogDetails>('bggThing/v1', {
   ttlMs: DETAILS_TTL_MS,
   maxEntries: MAX_CACHED,
+  validate: isCatalogDetails,
 });
 
 /** Whatever is cached for a game, fresh or not, without touching the network. */
 export async function getCachedCatalogDetails(id: string): Promise<CatalogDetails | null> {
+  if (!isGameId(id)) return null;
   return (await detailsCache.get(id))?.value ?? null;
 }
 
 /**
- * Details for a game, from the device cache when under a week old. Offline,
- * BGG requests retry for a while before giving up, so screens should show
- * getCachedCatalogDetails() first and call this in the background.
+ * Details for a game, from the device cache when under a week old. Gives up
+ * after FETCH_TIMEOUT_MS; a failed or malformed answer is never cached, and
+ * older cached details come back marked stale instead. Offline, BGG requests
+ * retry for a while in the background, so screens should show
+ * getCachedCatalogDetails() first and call this alongside.
  */
-export function getCatalogDetails(id: string, opts: { force?: boolean } = {}): Promise<Fetched<CatalogDetails>> {
-  return cachedFetch(detailsCache, id, () => fetchCatalogDetails(id), opts);
+export async function getCatalogDetails(
+  id: string,
+  opts: { force?: boolean; timeoutMs?: number } = {}
+): Promise<Fetched<CatalogDetails>> {
+  // BGG ids are plain integers; anything else is a mangled deep link and
+  // would otherwise be pasted into the request URL.
+  if (!isGameId(id)) throw new CatalogDetailsError(`Not a BGG game id: ${id}`, 'invalid');
+  return cachedFetch(detailsCache, id, () => fetchCatalogDetails(id, opts.timeoutMs ?? FETCH_TIMEOUT_MS), {
+    force: opts.force,
+  });
 }

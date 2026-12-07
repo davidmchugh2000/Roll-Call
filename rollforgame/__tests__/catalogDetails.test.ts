@@ -7,6 +7,9 @@ import {
   formatPlaytime,
   getCatalogDetails,
   getCachedCatalogDetails,
+  isCatalogDetails,
+  CatalogDetailsError,
+  FETCH_TIMEOUT_MS,
 } from '@/services/catalogDetails';
 import { fetchThingDetails } from '@/services/bggApi';
 import { thingItem } from './helpers/fixtures';
@@ -141,5 +144,149 @@ describe('getCatalogDetails', () => {
     const res = await getCatalogDetails('13', { force: true });
     expect(res.stale).toBe(true);
     expect(res.value.name).toBe('Catan');
+  });
+});
+
+describe('toCatalogDetails with odd data', () => {
+  it('copes with missing fields', () => {
+    const odd = {
+      id: '5',
+      type: 'boardgame',
+      name: undefined,
+      description: undefined,
+      links: undefined,
+      playerPollData: undefined,
+      image: undefined,
+      thumbnail: undefined,
+      yearpublished: undefined,
+      minplayers: 'x',
+      maxplayers: '-3',
+      minplaytime: undefined,
+      maxplaytime: undefined,
+      averageweight: 'NaN',
+    } as unknown as Parameters<typeof toCatalogDetails>[0];
+    expect(toCatalogDetails(odd)).toMatchObject({
+      id: '5',
+      name: '',
+      description: '',
+      image: '',
+      thumbnail: '',
+      year: 0,
+      minPlayers: 0,
+      maxPlayers: 0,
+      weight: 0,
+      complexity: null,
+      designers: [],
+      bestWith: [],
+      baseGame: null,
+    });
+  });
+
+  it('puts backwards ranges the right way round', () => {
+    const d = toCatalogDetails(thingItem('5', { minplayers: '6', maxplayers: '2', minplaytime: '90', maxplaytime: '30' }));
+    expect([d.minPlayers, d.maxPlayers, d.minPlaytime, d.maxPlaytime]).toEqual([2, 6, 30, 90]);
+  });
+
+  it('uses the first name when BGG gives several', () => {
+    expect(toCatalogDetails(thingItem('5', { name: ['A', 'B'] })).name).toBe('A');
+  });
+});
+
+describe('isCatalogDetails', () => {
+  it('accepts real details and rejects other shapes', () => {
+    const good = toCatalogDetails(thingItem('5'));
+    expect(isCatalogDetails(good)).toBe(true);
+    for (const bad of [null, 'x', [], {}, { ...good, bestWith: null }, { ...good, year: '2020' }, { ...good, name: 5 }]) {
+      expect(isCatalogDetails(bad)).toBe(false);
+    }
+  });
+});
+
+describe('getCatalogDetails failures', () => {
+  const keys = async () => (await AsyncStorage.getAllKeys()).filter((k) => k.includes('bggThing'));
+  const kindOf = async (p: Promise<unknown>) => {
+    try {
+      await p;
+    } catch (e) {
+      return (e as CatalogDetailsError).kind;
+    }
+    return 'resolved';
+  };
+
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    fetchThings.mockReset();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('rejects ids that are not BGG ids without calling BGG', async () => {
+    for (const id of ['', 'abc', '13,14', '13&type=x', '1/2', '1.5']) {
+      expect(await kindOf(getCatalogDetails(id))).toBe('invalid');
+      expect(await getCachedCatalogDetails(id)).toBeNull();
+    }
+    expect(fetchThings).not.toHaveBeenCalled();
+  });
+
+  it('fails and caches nothing when BGG returns no items', async () => {
+    fetchThings.mockResolvedValue([]);
+    expect(await kindOf(getCatalogDetails('13'))).toBe('failed');
+    expect(await keys()).toEqual([]);
+  });
+
+  it('fails and caches nothing when the client throws', async () => {
+    fetchThings.mockRejectedValue(new Error('boom'));
+    expect(await kindOf(getCatalogDetails('13'))).toBe('failed');
+    expect(await keys()).toEqual([]);
+  });
+
+  it('ignores an item for a different game', async () => {
+    fetchThings.mockResolvedValue([thingItem('99', { name: 'Other' })]);
+    expect(await kindOf(getCatalogDetails('13'))).toBe('failed');
+    expect(await keys()).toEqual([]);
+  });
+
+  it('picks the right item out of several', async () => {
+    fetchThings.mockResolvedValue([thingItem('99', { name: 'Other' }), thingItem('13', { name: 'Catan' })]);
+    expect((await getCatalogDetails('13')).value.name).toBe('Catan');
+  });
+
+  it('does not cache an item with no name', async () => {
+    fetchThings.mockResolvedValue([thingItem('13', { name: '' })]);
+    expect(await kindOf(getCatalogDetails('13'))).toBe('failed');
+    expect(await keys()).toEqual([]);
+  });
+
+  it('gives up after the timeout, caches nothing, and ignores a late answer', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick'] });
+    let finish: (v: ReturnType<typeof thingItem>[]) => void = () => undefined;
+    fetchThings.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const result = kindOf(getCatalogDetails('13'));
+    await jest.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS + 1);
+    expect(await result).toBe('timeout');
+    finish([thingItem('13', { name: 'Late' })]);
+    await jest.advanceTimersByTimeAsync(10);
+    expect(await keys()).toEqual([]);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('serves stale details when a refresh times out or fails, and keeps them', async () => {
+    jest.useFakeTimers({ now: 1_000_000, doNotFake: ['nextTick'] });
+    fetchThings.mockResolvedValueOnce([thingItem('13', { name: 'Catan' })]);
+    await getCatalogDetails('13');
+    fetchThings.mockReturnValue(new Promise(() => undefined));
+    const forced = getCatalogDetails('13', { force: true });
+    await jest.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS + 1);
+    expect(await forced).toMatchObject({ stale: true, value: { name: 'Catan' } });
+    fetchThings.mockResolvedValue([]);
+    expect(await getCatalogDetails('13', { force: true })).toMatchObject({ stale: true, value: { name: 'Catan' } });
+  });
+
+  it('ignores corrupt cached details and fetches again', async () => {
+    await AsyncStorage.setItem('@rfg/cache/bggThing/v1/13', JSON.stringify({ savedAt: Date.now(), value: { name: 5 } }));
+    expect(await getCachedCatalogDetails('13')).toBeNull();
+    fetchThings.mockResolvedValue([thingItem('13', { name: 'Catan' })]);
+    const res = await getCatalogDetails('13');
+    expect(res.value.name).toBe('Catan');
+    expect(fetchThings).toHaveBeenCalledTimes(1);
   });
 });
