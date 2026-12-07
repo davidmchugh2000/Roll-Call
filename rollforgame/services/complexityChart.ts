@@ -249,9 +249,46 @@ export function chartSummary(name: string, weight: number, dots: ShelfGame[]): s
   return `Effort to learn rises steeply with BGG complexity. ${name} sits at ${weight.toFixed(2)}, ${where} the curve: ${band.words}.${yours}`;
 }
 
-/** Shortens a label for the chart: "Twilight Imperium: Fourth Edition" -> "Twilight Imper…". */
-export function shortName(name: string, max = 15): string {
-  const base = name.split(/[:(–—]/)[0].trim() || name;
+const GENERIC_TAIL = /\s+(?:the\s+)?(?:(?:miniatures|board|card|dice|strategy|party|word|cooperative|co-op)\s+)*game$/i;
+const GENERIC_SUBTITLE =
+  /^(?:the\s+)?(?:(?:miniatures|board|card|dice|strategy|party|word|cooperative|co-op|new|revised|deluxe|anniversary|collector'?s|special|legacy)\s+)*(?:game|edition|version|expansion)?$|^(?:\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|sixth|seventh)\s+edition$|^(?:season|volume|vol\.?|part|chapter)\s+\w+$|\bedition$/i;
+
+/** "Catan (2015 Edition)" -> "Catan"; "X-Wing Miniatures Game" -> "X-Wing"; "The Foo Board Game" -> "The Foo". */
+const clean = (s: string) => {
+  let out = s.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  for (let prev = ''; prev !== out; ) {
+    prev = out;
+    out = out.replace(GENERIC_TAIL, '').trim() || out;
+  }
+  return out;
+};
+
+const lead = (s: string) => s.split(/\s*(?::|\s[–—-]\s)\s*/)[0].trim();
+
+/**
+ * A short label for a chart: the part of the name that tells it apart.
+ * "Star Wars: X-Wing Miniatures Game" -> "X-Wing" (the part after the colon
+ * is the more specific one), "Pandemic Legacy: Season 1" -> "Pandemic
+ * Legacy" (a subtitle that is only an edition or a season is dropped),
+ * "Ticket to Ride: Europe" -> "Ticket to Ride" (the prefix is the longer).
+ * When another name in the chart shares the prefix, the part after the colon
+ * is used so the labels differ. A leading "The" goes; an ellipsis is the last
+ * resort, for what is still longer than max.
+ */
+export function shortName(name: string, max = 15, others: string[] = []): string {
+  const noParens = name.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  const m = /^(.+?)\s*(?::|\s[–—-]\s)\s*(.+)$/.exec(noParens);
+  let base: string;
+  if (m) {
+    const prefix = clean(m[1]);
+    const rest = clean(m[2]);
+    const restGeneric = !rest || GENERIC_SUBTITLE.test(m[2].trim()) || GENERIC_SUBTITLE.test(rest);
+    const shared = others.some((o) => o !== name && lead(o).toLowerCase() === m[1].trim().toLowerCase());
+    base = restGeneric ? prefix : shared || m[2].length > m[1].length ? rest : prefix;
+  } else {
+    base = clean(noParens);
+  }
+  base = base.replace(/^the\s+(?=\S)/i, '') || base;
   return base.length > max ? `${base.slice(0, max - 1).trimEnd()}…` : base;
 }
 

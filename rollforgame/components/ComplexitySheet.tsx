@@ -98,6 +98,7 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
   const games = useCollectionStore((s) => s.games);
   const prefs = useCollectionStore((s) => s.gamePrefs);
   const [width, setWidth] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const shelf = useMemo(() => shelfGames(games, prefs), [games, prefs]);
   const dots = useMemo(() => pickDots(shelf, gameId, rankOf), [shelf, gameId]);
@@ -108,9 +109,13 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
   const at = (w: number) => ({ x: rampX(w, box), y: rampY(w, box) });
   const game = at(weight);
 
+  const chartNames = useMemo(() => [name, ...dots.map((d) => d.name)], [name, dots]);
+  const selected = dots.find((d) => d.id === selectedId) ?? null;
+  const short = (n: string, max?: number) => shortName(n, max, chartNames);
+
   // Labels: this game's first, then the dots in rank order; a label that
   // can't find a free side is dropped (its dot stays).
-  const gameText = `${shortName(name, 18)} ${weight.toFixed(2)}`;
+  const gameText = `${short(name, 18)} ${weight.toFixed(2)}`;
   const square = (x: number, y: number, size: number): Rect => ({ left: x - size / 2, top: y - size / 2, width: size, height: size });
   const title: Rect = { left: 0, top: 0, width: 100, height: 12 };
   const dotRects = [square(game.x, game.y, GAME_DOT), ...dots.map((d) => square(at(d.weight).x, at(d.weight).y, DOT))];
@@ -123,7 +128,7 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
     dots.map((d) => ({
       key: d.id,
       weight: d.weight,
-      width: Math.max(shortName(d.name).length * CHAR_WIDTH, d.userRated ? 11 * CHAR_WIDTH * 0.9 : 0) + 4,
+      width: Math.max(short(d.name).length * CHAR_WIDTH, d.userRated ? 11 * CHAR_WIDTH * 0.9 : 0) + 4,
       height: d.userRated ? 28 : 15,
     })),
     box,
@@ -240,9 +245,13 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
             {dots.map((d) => {
               const p = at(d.weight);
               return (
-                <View
+                <Pressable
                   key={d.id}
                   testID={`shelf-dot-${d.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${d.name}, ${d.weight.toFixed(2)} of 5`}
+                  hitSlop={10}
+                  onPress={() => setSelectedId((cur) => (cur === d.id ? null : d.id))}
                   style={{
                     position: 'absolute',
                     left: p.x - DOT / 2,
@@ -269,16 +278,23 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
               const d = dots.find((x) => x.id === l.key)!;
               const align = l.side === 'left' || l.side === 'aboveLeft' ? 'flex-end' : l.side === 'right' ? 'flex-start' : 'center';
               return (
-                <View key={l.key} testID={`shelf-label-${l.key}`} style={{ position: 'absolute', left: l.left, top: l.top, width: l.width, alignItems: align }}>
+                <Pressable
+                  key={l.key}
+                  testID={`shelf-label-${l.key}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={d.name}
+                  onPress={() => setSelectedId((cur) => (cur === d.id ? null : d.id))}
+                  style={{ position: 'absolute', left: l.left, top: l.top, width: l.width, alignItems: align }}
+                >
                   <Text numberOfLines={1} style={{ fontSize: LABEL_FONT, color: c.textSecondary }}>
-                    {shortName(d.name)}
+                    {short(d.name)}
                   </Text>
                   {d.userRated && (
                     <Text numberOfLines={1} style={{ fontSize: LABEL_FONT - 1, color: c.textMuted }}>
                       your rating
                     </Text>
                   )}
-                </View>
+                </Pressable>
               );
             })}
 
@@ -299,6 +315,11 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
         )}
       </View>
 
+      {selected && (
+        <Text className="text-textSecondary mt-2" style={{ fontSize: 13 }} testID="dot-detail" accessibilityLiveRegion="polite">
+          {sheetSubtitle(selected.name, selected.weight)}
+        </Text>
+      )}
       <Text className="text-textPrimary mt-3" style={{ fontSize: 15, lineHeight: 22 }} accessibilityLabel={sentenceText(sentence)} testID="complexity-sentence">
         {sentence.map((p, i) => (
           <Text key={i} style={p.strong ? { fontWeight: '600' } : undefined}>

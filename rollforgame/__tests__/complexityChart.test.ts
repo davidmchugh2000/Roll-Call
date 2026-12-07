@@ -253,10 +253,29 @@ describe('labels and text', () => {
     expect(chartSummary('Mage Knight', 4.3, [])).toMatch(/high on the curve/);
   });
 
-  it('shortens long names at a subtitle or with an ellipsis', () => {
+  it('shortens names to the part that tells the game apart', () => {
     expect(shortName('Catan')).toBe('Catan');
+    expect(shortName('Star Wars: X-Wing Miniatures Game')).toBe('X-Wing');
     expect(shortName('Twilight Imperium: Fourth Edition')).toBe('Twilight Imper…');
+    expect(shortName('Twilight Imperium: Fourth Edition', 20)).toBe('Twilight Imperium');
     expect(shortName('Pandemic Legacy: Season 1')).toBe('Pandemic Legacy');
+    expect(shortName('The Lord of the Rings: The Card Game', 20)).toBe('Lord of the Rings');
+    expect(shortName('Ticket to Ride: Europe')).toBe('Ticket to Ride');
+    expect(shortName('Brass: Birmingham')).toBe('Birmingham');
+    expect(shortName('Catan (2015 Edition)')).toBe('Catan');
+    expect(shortName('Carcassonne – The Board Game')).toBe('Carcassonne');
+    expect(shortName('Wingspan - Oceania')).toBe('Wingspan');
+    expect(shortName('Dominion: Big Box Edition')).toBe('Dominion');
+  });
+
+  it('prefers the part after the colon when another chart name shares the prefix', () => {
+    expect(shortName('Ticket to Ride: Europe', 15, ['Ticket to Ride: Europe', 'Ticket to Ride: Nordic Countries'])).toBe('Europe');
+    expect(shortName('Ticket to Ride: Europe', 15, ['Ticket to Ride: Europe', 'Catan'])).toBe('Ticket to Ride');
+  });
+
+  it('truncates with an ellipsis only as a last resort', () => {
+    expect(shortName('Terraforming Mars Ares Expedition Deluxe')).toBe('Terraforming M…');
+    expect(shortName('Gloomhaven')).toBe('Gloomhaven');
   });
 });
 

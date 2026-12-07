@@ -125,6 +125,17 @@ describe('ComplexitySheet', () => {
     expect(sentence.props.accessibilityLabel).toBe('About as hard to learn as Pandemic. Brass: Birmingham is a much bigger climb.');
   });
 
+  it('shows the full name of a tapped dot under the chart', () => {
+    const tree = render(sheet());
+    layout(tree, 340);
+    expect(host(tree, (p) => p.testID === 'dot-detail')).toHaveLength(0);
+    const [dot] = tree.root.findAll((x) => x.props.testID === 'shelf-dot-224517' && typeof x.props.onPress === 'function');
+    expect(dot.props.accessibilityLabel).toBe('Brass: Birmingham, 3.87 of 5');
+    act(() => dot.props.onPress());
+    expect(textOf(tree)).toContain('Brass: Birmingham · 3.87 of 5');
+    expect(host(tree, (p) => p.testID === 'dot-detail')).toHaveLength(1);
+  });
+
   it('draws up to 5 of the best-ranked shelf games as dots on the ramp, with labels once it has a width', () => {
     const tree = render(sheet());
     expect(ids(tree, 'shelf-dot-')).toHaveLength(0);
