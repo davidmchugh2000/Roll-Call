@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ComplexityLabel } from '@/types/bgg';
+import { playerCountForPeople } from '@/services/rollFilter';
 
 const ALL_COMPLEXITY: ComplexityLabel[] = [
   'Light',
@@ -19,7 +20,19 @@ type FilterStore = {
   includeFriendGames: boolean;
   includeExpansions: boolean;
   mechanismFilter: string[];
+  /** Who's playing (Game Night): you, and friends by username. */
+  meIsPlaying: boolean;
+  playingFriends: string[];
+  /** True once Players was picked by hand; then Who's playing leaves it alone. */
+  playerCountManual: boolean;
+  /** Sets Players by hand. Picking "Any" (null) hands Players back to Who's playing. */
   setPlayerCount: (count: number | null) => void;
+  /**
+   * Toggles a person in Who's playing: null is you, else a friend's username.
+   * `friendNames` are the current friends, so removed friends drop out.
+   * The last person can't be unpicked.
+   */
+  togglePlaying: (person: string | null, friendNames: string[]) => void;
   toggleComplexityLabel: (label: ComplexityLabel) => void;
   setAllComplexity: () => void;
   setComplexityLabels: (labels: ComplexityLabel[]) => void;
@@ -41,6 +54,9 @@ const DEFAULT_STATE = {
   includeFriendGames: false,
   includeExpansions: false,
   mechanismFilter: [] as string[],
+  meIsPlaying: true,
+  playingFriends: [] as string[],
+  playerCountManual: false,
 };
 
 type SavedFilters = typeof DEFAULT_STATE;
@@ -65,6 +81,42 @@ function restoreFilters(saved: Partial<SavedFilters> | undefined): SavedFilters 
     includeFriendGames: typeof s.includeFriendGames === 'boolean' ? s.includeFriendGames : DEFAULT_STATE.includeFriendGames,
     includeExpansions: typeof s.includeExpansions === 'boolean' ? s.includeExpansions : DEFAULT_STATE.includeExpansions,
     mechanismFilter: isStringArray(s.mechanismFilter) ? s.mechanismFilter : [],
+    meIsPlaying: typeof s.meIsPlaying === 'boolean' ? s.meIsPlaying : DEFAULT_STATE.meIsPlaying,
+    playingFriends: isStringArray(s.playingFriends) ? s.playingFriends : [],
+    playerCountManual: typeof s.playerCountManual === 'boolean' ? s.playerCountManual : DEFAULT_STATE.playerCountManual,
+  };
+}
+
+/**
+ * Who's playing after a tap, and what it does to Players. The rule:
+ * picking people sets Players to how many are picked (you included; just
+ * you means Any), unless Players was set by hand since. A hand-picked count
+ * stays until Players goes back to Any, or Reset.
+ */
+export function afterTogglePlaying(
+  state: Pick<SavedFilters, 'meIsPlaying' | 'playingFriends' | 'playerCount' | 'playerCountManual'>,
+  person: string | null,
+  friendNames: string[]
+): Pick<SavedFilters, 'meIsPlaying' | 'playingFriends' | 'playerCount'> {
+  let meIsPlaying = state.meIsPlaying;
+  let playingFriends = state.playingFriends.filter((n) => friendNames.includes(n));
+  if (person === null) {
+    meIsPlaying = !meIsPlaying;
+  } else if (playingFriends.includes(person)) {
+    playingFriends = playingFriends.filter((n) => n !== person);
+  } else if (friendNames.includes(person)) {
+    playingFriends = [...playingFriends, person];
+  }
+  // Keep at least one person picked.
+  if (!meIsPlaying && playingFriends.length === 0) {
+    meIsPlaying = state.meIsPlaying;
+    playingFriends = state.playingFriends.filter((n) => friendNames.includes(n));
+    if (!meIsPlaying && playingFriends.length === 0) meIsPlaying = true;
+  }
+  const who = { meIsPlaying, playingFriends };
+  return {
+    ...who,
+    playerCount: state.playerCountManual ? state.playerCount : playerCountForPeople(who),
   };
 }
 
@@ -74,7 +126,9 @@ export const useFilterStore = create<FilterStore>()(
     (set, get) => ({
       ...DEFAULT_STATE,
 
-      setPlayerCount: (count) => set({ playerCount: count }),
+      setPlayerCount: (count) => set({ playerCount: count, playerCountManual: count !== null }),
+
+      togglePlaying: (person, friendNames) => set(afterTogglePlaying(get(), person, friendNames)),
 
       toggleComplexityLabel: (label) => {
         const current = get().complexityLabels;
@@ -112,9 +166,11 @@ export const useFilterStore = create<FilterStore>()(
       resetFilters: () => set({ ...DEFAULT_STATE }),
 
       hasActiveFilters: () => {
-        const { playerCount, complexityLabels, minTime, maxTime, includeExpansions, mechanismFilter } = get();
+        const { playerCount, complexityLabels, minTime, maxTime, includeExpansions, mechanismFilter, meIsPlaying, playingFriends } = get();
         return (
           playerCount !== null ||
+          !meIsPlaying ||
+          playingFriends.length > 0 ||
           complexityLabels.length < ALL_COMPLEXITY.length ||
           minTime > 0 ||
           maxTime < 240 ||
@@ -135,6 +191,9 @@ export const useFilterStore = create<FilterStore>()(
         includeFriendGames: s.includeFriendGames,
         includeExpansions: s.includeExpansions,
         mechanismFilter: s.mechanismFilter,
+        meIsPlaying: s.meIsPlaying,
+        playingFriends: s.playingFriends,
+        playerCountManual: s.playerCountManual,
       }),
       merge: (persisted, current) => ({
         ...current,

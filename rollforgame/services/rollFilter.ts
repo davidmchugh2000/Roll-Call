@@ -196,3 +196,64 @@ export function buildRollPool(
   }
   return pool;
 }
+
+/** Who's playing tonight: you, plus friends by username. */
+export type WhoIsPlaying = { meIsPlaying: boolean; playingFriends: string[] };
+
+/**
+ * The collections a Game Night roll draws from: yours if you're playing, plus
+ * the picked friends' games. Names of friends who were removed are ignored.
+ * If nobody valid is picked, it falls back to just you. Feed the result to
+ * buildRollPool, which filters and dedupes.
+ */
+export function gamesOfPlayers(
+  ownGames: GameEntry[],
+  friends: { username: string; games: GameEntry[] }[],
+  who: WhoIsPlaying
+): { ownGames: GameEntry[]; friendGames: GameEntry[] } {
+  const picked = friends.filter((f) => who.playingFriends.includes(f.username));
+  const me = who.meIsPlaying || picked.length === 0;
+  return {
+    ownGames: me ? ownGames : [],
+    friendGames: picked.flatMap((f) => f.games),
+  };
+}
+
+/**
+ * Player count implied by who's playing: the number of people picked (you
+ * included). Just you on your own (the default) means "Any", so the default
+ * picker and the default filters agree.
+ */
+export function playerCountForPeople(who: WhoIsPlaying): number | null {
+  const n = (who.meIsPlaying ? 1 : 0) + who.playingFriends.length;
+  if (n === 0) return null;
+  if (n === 1 && who.meIsPlaying) return null;
+  return n;
+}
+
+export type PlayerCountFit = 'best' | 'ok' | 'poor';
+
+/**
+ * How well a game plays at a count, from the BGG player-count poll: "best"
+ * when Best has the most votes, "ok" when Best + Recommended beat Not
+ * Recommended, else "poor". Null without a poll entry for that count, or with
+ * fewer than MIN_POLL_VOTES votes.
+ */
+export function playerCountFit(game: GameEntry, count: number | null): PlayerCountFit | null {
+  if (count == null || !game.playerPollData?.length) return null;
+  const poll =
+    game.playerPollData.find((p) => p.numPlayers === String(count)) ??
+    game.playerPollData.find((p) => p.numPlayers === `${count}+`);
+  if (!poll) return null;
+  const total = poll.best + poll.recommended + poll.notRecommended;
+  if (total < MIN_POLL_VOTES) return null;
+  if (poll.best >= poll.recommended && poll.best >= poll.notRecommended) return 'best';
+  if (poll.best + poll.recommended > poll.notRecommended) return 'ok';
+  return 'poor';
+}
+
+/** "Best at 4", "OK at 4" or "Not great at 4". */
+export function playerCountFitLabel(fit: PlayerCountFit, count: number): string {
+  const prefix = fit === 'best' ? 'Best' : fit === 'ok' ? 'OK' : 'Not great';
+  return `${prefix} at ${count}`;
+}

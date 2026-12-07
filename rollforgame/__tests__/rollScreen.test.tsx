@@ -89,7 +89,12 @@ describe('Roll screen', () => {
       }],
     });
     await render();
-    expect(textOf(tree!)).toContain('Roll 🎲 · 3 games');
+    expect(textOf(tree!)).toContain('Roll 🎲 · 2 games');
+    // Picking bob in Who's playing adds his games and sets Players to 2.
+    await act(() => pressable(tree!, (l) => l === 'bob').props.onPress());
+    expect(useFilterStore.getState().playerCount).toBe(2);
+    expect(textOf(tree!)).toContain('Roll 🎲 · 2 games'); // 1 (both own it) + 9; 2 is solo-only
+    expect(textOf(tree!)).toContain("Who's playing");
   });
 
   it('softens the button with a hint when nothing matches', async () => {

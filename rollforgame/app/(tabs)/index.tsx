@@ -17,7 +17,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useFriendsStore } from '@/stores/friendsStore';
-import { buildRollPool } from '@/services/rollFilter';
+import { buildRollPool, gamesOfPlayers, playerCountFit, playerCountFitLabel } from '@/services/rollFilter';
 import type { GameEntry, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
@@ -53,7 +53,6 @@ export default function RollScreen() {
   const gamePrefs = useCollectionStore((s) => s.gamePrefs);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
   const friends = useFriendsStore((s) => s.friends);
-  const toggleFriend = useFriendsStore((s) => s.toggleFriend);
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const errorMessage = useCollectionStore((s) => s.errorMessage);
 
@@ -74,15 +73,22 @@ export default function RollScreen() {
     return Array.from(mechs).sort();
   }, [games]);
 
-  const friendGames = useMemo(
-    () => friends.filter((f) => f.enabled).flatMap((f) => f.games),
-    [friends]
+  const friendNames = useMemo(() => friends.map((f) => f.username), [friends]);
+
+  // Who's playing decides whose collections the roll draws from.
+  const players = useMemo(
+    () =>
+      gamesOfPlayers(games, friends, {
+        meIsPlaying: filters.meIsPlaying,
+        playingFriends: filters.playingFriends,
+      }),
+    [games, friends, filters.meIsPlaying, filters.playingFriends]
   );
 
   // The games a roll picks from; also drives the count on the Roll button.
   const pool = useMemo(
     () =>
-      buildRollPool(games, friendGames, gamePrefs, {
+      buildRollPool(players.ownGames, players.friendGames, gamePrefs, {
         playerCount: filters.playerCount,
         complexityLabels: filters.complexityLabels,
         minTime: filters.minTime,
@@ -92,8 +98,7 @@ export default function RollScreen() {
         mechanismFilter: filters.mechanismFilter,
       }),
     [
-      games,
-      friendGames,
+      players,
       gamePrefs,
       notRecommendedThreshold,
       filters.playerCount,
@@ -104,7 +109,7 @@ export default function RollScreen() {
       filters.mechanismFilter,
     ]
   );
-  const hasAnyGames = games.length > 0 || friendGames.length > 0;
+  const hasAnyGames = games.length > 0 || friends.some((f) => f.games.length > 0);
 
   const handleRoll = useCallback(() => {
     if (pool.length === 0) return;
@@ -220,9 +225,44 @@ export default function RollScreen() {
             </View>
           )}
 
+          {/* Who's playing (Game Night): sets Players and whose games are rolled */}
+          {friends.length > 0 && (
+            <View style={{ marginBottom: 12 }}>
+              <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
+                Who's playing
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {[{ key: null as string | null, label: 'You', on: filters.meIsPlaying }]
+                  .concat(friends.map((f) => ({ key: f.username, label: f.username, on: filters.playingFriends.includes(f.username) })))
+                  .map(({ key, label, on }) => (
+                    <TouchableOpacity
+                      key={key ?? '@me'}
+                      onPress={() => filters.togglePlaying(key, friendNames)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: on }}
+                      accessibilityLabel={key === null ? 'You' : label}
+                      hitSlop={6}
+                      style={{
+                        paddingHorizontal: 12, paddingVertical: 6, ...chipShape(theme),
+                        backgroundColor: on ? c.primary : 'transparent',
+                        borderColor: on ? c.strong : c.border,
+                      }}
+                    >
+                      <Text style={{ fontSize: 13, fontWeight: '600', color: on ? c.onPrimary : c.textSecondary }}>
+                        {label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+              </ScrollView>
+            </View>
+          )}
+
           {/* Player count */}
           <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
             Players
+            {friends.length > 0 && filters.playerCount !== null && !filters.playerCountManual ? (
+              <Text style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400' }}> · from who's playing</Text>
+            ) : null}
           </Text>
           <View className="flex-row flex-wrap gap-2 mb-3">
             {PLAYER_OPTIONS.map((count) => {
@@ -417,32 +457,6 @@ export default function RollScreen() {
             </>
           )}
 
-          {/* Friends */}
-          {friends.length > 0 && (
-            <View style={{ marginBottom: 12 }}>
-              <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
-                Friends
-              </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {friends.map((f) => (
-                  <TouchableOpacity
-                    key={f.username}
-                    onPress={() => toggleFriend(f.username)}
-                    style={{
-                      paddingHorizontal: 12, paddingVertical: 6, ...chipShape(theme),
-                      backgroundColor: f.enabled ? c.primary : 'transparent',
-                      borderColor: f.enabled ? c.strong : c.border,
-                    }}
-                  >
-                    <Text style={{ fontSize: 13, fontWeight: '600', color: f.enabled ? c.onPrimary : c.textSecondary }}>
-                      {f.username}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )}
-
           {/* Roll button: shows how many games match; softened when none do */}
           <TouchableOpacity
             className="py-4 items-center mb-3"
@@ -470,7 +484,11 @@ export default function RollScreen() {
 
           {/* Result card */}
           {result && !rolling && (
-            <ResultCard game={result} onPress={() => router.push(`/game/${result.bggId}`)} />
+            <ResultCard
+              game={result}
+              playerCount={filters.playerCount}
+              onPress={() => router.push(`/game/${result.bggId}`)}
+            />
           )}
         </View>
       </ScrollView>
@@ -478,9 +496,19 @@ export default function RollScreen() {
   );
 }
 
-function ResultCard({ game, onPress }: { game: GameEntry; onPress: () => void }) {
+function ResultCard({
+  game,
+  playerCount,
+  onPress,
+}: {
+  game: GameEntry;
+  playerCount: number | null;
+  onPress: () => void;
+}) {
   const theme = useAppTheme();
   const c = theme.colors;
+  // Only from poll data already on the game; friend games often have none.
+  const fit = playerCountFit(game, playerCount);
   return (
     <TouchableOpacity
       style={{ flexDirection: 'row', backgroundColor: c.surface, ...cardShape(theme), borderColor: c.border, overflow: 'hidden' }}
@@ -512,6 +540,17 @@ function ResultCard({ game, onPress }: { game: GameEntry; onPress: () => void })
           <StatBadge label={formatTime(game.minPlaytime, game.maxPlaytime)} />
           {game.averageWeight > 0 && <ComplexityBadge label={game.complexityLabel} />}
         </View>
+
+        {fit && playerCount != null && (
+          <Text
+            style={{
+              color: fit === 'best' ? c.success : fit === 'ok' ? c.textSecondary : c.warning,
+              fontSize: 11, fontWeight: '600', marginTop: 6,
+            }}
+          >
+            {playerCountFitLabel(fit, playerCount)}
+          </Text>
+        )}
 
         <Text style={{ color: c.link, fontSize: 11, fontWeight: '600', marginTop: 6 }}>
           Tap for details →
