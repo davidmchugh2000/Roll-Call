@@ -44,6 +44,8 @@ export default function SettingsScreen() {
     const trimmedUser = usernameInput.trim();
     if (!trimmedUser) return;
     setBggUsername(trimmedUser);
+    // The root layout also starts a sync when the username changes; the
+    // store joins the two into one request.
     syncCollection(trimmedUser, true);
   };
 
@@ -88,8 +90,11 @@ export default function SettingsScreen() {
             <TouchableOpacity
               className="bg-primary rounded-xl px-4 py-3 items-center"
               onPress={handleSaveAccount}
+              disabled={fetchStatus === 'loading'}
             >
-              <Text className="text-black font-semibold">Save & Sync</Text>
+              <Text className="text-black font-semibold">
+                {fetchStatus === 'loading' ? 'Syncing…' : 'Save & Sync'}
+              </Text>
             </TouchableOpacity>
             <Text className="text-textMuted text-xs mt-2">{lastUpdatedText}</Text>
             {fetchStatus === 'error' && errorMessage ? (

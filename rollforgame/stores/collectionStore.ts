@@ -5,8 +5,9 @@ import {
   fetchExpansions,
   fetchThingDetails,
   mergeCollectionWithDetails,
+  hasAllDetails,
 } from '@/services/bggApi';
-import { complexityLabel, decodeHtml } from '@/services/xmlParser';
+import { filterGames } from '@/services/rollFilter';
 import {
   saveCollection,
   loadCollection,
@@ -20,17 +21,24 @@ import {
   loadBlacklistInfo,
   saveGamePrefs,
   loadGamePrefs,
-  saveCustomGames,
-  loadCustomGames,
+  saveManualAdds,
+  loadManualAdds,
+  saveRemovedIds,
+  loadRemovedIds,
   type BlacklistInfo,
+  type ManualAdds,
 } from '@/services/cache';
+import { buildCollection, enabledStatesOf } from '@/services/collectionMerge';
 
 type CollectionStore = {
   games: GameEntry[];
-  customGames: GameEntry[];
   blacklistedIds: string[];
   blacklistedGames: BlacklistInfo;
   gamePrefs: Record<string, GamePref>;
+  manualAdds: ManualAdds;
+  removedIds: string[];
+  /** Username whose collection is on screen. */
+  activeUser: string | null;
   fetchStatus: 'idle' | 'loading' | 'success' | 'error' | 'queued';
   errorMessage: string | null;
   lastUpdated: number | null;
@@ -40,7 +48,9 @@ type CollectionStore = {
   toggleGame: (bggId: string) => void;
   removeGame: (bggId: string) => void;
   addGame: (game: GameEntry) => void;
+  /** Adds a game made with the custom game form (source 'custom'). */
   addCustomGame: (game: GameEntry) => Promise<void>;
+  /** Deletes a custom game outright (it has no BGG entry to hide). */
   removeCustomGame: (bggId: string) => Promise<void>;
   blacklistGame: (bggId: string) => void;
   unblacklistGame: (bggId: string) => void;
@@ -59,50 +69,26 @@ type CollectionStore = {
   }) => GameEntry[];
 };
 
-export const useCollectionStore = create<CollectionStore>((set, get) => ({
-  games: [],
-  customGames: [],
-  blacklistedIds: [],
-  blacklistedGames: {},
-  gamePrefs: {},
-  fetchStatus: 'idle',
-  errorMessage: null,
-  lastUpdated: null,
+// One sync per username at a time. Saving a username in Settings and the
+// root layout's [bggUsername] effect both start a sync; the second call now
+// joins the first instead of running a full second download.
+const inFlight = new Map<string, Promise<void>>();
+// Bumped whenever a sync puts fresh games on screen, so a slower
+// loadFromCache that started earlier cannot replace them with older data.
+let syncGeneration = 0;
 
-  loadFromCache: async (username) => {
-    const [cached, enabledStates, blacklistedIds, blacklistedGames, gamePrefs, age, customGames] = await Promise.all([
-      loadCollection(username),
-      loadEnabledStates(),
-      loadBlacklist(),
-      loadBlacklistInfo(),
-      loadGamePrefs(),
-      getCollectionAge(username),
-      loadCustomGames(),
-    ]);
-
-    set({ blacklistedIds, blacklistedGames, gamePrefs, customGames });
-
-    if (cached) {
-      const blacklistSet = new Set(blacklistedIds);
-      const bggGames = cached
-        .filter((g) => !blacklistSet.has(g.bggId))
-        .map((g) => ({ ...g, title: decodeHtml(g.title), enabled: enabledStates[g.bggId] ?? g.enabled }));
-      const customFiltered = customGames.filter((g) => !blacklistSet.has(g.bggId));
-      set({ games: [...bggGames, ...customFiltered], lastUpdated: age ? Date.now() - age : null });
-    }
-  },
-
-  syncCollection: async (username, force = false) => {
-    if (!username) return;
-
+export const useCollectionStore = create<CollectionStore>((set, get) => {
+  async function runSync(username: string, force: boolean): Promise<void> {
     const stale = force || (await isCollectionStale(username));
     if (!stale) return;
 
     set({ fetchStatus: 'loading', errorMessage: null });
 
     try {
-      const enabledStates = await loadEnabledStates();
-      const existingMap = new Map(get().games.map((g) => [g.bggId, g]));
+      // Details we already have, including games the user has hidden.
+      const saved = (await loadCollection(username)) ?? [];
+      const onScreen = get().activeUser === username ? get().games : [];
+      const existingMap = new Map([...saved, ...onScreen].map((g) => [g.bggId, g]));
 
       const [baseItems, expansionItems] = await Promise.all([
         fetchCollection(username),
@@ -113,218 +99,179 @@ export const useCollectionStore = create<CollectionStore>((set, get) => ({
       const ids = allItems.map((i) => i.objectid);
       const thingDetails = await fetchThingDetails(ids);
 
-      const blacklistSet = new Set(get().blacklistedIds);
-      const games = mergeCollectionWithDetails(
-        allItems,
-        thingDetails,
-        'own',
-        undefined,
-        existingMap
-      )
-        .filter((g) => !blacklistSet.has(g.bggId))
-        .map((g) => ({
-          ...g,
-          enabled: enabledStates[g.bggId] ?? g.enabled,
-        }));
+      // Never replace a good collection with an empty one: BGG sometimes
+      // answers with an empty list while it is having problems.
+      if (allItems.length === 0 && saved.length > 0) {
+        throw new Error('BGG returned an empty collection. Keeping your saved games.');
+      }
+      const detailsComplete = hasAllDetails(ids, thingDetails, existingMap);
 
-      await saveCollection(username, games);
-      // Re-merge custom games (not affected by BGG sync)
-      const customFiltered = get().customGames.filter((g) => !blacklistSet.has(g.bggId));
-      set({ games: [...games, ...customFiltered], fetchStatus: 'success', lastUpdated: Date.now() });
+      const synced = mergeCollectionWithDetails(allItems, thingDetails, 'own', undefined, existingMap);
+      // Save BGG's list as-is; the user's own changes are stored separately
+      // and applied on top, so they survive every sync and restart.
+      await saveCollection(username, synced, detailsComplete);
+
+      // Read the user's changes now, after the network calls, so toggles,
+      // removals and adds made during the sync are kept.
+      if (get().activeUser && get().activeUser !== username) {
+        set({ fetchStatus: 'success' });
+        return;
+      }
+      const { blacklistedIds, removedIds, manualAdds } = get();
+      const enabledStates = { ...(await loadEnabledStates()), ...enabledStatesOf(get().games) };
+      const games = buildCollection(synced, { enabledStates, blacklistedIds, removedIds, manualAdds });
+      syncGeneration++;
+      set({ games, activeUser: username, fetchStatus: 'success', lastUpdated: Date.now() });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';
       set({ fetchStatus: 'error', errorMessage: message });
     }
-  },
+  }
 
-  toggleGame: async (bggId) => {
-    const games = get().games.map((g) =>
-      g.bggId === bggId ? { ...g, enabled: !g.enabled } : g
-    );
-    set({ games });
+  return {
+    games: [],
+    blacklistedIds: [],
+    blacklistedGames: {},
+    gamePrefs: {},
+    manualAdds: {},
+    removedIds: [],
+    activeUser: null,
+    fetchStatus: 'idle',
+    errorMessage: null,
+    lastUpdated: null,
 
-    const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-    await saveEnabledStates(states);
-  },
+    loadFromCache: async (username) => {
+      const generation = syncGeneration;
+      if (get().activeUser !== username) {
+        // Switching user: don't leave the previous user's games on screen.
+        set({ activeUser: username, games: [], lastUpdated: null });
+      }
+      const [cached, enabledStates, blacklistedIds, blacklistedGames, gamePrefs, manualAdds, removedIds, age] =
+        await Promise.all([
+          loadCollection(username),
+          loadEnabledStates(),
+          loadBlacklist(),
+          loadBlacklistInfo(),
+          loadGamePrefs(),
+          loadManualAdds(),
+          loadRemovedIds(),
+          getCollectionAge(username),
+        ]);
 
-  removeGame: async (bggId) => {
-    const games = get().games.filter((g) => g.bggId !== bggId);
-    set({ games });
+      set({ blacklistedIds, blacklistedGames, gamePrefs, manualAdds, removedIds });
+      if (generation !== syncGeneration || get().activeUser !== username) return;
+      const games = buildCollection(cached ?? [], { enabledStates, blacklistedIds, removedIds, manualAdds });
+      set({ games, lastUpdated: age != null ? Date.now() - age : null });
+    },
 
-    const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-    await saveEnabledStates(states);
-  },
+    syncCollection: (username, force = false) => {
+      if (!username) return Promise.resolve();
+      const running = inFlight.get(username);
+      if (running) return running;
+      const p = runSync(username, force).finally(() => inFlight.delete(username));
+      inFlight.set(username, p);
+      return p;
+    },
 
-  blacklistGame: async (bggId) => {
-    const game = get().games.find((g) => g.bggId === bggId);
-    const blacklistedIds = [...get().blacklistedIds.filter((id) => id !== bggId), bggId];
-    const blacklistedGames = game
-      ? { ...get().blacklistedGames, [bggId]: game }
-      : get().blacklistedGames;
-    const games = get().games.filter((g) => g.bggId !== bggId);
-    const customGames = get().customGames.filter((g) => g.bggId !== bggId);
-    set({ games, customGames, blacklistedIds, blacklistedGames });
-    await Promise.all([
-      saveBlacklist(blacklistedIds),
-      saveBlacklistInfo(blacklistedGames),
-      saveCustomGames(customGames),
-    ]);
-    const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-    await saveEnabledStates(states);
-  },
+    toggleGame: async (bggId) => {
+      const games = get().games.map((g) =>
+        g.bggId === bggId ? { ...g, enabled: !g.enabled } : g
+      );
+      set({ games });
 
-  unblacklistGame: async (bggId) => {
-    const gameToRestore = get().blacklistedGames[bggId];
-    const blacklistedIds = get().blacklistedIds.filter((id) => id !== bggId);
-    const blacklistedGames = { ...get().blacklistedGames };
-    delete blacklistedGames[bggId];
-    const restored = gameToRestore ? { ...gameToRestore, enabled: true } : null;
-    const games = restored ? [...get().games, restored] : get().games;
-    const customGames = (restored?.source === 'custom')
-      ? [...get().customGames, restored]
-      : get().customGames;
-    set({ blacklistedIds, blacklistedGames, games, customGames });
-    const saves: Promise<void>[] = [
-      saveBlacklist(blacklistedIds),
-      saveBlacklistInfo(blacklistedGames),
-    ];
-    if (restored?.source === 'custom') saves.push(saveCustomGames(customGames));
-    await Promise.all(saves);
-    if (restored) {
       const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
       await saveEnabledStates(states);
-    }
-  },
+    },
 
-  setGamePref: async (bggId, pref) => {
-    const gamePrefs = { ...get().gamePrefs, [bggId]: pref };
-    set({ gamePrefs });
-    await saveGamePrefs(gamePrefs);
-  },
+    removeGame: async (bggId) => {
+      const games = get().games.filter((g) => g.bggId !== bggId);
+      const removedIds = [...get().removedIds.filter((id) => id !== bggId), bggId];
+      const manualAdds = { ...get().manualAdds };
+      delete manualAdds[bggId];
+      set({ games, removedIds, manualAdds });
+      await Promise.all([
+        saveRemovedIds(removedIds),
+        saveManualAdds(manualAdds),
+        saveEnabledStates(enabledStatesOf(games)),
+      ]);
+    },
 
-  addGame: async (game) => {
-    const existing = get().games.find((g) => g.bggId === game.bggId);
-    if (existing) return;
-    const games = [...get().games, game];
-    set({ games });
+    blacklistGame: async (bggId) => {
+      const game = get().games.find((g) => g.bggId === bggId);
+      const blacklistedIds = [...get().blacklistedIds.filter((id) => id !== bggId), bggId];
+      const blacklistedGames = game
+        ? { ...get().blacklistedGames, [bggId]: game }
+        : get().blacklistedGames;
+      const games = get().games.filter((g) => g.bggId !== bggId);
+      set({ games, blacklistedIds, blacklistedGames });
+      await Promise.all([
+        saveBlacklist(blacklistedIds),
+        saveBlacklistInfo(blacklistedGames),
+      ]);
+      const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
+      await saveEnabledStates(states);
+    },
 
-    const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-    await saveEnabledStates(states);
-  },
-
-  addCustomGame: async (game) => {
-    const customGames = [...get().customGames, game];
-    const games = [...get().games, game];
-    set({ customGames, games });
-    await saveCustomGames(customGames);
-    const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-    await saveEnabledStates(states);
-  },
-
-  removeCustomGame: async (bggId) => {
-    const customGames = get().customGames.filter((g) => g.bggId !== bggId);
-    const games = get().games.filter((g) => g.bggId !== bggId);
-    set({ customGames, games });
-    await saveCustomGames(customGames);
-    const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-    await saveEnabledStates(states);
-  },
-
-  setEnabledForAll: async (enabled) => {
-    const games = get().games.map((g) => ({ ...g, enabled }));
-    set({ games });
-    const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-    await saveEnabledStates(states);
-  },
-
-  getFilteredGames: ({
-    playerCount,
-    complexityLabels,
-    minTime,
-    maxTime,
-    notRecommendedThreshold,
-    includeExpansions,
-    includeFriendGames,
-    mechanismFilter = [],
-  }) => {
-    const allGames = get().games;
-    return allGames.filter((game) => {
-      if (!game.enabled) return false;
-      if (!includeFriendGames && game.source === 'friend') return false;
-
-      // Expansions of expansions (e.g. Seafarers 5-6 Player Extension) are never
-      // rollable — they only contribute to their parent expansion's player count range.
-      if (game.isExpansion) {
-        // Expansion-of-expansion or player count extension — never rollable standalone
-        const parent = game.parentGameId
-          ? allGames.find((g) => g.bggId === game.parentGameId)
-          : allGames.find((g) => !g.isExpansion && g.expansionIds.includes(game.bggId)); // reverse lookup
-        if (parent?.isExpansion) return false;
-        if (parent && game.minPlayers > parent.maxPlayers) return false;
+    unblacklistGame: async (bggId) => {
+      const gameToRestore = get().blacklistedGames[bggId];
+      const blacklistedIds = get().blacklistedIds.filter((id) => id !== bggId);
+      const blacklistedGames = { ...get().blacklistedGames };
+      delete blacklistedGames[bggId];
+      const games = gameToRestore
+        ? [...get().games, { ...gameToRestore, enabled: true }]
+        : get().games;
+      set({ blacklistedIds, blacklistedGames, games });
+      await Promise.all([
+        saveBlacklist(blacklistedIds),
+        saveBlacklistInfo(blacklistedGames),
+      ]);
+      if (gameToRestore) {
+        const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
+        await saveEnabledStates(states);
       }
+    },
 
-      if (!includeExpansions && game.isExpansion) return false;
-      if (mechanismFilter.length > 0 && !game.mechanisms?.some((m) => mechanismFilter.includes(m))) return false;
+    setGamePref: async (bggId, pref) => {
+      const gamePrefs = { ...get().gamePrefs, [bggId]: pref };
+      set({ gamePrefs });
+      await saveGamePrefs(gamePrefs);
+    },
 
-      const pref = get().gamePrefs[game.bggId];
+    addGame: async (game) => {
+      const existing = get().games.find((g) => g.bggId === game.bggId);
+      if (existing) return;
+      const games = [...get().games, game];
+      const removedIds = get().removedIds.filter((id) => id !== game.bggId);
+      const manualAdds = { ...get().manualAdds, [game.bggId]: game };
+      set({ games, removedIds, manualAdds });
+      await Promise.all([
+        saveRemovedIds(removedIds),
+        saveManualAdds(manualAdds),
+        saveEnabledStates(enabledStatesOf(games)),
+      ]);
+    },
 
-      // Complexity filter — "Any" (all 5 labels) includes unknown-weight games;
-      // a specific selection excludes games with no known weight
-      const effectiveWeight = pref?.manualWeight ?? game.averageWeight;
-      const isAnyComplexity = complexityLabels.length === 5;
-      if (!isAnyComplexity) {
-        if (effectiveWeight === 0) return false;
-        if (!complexityLabels.includes(complexityLabel(effectiveWeight))) return false;
-      }
+    // Custom games are hand-added games: stored in manualAdds so they survive
+    // every sync and restart, and covered by the same sync-race handling.
+    addCustomGame: async (game) => {
+      await get().addGame(game);
+    },
 
-      const prefPlaytime = pref?.preferredPlaytime ?? null;
-      if (prefPlaytime != null) {
-        if (minTime > 0 && prefPlaytime < minTime) return false;
-        if (maxTime < 240 && prefPlaytime > maxTime) return false;
-      } else {
-        if (minTime > 0 && game.maxPlaytime > 0 && game.maxPlaytime < minTime) return false;
-        if (maxTime < 240 && game.minPlaytime > maxTime) return false;
-      }
+    removeCustomGame: async (bggId) => {
+      const games = get().games.filter((g) => g.bggId !== bggId);
+      const manualAdds = { ...get().manualAdds };
+      delete manualAdds[bggId];
+      set({ games, manualAdds });
+      await Promise.all([saveManualAdds(manualAdds), saveEnabledStates(enabledStatesOf(games))]);
+    },
 
-      if (playerCount !== null) {
-        // Migrate old single-value pref to array
-        const prefPcs = pref?.preferredPlayerCounts ??
-          (pref?.preferredPlayerCount != null ? [pref.preferredPlayerCount] : null);
+    setEnabledForAll: async (enabled) => {
+      const games = get().games.map((g) => ({ ...g, enabled }));
+      set({ games });
+      const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
+      await saveEnabledStates(states);
+    },
 
-        if (prefPcs && prefPcs.length > 0) {
-          if (!prefPcs.includes(playerCount)) return false;
-        } else {
-          // Expand range if owned expansions cover more player counts
-          const allGames = get().games;
-          const ownedExpansions = game.expansionIds
-            .map((id) => allGames.find((g) => g.bggId === id))
-            .filter((g): g is GameEntry => g != null);
-          const effectiveMin = ownedExpansions.length > 0
-            ? Math.min(game.minPlayers, ...ownedExpansions.map((e) => e.minPlayers))
-            : game.minPlayers;
-          const effectiveMax = ownedExpansions.length > 0
-            ? Math.max(game.maxPlayers, ...ownedExpansions.map((e) => e.maxPlayers))
-            : game.maxPlayers;
-
-          const inRange = effectiveMin <= playerCount && effectiveMax >= playerCount;
-          if (!inRange) return false;
-
-          if (game.playerPollData.length > 0) {
-            const poll = game.playerPollData.find(
-              (p) => p.numPlayers === String(playerCount) || p.numPlayers === `${playerCount}+`
-            );
-            if (poll) {
-              const total = poll.best + poll.recommended + poll.notRecommended;
-              if (total >= 10) {
-                const notRecPct = (poll.notRecommended / total) * 100;
-                if (notRecPct >= notRecommendedThreshold) return false;
-              }
-            }
-          }
-        }
-      }
-
-      return true;
-    });
-  },
-}));
+    getFilteredGames: (opts) => filterGames(get().games, get().gamePrefs, opts),
+  };
+});

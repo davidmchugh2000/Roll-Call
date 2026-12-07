@@ -7,6 +7,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
+    "test": "jest",
+    "encode-token": "node scripts/encode-bgg-token.js",
     "postinstall": "node -e \"const fs=require('fs'),path=require('path');const d=path.join(__dirname,'node_modules/expo/node_modules/@expo');fs.mkdirSync(d,{recursive:true});const link=path.join(d,'metro-config');if(!fs.existsSync(link))fs.symlinkSync(path.join(__dirname,'node_modules/@expo/metro-config'),link,'dir');\""
   },
   "dependencies": {
@@ -32,8 +34,24 @@
     "zustand": "^5.0.0"
   },
   "devDependencies": {
+    "@types/jest": "^29.5.14",
     "@types/react": "~19.1.10",
+    "jest": "~29.7.0",
+    "jest-expo": "~54.0.17",
     "typescript": "~5.9.2"
   },
-  "private": true
+  "private": true,
+  "jest": {
+    "preset": "jest-expo",
+    "moduleNameMapper": {
+      "^@/secrets$": "<rootDir>/__tests__/helpers/secrets.stub.ts",
+      "^@/(.*)$": "<rootDir>/$1"
+    },
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/ios/",
+      "/android/",
+      "/__tests__/helpers/"
+    ]
+  }
 }

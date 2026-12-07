@@ -6,11 +6,15 @@ import {
   fetchExpansions,
   fetchThingDetails,
   mergeCollectionWithDetails,
+  hasAllDetails,
 } from '@/services/bggApi';
 import {
   saveFriendCollection,
   loadFriendCollection,
   isFriendCollectionStale,
+  clearFriendCollection,
+  saveRemovedFriendGames,
+  loadRemovedFriendGames,
 } from '@/services/cache';
 
 type FriendEntry = {
@@ -38,21 +42,19 @@ type FriendsStore = {
 };
 
 const FRIENDS_KEY = '@rfg/friends';
-const REMOVED_FRIEND_GAMES_KEY = '@rfg/removedFriendGames';
 
 export const useFriendsStore = create<FriendsStore>((set, get) => ({
   friends: [],
   removedFriendGames: {},
 
   loadFriends: async () => {
-    const [raw, removedRaw] = await Promise.all([
+    const [raw, removedFriendGames] = await Promise.all([
       AsyncStorage.getItem(FRIENDS_KEY),
-      AsyncStorage.getItem(REMOVED_FRIEND_GAMES_KEY),
+      loadRemovedFriendGames(),
     ]);
     if (!raw) return;
 
     const saved: { username: string; enabled: boolean }[] = JSON.parse(raw);
-    const removedFriendGames: Record<string, GameEntry[]> = removedRaw ? JSON.parse(removedRaw) : {};
     const friends: FriendEntry[] = [];
 
     for (const { username, enabled } of saved) {
@@ -98,6 +100,8 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     const friends = get().friends.filter((f) => f.username !== username);
     set({ friends });
     await persistFriendsList(friends);
+    // Don't leave a removed friend's games taking up storage.
+    await clearFriendCollection(username);
   },
 
   toggleFriend: async (username) => {
@@ -124,7 +128,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     const updated = friends.find((f) => f.username === username);
     await Promise.all([
       updated ? saveFriendCollection(username, updated.games) : Promise.resolve(),
-      AsyncStorage.setItem(REMOVED_FRIEND_GAMES_KEY, JSON.stringify(removedFriendGames)),
+      saveRemovedFriendGames(removedFriendGames),
     ]);
   },
 
@@ -134,9 +138,19 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
       ...get().removedFriendGames,
       [username]: removed.filter((g) => g.bggId !== bggId),
     };
-    set({ removedFriendGames });
-    await AsyncStorage.setItem(REMOVED_FRIEND_GAMES_KEY, JSON.stringify(removedFriendGames));
-    await get().syncFriend(username, true);
+    // Put the saved copy straight back instead of re-syncing, so restoring
+    // works offline and can't fail. The next sync refreshes its details.
+    const game = removed.find((g) => g.bggId === bggId);
+    const friends = get().friends.map((f) => {
+      if (f.username !== username || !game || f.games.some((g) => g.bggId === bggId)) return f;
+      return { ...f, games: [...f.games, { ...game, enabled: true }] };
+    });
+    set({ friends, removedFriendGames });
+    const friend = friends.find((f) => f.username === username);
+    await Promise.all([
+      saveRemovedFriendGames(removedFriendGames),
+      friend ? saveFriendCollection(username, friend.games) : Promise.resolve(),
+    ]);
   },
 
   setAllFriendGamesEnabled: async (username, enabled) => {
@@ -178,12 +192,30 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
         fetchExpansions(username),
       ]);
       const allItems = [...baseItems, ...expansionItems];
-      const thingDetails = await fetchThingDetails(allItems.map((i) => i.objectid));
-      const removedIds = new Set((get().removedFriendGames[username] ?? []).map((g) => g.bggId));
-      const games = mergeCollectionWithDetails(allItems, thingDetails, 'friend', username)
-        .filter((g) => !removedIds.has(g.bggId));
+      // Saved details to fall back on if some /thing batches fail, including
+      // games the user removed (so a restored game keeps its details).
+      const existing = [
+        ...(get().friends.find((f) => f.username === username)?.games ?? []),
+        ...(get().removedFriendGames[username] ?? []),
+      ];
+      const existingMap = new Map(existing.map((g) => [g.bggId, g]));
+      if (allItems.length === 0 && existingMap.size > 0) {
+        throw new Error('BGG returned an empty collection. Keeping saved games.');
+      }
+      const ids = allItems.map((i) => i.objectid);
+      const thingDetails = await fetchThingDetails(ids);
 
-      await saveFriendCollection(username, games);
+      // Read the user's changes now, after the network calls, so games removed
+      // or toggled during the sync are kept.
+      const current = get().friends.find((f) => f.username === username);
+      if (!current) return; // friend was removed while syncing
+      const enabledNow = new Map(current.games.map((g) => [g.bggId, g.enabled]));
+      const removedIds = new Set((get().removedFriendGames[username] ?? []).map((g) => g.bggId));
+      const games = mergeCollectionWithDetails(allItems, thingDetails, 'friend', username, existingMap)
+        .filter((g) => !removedIds.has(g.bggId))
+        .map((g) => ({ ...g, enabled: enabledNow.get(g.bggId) ?? g.enabled }));
+
+      await saveFriendCollection(username, games, hasAllDetails(ids, thingDetails, existingMap));
       set({
         friends: get().friends.map((f) =>
           f.username === username

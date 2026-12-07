@@ -2,20 +2,21 @@
 
 A React Native app (iOS-first) that pulls your BoardGameGeek collection and randomly picks what to play tonight.
 
+![Powered by BGG](powered-by-bgg-min.png)
+
 ---
 
 ## Features
 
-- **Random Roll** — filter your collection by player count, complexity, and play time, then pick a random game
-- **Chip + slider filters** — complexity uses quick-tap label chips (Any / Light / Medium Light / Medium / Medium Heavy / Heavy); play time uses a drag slider; player count uses quick-tap chips
-- **Per-game preferences** — set preferred player counts (multiselect), preferred play time, and a manual complexity weight per game; these override BGG data when filtering
-- **BGG Poll Awareness** — uses community "Best / Recommended / Not Recommended" poll data per player count to exclude poorly-rated counts (configurable threshold)
-- **Local-first** — collection is cached on-device and loads instantly; background sync keeps it fresh
-- **Friends** — add a friend's BGG username to include their collection in your rolls; toggle per-friend and per-game
-- **Collection management** — toggle games in/out of the roll pool, exclude games permanently (blacklist), restore excluded games from Settings
-- **Expansion handling** — expansions are grouped under their base game and excluded from rolls by default
-- **Manual game add** — search BGG and add any game not in your owned collection
-- **BGG authentication** — logs in with your BGG credentials to access private collections and avoid API rate limiting
+- **Random Roll**: filter your collection by player count, complexity, and play time, then pick a random game
+- **Chip + slider filters**: player count and complexity use quick-tap chips; play time uses a two-handle range slider
+- **Per-game preferences**: set preferred player counts, a preferred play time, and a manual complexity weight per game; these override BGG data when filtering
+- **BGG poll awareness**: uses BGG's community "Best / Recommended / Not Recommended" poll per player count to skip poorly rated counts (threshold is adjustable in Settings)
+- **Local-first**: your collection is cached on-device and loads instantly; it re-syncs in the background once the cache is more than 24 hours old
+- **Friends**: add a friend's BGG username to include their collection in your rolls; toggle per friend and per game
+- **Collection management**: toggle games in or out of the roll pool, exclude games permanently, and restore excluded games from Settings
+- **Expansion handling**: expansions are grouped under their base game and never rolled on their own
+- **Manual game add**: search BGG and add any game that is not in your owned collection
 
 ---
 
@@ -23,12 +24,13 @@ A React Native app (iOS-first) that pulls your BoardGameGeek collection and rand
 
 | Layer | Library |
 |---|---|
-| Framework | Expo (SDK 55) + React Native |
-| Navigation | Expo Router (file-based) |
+| Framework | Expo SDK 54 + React Native 0.81 (React 19.1) |
+| Navigation | Expo Router 6 (file-based) |
 | Styling | NativeWind v4 (Tailwind CSS v3) |
-| State | Zustand |
+| State | Zustand 5 |
 | Storage | AsyncStorage (cache + settings) |
-| XML Parsing | fast-xml-parser |
+| XML parsing | fast-xml-parser |
+| Tests | Jest + jest-expo |
 | Language | TypeScript (strict) |
 
 ---
@@ -38,28 +40,29 @@ A React Native app (iOS-first) that pulls your BoardGameGeek collection and rand
 ```
 rollforgame/
 ├── app/
-│   ├── _layout.tsx          # Root layout: init, cache hydration, background sync
+│   ├── _layout.tsx          # Root layout: load settings + cache, background sync
 │   ├── (tabs)/
 │   │   ├── _layout.tsx      # Tab bar configuration
 │   │   ├── index.tsx        # Roll screen (filters + random pick)
-│   │   ├── collection.tsx   # Collection list + game management
-│   │   ├── friends.tsx      # Friends management + per-game toggles
-│   │   └── settings.tsx     # BGG account, proxy URL, cache, excluded games
-│   └── game/[id].tsx        # Game detail + preferences modal
-├── proxy/
-│   ├── worker.js            # Cloudflare Worker — proxies /thing requests through BGG WAF
-│   └── wrangler.toml        # Worker deployment config (free tier)
+│   │   ├── collection.tsx   # Collection list, expansions, manual add
+│   │   ├── friends.tsx      # Friends + per-game toggles
+│   │   └── settings.tsx     # BGG username, poll threshold, force sync, excluded games
+│   └── game/[id].tsx        # Game detail + per-game preferences
 ├── services/
-│   ├── bggApi.ts            # BGG XML API 2 fetch logic with auth, proxy routing, retry
-│   ├── xmlParser.ts         # XML → typed TypeScript objects
+│   ├── bggApi.ts            # BGG XML API 2 calls (Bearer token, retry on 202 queue)
+│   ├── rollFilter.ts        # Pure roll-filter logic (player count, complexity, time, poll)
+│   ├── xmlParser.ts         # XML → typed objects, complexity labels
 │   └── cache.ts             # AsyncStorage read/write with timestamps
 ├── stores/
-│   ├── collectionStore.ts   # Games, enabled states, blacklist, filter logic
-│   ├── filterStore.ts       # Active roll filters (player count, complexity, time)
+│   ├── collectionStore.ts   # Games, enabled states, exclusions, game prefs
+│   ├── filterStore.ts       # Active roll filters
 │   ├── friendsStore.ts      # Friend usernames + their collections
-│   └── settingsStore.ts     # BGG credentials, proxy URL, thresholds
-└── types/
-    └── bgg.ts               # All shared TypeScript types
+│   └── settingsStore.ts     # BGG username, Not Recommended threshold
+├── types/bgg.ts             # Shared TypeScript types
+├── __tests__/               # Jest tests
+├── proxy/                   # Optional Cloudflare Worker (not used by the app today)
+├── secrets.example.ts       # Template for secrets.ts (BGG API token)
+└── ios/                     # Native iOS project (generated by Expo prebuild)
 ```
 
 ---
@@ -68,34 +71,58 @@ rollforgame/
 
 ### Prerequisites
 
-- Node 18+ (recommend managing with [nvm](https://github.com/nvm-sh/nvm))
-- For iOS: Xcode + `sudo xcodebuild -license accept`
-- For Android: Android Studio + emulator
+- Node 20+ (recommend managing with [nvm](https://github.com/nvm-sh/nvm))
+- For iOS: Xcode + CocoaPods (`sudo xcodebuild -license accept`)
+- For Android: Android Studio + an emulator
+- A BGG XML API token (see below)
 
-### Setup
+### BGG API token
+
+BGG's XML API now requires a registered application and a Bearer token.
+
+1. Register an application at [boardgamegeek.com/applications](https://boardgamegeek.com/applications) and create a token.
+2. Generate `secrets.ts` from your token:
+
+   ```bash
+   cd rollforgame
+   npm run encode-token -- <your-token>
+   ```
+
+   This writes `rollforgame/secrets.ts` (gitignored) with the token XOR-obfuscated, so it does not appear as plain text in the app bundle. It never prints the token. An old plain-text `secrets.ts` (`export const BGG_API_TOKEN = '...'`) still works but logs a warning in development.
+
+**This is obfuscation, not security.** Roll For Game has no server (on purpose, to keep running costs at $0), so the token has to ship inside the app, and a determined person can still recover it. If it leaks or gets abused, revoke it and create a new one at [boardgamegeek.com/applications](https://boardgamegeek.com/applications), then ship a build with the new token. Builds up to 1.0 shipped the token as plain text, so rotate it before the next release.
+
+### Run
 
 ```bash
 cd rollforgame
 npm install
-npx expo run:ios   # or run:android
+npx expo run:ios   # or: npx expo run:android
 ```
+
+Then open **Settings**, enter your BGG username, and tap **Save & Sync**. There is no BGG login: the app reads public collection data with the API token.
+
+### Test
+
+```bash
+cd rollforgame
+npm test
+```
+
+The tests cover the roll filtering rules, the filter store, BGG response handling (retries, error bodies, empty results), the collection store (manual adds/removals, sync races), chunked storage and token obfuscation. They don't need a `secrets.ts`.
 
 ---
 
 ## BGG API Notes
 
-Roll For Game uses the [BGG XML API 2](https://boardgamegeek.com/wiki/page/BGG_XML_API2).
-
-**Authentication:** BGG requires a session login for reliable API access. The app logs in via `POST /login/api/v1` and stores the session cookie for all subsequent requests.
+Roll For Game uses the [BGG XML API 2](https://boardgamegeek.com/wiki/page/BGG_XML_API2), calling `https://boardgamegeek.com/xmlapi2` directly with an `Authorization: Bearer <token>` header. No proxy is involved.
 
 **Fetch flow:**
-1. `GET /collection?username=X&own=1&stats=1` — may return `202` while BGG queues the request; retries up to 8 times with a 4-second delay
-2. Batch `GET /thing?id=...&stats=1` — fetches extended details (complexity weight, player poll data, descriptions, expansion links) in groups of 20; routed through the Cloudflare Worker proxy when configured
-3. Everything is cached in AsyncStorage; stale after 24 hours
+1. `GET /collection?username=X&excludesubtype=boardgameexpansion&stats=1` and `GET /collection?username=X&subtype=boardgameexpansion&stats=1` fetch base games and expansions; only owned items are kept. BGG may answer 202 / "request accepted" while it queues the collection; that, 429s, 5xx errors and network failures are retried with exponential backoff and jitter (about 2 s doubling to a 30 s cap, 7 retries). BGG `<errors>` bodies and other 4xx responses fail immediately instead of being read as an empty collection.
+2. `GET /thing?id=...&stats=1` in batches of 20, 500ms apart, fetches complexity weight, player-count poll data, descriptions, and expansion links.
+3. Everything is cached in AsyncStorage (in chunks of 200 games, descriptions stored separately and capped at 2000 characters) and treated as stale after 24 hours. A failed sync never replaces a saved collection with an empty one; if some `/thing` batches fail, the previous details are kept and the cache stays stale so the next launch retries. Hand-added and removed games are stored separately and applied on top of every sync. **Settings → Force Sync Collection** refreshes it on demand.
 
-**Rate limiting:** 500ms delay between batches.
-
-**Cloudflare WAF bypass:** BGG's Cloudflare WAF blocks `/thing` requests from iOS's NSURLSession due to its TLS fingerprint. A Cloudflare Worker (see `proxy/`) proxies these requests server-side with a browser User-Agent. The worker runs on Cloudflare's free tier (100k requests/day, no credit card required). See [Proxy Setup](#proxy-setup) below.
+A `401` means the token is missing or wrong. An HTML response usually means Cloudflare blocked the request.
 
 ---
 
@@ -103,32 +130,22 @@ Roll For Game uses the [BGG XML API 2](https://boardgamegeek.com/wiki/page/BGG_X
 
 | Filter | Detail |
 |---|---|
-| Player count | Chip selector (Any / 1–6+). Filters by `minPlayers ≤ count ≤ maxPlayers`, then checks BGG poll data. Games with ≥ threshold% "Not Recommended" votes are excluded (min 10 votes required). Per-game preferred player counts override the BGG range. |
-| Complexity | Chip selector (Any / Light / Medium Light / Medium / Medium Heavy / Heavy). "Any" includes games with no known complexity. Specific labels exclude unknown-complexity games. Only effective when proxy is set up or a manual override is set per game. |
-| Play time | Drag slider from 30m → Any (max playtime). Per-game preferred playtime overrides BGG data. |
-| Friends | Toggle chips per friend to include/exclude their collection from the pool. |
+| Player count | Chips (Any / 1–6+). Keeps games where `minPlayers ≤ count ≤ maxPlayers`, then checks the BGG poll: if at least 10 people voted on that count and the "Not Recommended" share is at or above the threshold (default 40%, adjustable 20–60% in Settings), the game is dropped. Per-game preferred player counts replace both the range and the poll check. |
+| Complexity | Chips for Light (< 2.0), Medium Light (< 2.5), Medium (< 3.1), Medium Heavy (< 3.8), Heavy. "Any" includes games with no known weight; picking specific labels excludes them. A per-game manual weight overrides BGG's weight. |
+| Play time | Two-handle range slider (30m, 45m, 1h, 90m, 2h, 3h, Any). The top step "Any" (240) means no maximum. Drops games whose max play time is under the minimum, or whose min play time is over the maximum. A per-game preferred play time overrides the BGG range. |
+| Friends | Chips per friend to include their collection. Friend games use the same rules, except the BGG poll check. |
+
+Disabled games, excluded games, and expansions are never rolled.
 
 ---
 
-## Proxy Setup
+## Proxy (optional, unused)
 
-BGG's Cloudflare WAF blocks `/thing` API requests from native iOS apps. The fix is a one-time Cloudflare Worker deploy (free tier, no credit card):
-
-```bash
-cd rollforgame/proxy
-npx wrangler login    # opens browser to authenticate with your free Cloudflare account
-npx wrangler deploy   # prints your worker URL on success
-```
-
-After deploying, either:
-- **For your own use:** paste the worker URL into Settings → BGG Proxy
-- **For all app users:** set `PRODUCTION_PROXY_URL` in `services/bggApi.ts` and rebuild
-
-Then force-sync your collection in Settings to populate complexity weights and player poll data.
+`rollforgame/proxy/` holds a Cloudflare Worker from an earlier version, when BGG's WAF blocked native iOS requests to `/thing`. The app no longer uses it and has no proxy setting. It is kept in case direct calls get blocked again; see `proxy/README.md`.
 
 ---
 
 ## Known Limitations
 
-- App icon is a placeholder — a proper icon will be added before release.
-- Complexity filtering and player-count poll filtering require the Cloudflare Worker proxy to be deployed (see above). Without it, only games with a manual complexity override will be affected by the complexity filter.
+- The BGG token ships inside the app binary (obfuscated, not encrypted; there is no server).
+- Friend games skip the BGG poll check for player count.
