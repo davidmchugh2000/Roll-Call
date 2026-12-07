@@ -263,6 +263,53 @@ describe('searchIndex', () => {
   });
 });
 
+describe('whole-title matches outrank longer titles', () => {
+  const rows: IndexRow[] = [
+    [13, 'Catan', 1995, 622],
+    [408727, 'Catan: New Energies', 2024, 7160],
+    [278, 'Catan Card Game', 1996, 1405],
+    [282853, 'Catan: Starfarers', 2019, 1761],
+    [174430, 'Gloomhaven', 2017, 4],
+    [291457, 'Gloomhaven: Jaws of the Lion', 2020, 12],
+    [68448, '7 Wonders', 2010, 118],
+    [173346, '7 Wonders Duel', 2015, 24],
+    [1, 'Carta', 2000, 100],
+    [2, 'Carcassonne', 2000, 200],
+  ];
+  const index = buildSearchIndex(rows);
+  const names = (q: string) => searchIndex(index, q).map((r) => r.name);
+
+  it('puts "Catan" first for the typo "catann", above "Catan: New Energies"', () => {
+    const results = names('catann');
+    expect(results[0]).toBe('Catan');
+    expect(results).toContain('Catan: New Energies');
+    expect(searchIndex(index, 'catann')[0]).toMatchObject({ match: 'fuzzy', edits: 1 });
+  });
+
+  it('puts "Catan" first for "catan"', () => {
+    expect(names('catan')[0]).toBe('Catan');
+  });
+
+  it('puts Gloomhaven first for "gloomhavn"', () => {
+    expect(names('gloomhavn')[0]).toBe('Gloomhaven');
+  });
+
+  it('keeps 7 Wonders first for "7wonders"', () => {
+    expect(names('7wonders')[0]).toBe('7 Wonders');
+  });
+
+  it('does not let a short query being typed jump to a one-letter-off title', () => {
+    expect(names('carca')[0]).toBe('Carcassonne');
+  });
+
+  it('holds on the bundled catalog', () => {
+    expect(searchCatalog('catann')[0].name).toBe('Catan');
+    expect(searchCatalog('catan')[0].name).toBe('Catan');
+    expect(searchCatalog('gloomhavn')[0].name).toBe('Gloomhaven');
+    expect(searchCatalog('7wonders')[0].name).toBe('7 Wonders');
+  });
+});
+
 describe('bundled catalog', () => {
   it('loads the bundled index', () => {
     const idx = getCatalogIndex();

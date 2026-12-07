@@ -8,7 +8,8 @@
  * Damerau-Levenshtein, so a swapped pair of letters counts as one typo).
  *
  * Results are ordered by match quality, then BGG rank:
- *   exact name > name starts with the query > words in order > words in any
+ *   exact name > whole name within a typo or two of the query ("catann" ->
+ *   "Catan") > name starts with the query > words in order > words in any
  *   order (or the query without spaces, e.g. "trex" for "T-Rex") > typos.
  *
  * The index (normalized names, a sorted word list and word -> games postings)
@@ -254,10 +255,22 @@ function wordsInOrder(tokens: string[], query: string[]): boolean {
 }
 
 const TIER_EXACT = 0;
-const TIER_PREFIX = 1;
-const TIER_IN_ORDER = 2;
-const TIER_ANY_ORDER = 3;
-const TIER_FUZZY = 4;
+const TIER_NEAR = 1;
+const TIER_PREFIX = 2;
+const TIER_IN_ORDER = 3;
+const TIER_ANY_ORDER = 4;
+const TIER_FUZZY = 5;
+
+/**
+ * Typos allowed when the whole query is compared with the whole title (the
+ * TIER_NEAR pass). Stricter than maxEditsFor: this tier outranks real prefix
+ * matches, so a short query being typed ("carca") must not jump to "Carta".
+ */
+export function maxWholeTitleEdits(length: number): number {
+  if (length < 6) return 0;
+  if (length < 9) return 1;
+  return 2;
+}
 
 // `whole` is 0 when the query covers the whole name (same number of words),
 // used to order typo matches: "tikcet to ride" -> Ticket to Ride first.
@@ -322,10 +335,30 @@ function collect(
       }
     }
   }
+
+  // A title that is the whole query give or take a typo: "catann" is "Catan",
+  // not "Catan: New Energies" (which only matches because "catann" is also
+  // "catan" + "n" of "new" with the spaces removed). Beats prefix matches of
+  // longer titles; exact matches keep their own, better tier.
+  const nearMax = maxWholeTitleEdits(q.length);
+  if (nearMax > 0) {
+    const { entries } = index;
+    for (let e = 0; e < entries.length; e++) {
+      const entry = entries[e];
+      const had = found.get(e);
+      if (had && had.tier <= TIER_NEAR) continue;
+      let d = nearMax + 1;
+      if (couldBeTypo(q, entry.full)) d = editDistance(q, entry.full, nearMax);
+      if (entry.alt !== entry.full && d > 0 && couldBeTypo(qAlt, entry.alt)) {
+        d = Math.min(d, editDistance(qAlt, entry.alt, nearMax));
+      }
+      if (d >= 1 && d <= nearMax) found.set(e, { entry, tier: TIER_NEAR, edits: d, whole: 0 });
+    }
+  }
   return found;
 }
 
-const MATCH_KIND: MatchKind[] = ['exact', 'prefix', 'words', 'words', 'fuzzy'];
+const MATCH_KIND: MatchKind[] = ['exact', 'fuzzy', 'prefix', 'words', 'words', 'fuzzy'];
 
 /** Longest query searched, in characters. The rest is ignored (a pasted paragraph would take seconds). */
 export const MAX_QUERY_CHARS = 100;
