@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Text, TouchableOpacity, View } from 'react-native';
 import {
+  abroadCount,
   bestDeals,
   countryFlag,
   dealPriceText,
@@ -54,6 +55,9 @@ export function DealsSection({ bggId }: { bggId: string }) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [logoFailed, setLogoFailed] = useState(false);
   const mode = useSettingsStore((s) => s.dealPriceMode);
+  const localOnly = useSettingsStore((s) => s.dealsLocalOnly);
+  // "Show stores abroad" widens this view only; the setting is not touched.
+  const [showAbroad, setShowAbroad] = useState(false);
 
   const load = useCallback(() => {
     let cancelled = false;
@@ -71,11 +75,25 @@ export function DealsSection({ bggId }: { bggId: string }) {
   }, [bggId, region]);
 
   useEffect(() => load(), [load]);
+  useEffect(() => setShowAbroad(false), [bggId]);
 
+  const filtering = localOnly && !showAbroad;
   const deals = useMemo(
-    () => (state.status === 'ready' ? bestDeals(state.info, region.languages, 5, region.destination, mode) : []),
-    [state, region, mode]
+    () => (state.status === 'ready' ? bestDeals(state.info, region.languages, 5, region.destination, mode, filtering) : []),
+    [state, region, mode, filtering]
   );
+  const abroad = useMemo(
+    () => (state.status === 'ready' && filtering ? abroadCount(state.info, region.languages, region.destination) : 0),
+    [state, region, filtering]
+  );
+  const abroadLink =
+    abroad > 0 ? (
+      <TouchableOpacity onPress={() => setShowAbroad(true)} accessibilityRole="button" className="py-1">
+        <Text className="text-textMuted text-xs">
+          Show {abroad} {abroad === 1 ? 'store' : 'stores'} abroad
+        </Text>
+      </TouchableOpacity>
+    ) : null;
 
   return (
     <View className="mb-6">
@@ -133,7 +151,10 @@ export function DealsSection({ bggId }: { bggId: string }) {
           )}
           {deals.length === 0 ? (
             <View className="bg-surface rounded-xl border border-border p-4">
-              <Text className="text-textSecondary text-sm">No deals found in {regionLabel(region)}.</Text>
+              <Text className="text-textSecondary text-sm">
+                {abroad > 0 ? `No stores in ${regionLabel(region)} have this game` : `No deals found in ${regionLabel(region)}.`}
+              </Text>
+              {abroadLink}
             </View>
           ) : (
             deals.map((deal) => (
@@ -147,6 +168,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
               />
             ))
           )}
+          {deals.length > 0 && abroadLink}
 
           <TouchableOpacity
             onPress={() => open(mainItemUrl(state.info, deals))}
