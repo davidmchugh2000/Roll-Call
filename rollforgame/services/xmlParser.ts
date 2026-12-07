@@ -7,9 +7,13 @@ import type {
   ComplexityLabel,
 } from '@/types/bgg';
 
+// parseTagValue: false keeps element text as written: with it on, a title
+// like "007" read as the number 7 and "1e5" as 100000. Attributes were
+// strings already; numbers are parsed where they are used.
 const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '_',
+  parseTagValue: false,
   isArray: (name) =>
     ['item', 'name', 'link', 'poll', 'result', 'results'].includes(name),
 });
