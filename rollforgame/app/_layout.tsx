@@ -15,6 +15,7 @@ import { useFilterStore } from '@/stores/filterStore';
 import { usePlaysStore } from '@/stores/playsStore';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { ThemeRoot } from '@/theme/ThemeRoot';
+import { StartupView } from '@/components/StartupView';
 
 /** Resolves once the saved Roll filters are restored. */
 function filtersHydrated(): Promise<void> {
@@ -116,7 +117,10 @@ export default function RootLayout() {
     backgroundRefresh(); // non-blocking background sync
   }, [dataReady, bggUsername]);
 
-  if (!themeReady || !dataReady || (!fontsLoaded && !fontError)) return null;
+  // expo-splash-screen isn't installed (adding it changes native config), so
+  // the native splash hides on the first frame; show a themed loading view
+  // rather than a blank screen until everything is ready.
+  if (!themeReady || !dataReady || (!fontsLoaded && !fontError)) return <StartupView themeReady={themeReady} />;
 
   return (
     <ThemeRoot>
