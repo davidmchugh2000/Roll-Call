@@ -7,12 +7,14 @@ import {
   ScrollView,
   Alert,
   Image,
+  Linking,
   Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { formatAge } from '@/services/deviceCache';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
+import { useRouter } from 'expo-router';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
@@ -22,9 +24,12 @@ import { StepSlider } from '@/components/StepSlider';
 import { ROLL_STYLES } from '@/services/rollStyle';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { PRIVACY_POLICY_URL } from '@/services/links';
+import { DELETE_ALL_MESSAGE, deleteAllMyData, isSyncRunning } from '@/stores/deleteAllData';
 
 export default function SettingsScreen() {
   const theme = useAppTheme();
+  const router = useRouter();
   const bggUsername = useSettingsStore((s) => s.bggUsername);
   const notRecommendedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
   const setBggUsername = useSettingsStore((s) => s.setBggUsername);
@@ -73,6 +78,31 @@ export default function SettingsScreen() {
         { text: 'Sync', onPress: () => syncCollection(bggUsername, true) },
       ]
     );
+  };
+
+  const handleDeleteAll = () => {
+    if (isSyncRunning()) {
+      Alert.alert('Syncing', 'Wait for the sync with BGG to finish, then try again.');
+      return;
+    }
+    Alert.alert('Delete all my data?', DELETE_ALL_MESSAGE, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteAllMyData();
+          } catch {
+            Alert.alert("Couldn't delete everything", 'Something went wrong. Try again.');
+            return;
+          }
+          setUsernameInput('');
+          // Roll shows first-run setup when there is no username.
+          router.replace('/');
+        },
+      },
+    ]);
   };
 
   const lastUpdatedText = lastUpdated
@@ -379,11 +409,29 @@ export default function SettingsScreen() {
           <View className="bg-surface p-4 border-border" style={cardShape(theme)}>
             <Text className="text-textSecondary text-sm">A small passion project — because my buddies and I can never decide on a game.</Text>
             <Text className="text-textSecondary text-sm mt-2">Roll For Game v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
+            <TouchableOpacity
+              className="mt-3 self-start"
+              hitSlop={8}
+              accessibilityRole="link"
+              onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch(() => undefined)}
+            >
+              <Text className="text-link text-sm font-semibold">Privacy policy</Text>
+            </TouchableOpacity>
             {/* Light backdrop so the navy logo stays legible on dark themes (review M15). */}
             <View className="mt-2">
               <PoweredByBgg width={160} />
             </View>
           </View>
+
+          {/* Delete everything: last, away from the rest */}
+          <TouchableOpacity
+            className="mt-8 py-3 items-center"
+            onPress={handleDeleteAll}
+            accessibilityRole="button"
+            accessibilityHint="Asks first, then removes everything this app saved on this phone"
+          >
+            <Text className="text-danger text-sm font-semibold">Delete all my data</Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </SafeAreaView>

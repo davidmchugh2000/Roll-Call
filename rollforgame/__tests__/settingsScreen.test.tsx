@@ -1,6 +1,9 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Linking } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import SettingsScreen from '@/app/(tabs)/settings';
+import { PRIVACY_POLICY_URL } from '@/services/links';
+import { DELETE_ALL_MESSAGE } from '@/stores/deleteAllData';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -9,6 +12,8 @@ import { game } from './helpers/fixtures';
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -42,6 +47,11 @@ function textOf(tree: ReactTestRenderer): string {
   return out.join('').replace(/\s+/g, ' ');
 }
 const text = (n: ReactTestInstance | string): string => (typeof n === 'string' ? n : n.children.map(text).join(''));
+async function pressText(tree: ReactTestRenderer, label: string) {
+  const hits = tree.root.findAll((n) => typeof n.props.onPress === 'function' && text(n) === label);
+  if (!hits.length) throw new Error(`Nothing to press with "${label}"`);
+  await act(async () => hits[hits.length - 1].props.onPress());
+}
 
 let tree: ReactTestRenderer | null = null;
 const collection = useCollectionStore.getState();
@@ -135,5 +145,67 @@ describe('Settings screen', () => {
     await press('Restore all');
     alert.mock.calls[0][2]!.find((b) => b.text === 'Restore All')!.onPress!();
     expect(restore.mock.calls).toEqual([['bob', '1'], ['ann', '2'], ['ann', '3']]);
+  });
+});
+
+describe('Settings: privacy and data', () => {
+  beforeEach(async () => {
+    jest.restoreAllMocks();
+    mockRouter.replace.mockReset();
+    await AsyncStorage.clear();
+    await act(async () => {
+      useSettingsStore.setState({ bggUsername: 'sam' });
+      useCollectionStore.setState({ games: [game('13')], fetchStatus: 'success', activeUser: 'sam' });
+      useFriendsStore.setState({ friends: [] });
+    });
+  });
+
+  describe('Settings: privacy policy', () => {
+    it('opens the privacy policy URL from one constant', async () => {
+      const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+      const t = await render();
+      await pressText(t, 'Privacy policy');
+      expect(open).toHaveBeenCalledWith(PRIVACY_POLICY_URL);
+    });
+  });
+
+  describe('Settings: delete all my data', () => {
+    it('asks first, and Cancel keeps everything', async () => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      const t = await render();
+      await pressText(t, 'Delete all my data');
+      expect(alert).toHaveBeenCalledTimes(1);
+      const [title, message, buttons] = alert.mock.calls[0];
+      expect(title).toBe('Delete all my data?');
+      expect(message).toBe(DELETE_ALL_MESSAGE);
+      expect(buttons!.map((b) => b.text)).toEqual(['Cancel', 'Delete']);
+      expect(buttons![1].style).toBe('destructive');
+      expect(useSettingsStore.getState().bggUsername).toBe('sam');
+    });
+
+    it('Delete clears the phone and goes to first-run setup', async () => {
+      await AsyncStorage.setItem('@rfg/settings', JSON.stringify({ bggUsername: 'sam' }));
+      await AsyncStorage.setItem('@rfg/v2/collection/sam/meta', '{}');
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      const t = await render();
+      await pressText(t, 'Delete all my data');
+      const buttons = alert.mock.calls[0][2]!;
+      await act(async () => {
+        await buttons[1].onPress!();
+      });
+      expect(useSettingsStore.getState().bggUsername).toBe('');
+      expect(useCollectionStore.getState().games).toEqual([]);
+      expect((await AsyncStorage.getAllKeys()).filter((k) => k.startsWith('@rfg/'))).toEqual([]);
+      expect(mockRouter.replace).toHaveBeenCalledWith('/');
+    });
+
+    it('waits while a sync is running', async () => {
+      await act(async () => useCollectionStore.setState({ fetchStatus: 'loading' }));
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      const t = await render();
+      await pressText(t, 'Delete all my data');
+      expect(alert.mock.calls[0][0]).toBe('Syncing');
+      expect(useSettingsStore.getState().bggUsername).toBe('sam');
+    });
   });
 });
