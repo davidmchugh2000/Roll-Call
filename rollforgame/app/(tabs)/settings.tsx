@@ -9,6 +9,7 @@ import {
   Image,
   Linking,
   PanResponder,
+  Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -20,6 +21,8 @@ export default function SettingsScreen() {
   const notRecommendedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
   const setBggUsername = useSettingsStore((s) => s.setBggUsername);
   const setNotRecommendedThreshold = useSettingsStore((s) => s.setNotRecommendedThreshold);
+  const dealPriceMode = useSettingsStore((s) => s.dealPriceMode);
+  const setDealPriceMode = useSettingsStore((s) => s.setDealPriceMode);
 
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
@@ -122,6 +125,28 @@ export default function SettingsScreen() {
             <View className="flex-row justify-between mt-1">
               <Text className="text-textMuted text-xs">20%</Text>
               <Text className="text-textMuted text-xs">60%</Text>
+            </View>
+          </View>
+
+          {/* Deals */}
+          <SectionHeader title="Deals" />
+          <View className="bg-surface rounded-xl p-4 border border-border mb-6">
+            <View className="flex-row items-center justify-between">
+              <View className="flex-1 pr-3">
+                <Text className="text-textPrimary font-semibold">Prices include shipping</Text>
+                <Text className="text-textMuted text-xs mt-0.5">
+                  {dealPriceMode === 'withShipping'
+                    ? 'Deals show the total with shipping, and rank by it.'
+                    : 'Deals show the product price alone, and rank by it. The total with shipping is shown underneath.'}
+                </Text>
+              </View>
+              <Switch
+                value={dealPriceMode === 'withShipping'}
+                onValueChange={(on) => setDealPriceMode(on ? 'withShipping' : 'withoutShipping')}
+                trackColor={{ false: '#262626', true: '#06B6D4' }}
+                thumbColor="#fff"
+                accessibilityLabel="Prices include shipping"
+              />
             </View>
           </View>
 
