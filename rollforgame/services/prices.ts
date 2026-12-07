@@ -343,20 +343,27 @@ const STOCK_ORDER: Record<StockStatus, number> = { in_stock: 0, preorder: 1, unk
 
 /**
  * The best few offers across all editions: editions in the user's languages
- * (or with no language listed) when there are any, in-stock first, then
- * cheapest total. Out-of-stock offers only fill up the list when nothing
+ * (or with no language listed) when there are any, then in-stock first, then
+ * (when `destination` is given) stores in that country before foreign ones,
+ * then cheapest total. Out-of-stock offers only fill up the list when nothing
  * else is left.
+ *
+ * Product guess: a cheaper foreign store can have worse real-world terms
+ * (customs, returns, slower shipping), so a home store wins even when it
+ * costs more. See docs/untested-on-phone.md.
  */
-export function bestDeals(info: PriceInfo, languages: string[], limit = 5): Deal[] {
+export function bestDeals(info: PriceInfo, languages: string[], limit = 5, destination?: string): Deal[] {
   const all: Deal[] = info.items.flatMap((item) =>
     item.offers.map((o) => ({ ...o, itemId: item.id, itemName: item.name, itemUrl: item.url, languages: item.languages }))
   );
   const wanted = new Set(languages.map((l) => l.toUpperCase()));
   const inLanguage = all.filter((d) => d.languages.length === 0 || d.languages.some((l) => wanted.has(l)));
   const pool = inLanguage.length ? inLanguage : all;
+  const home = destination?.trim().toUpperCase() ?? '';
+  const foreign = (d: Deal) => (home && d.country !== home ? 1 : 0);
   return pool
     .slice()
-    .sort((a, b) => STOCK_ORDER[a.stock] - STOCK_ORDER[b.stock] || a.total - b.total)
+    .sort((a, b) => STOCK_ORDER[a.stock] - STOCK_ORDER[b.stock] || foreign(a) - foreign(b) || a.total - b.total)
     .slice(0, limit);
 }
 

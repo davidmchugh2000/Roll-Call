@@ -19,6 +19,7 @@ import {
   PricesError,
   isPriceInfo,
   regionLabel,
+  type PriceInfo,
   type RawPriceResponse,
 } from '@/services/prices';
 import { rawPrices } from './helpers/pricesFixture';
@@ -394,6 +395,60 @@ describe('bestDeals', () => {
     const deals = bestDeals(info, ['GB']);
     expect(mainItemUrl(info, deals)).toContain('/item/show/949/catan');
     expect(mainItemUrl({ ...info, items: [] }, [])).toBe('https://boardgameprices.com');
+  });
+});
+
+describe('bestDeals with a destination country', () => {
+  const offer = (country: string, total: number, stock: 'Y' | 'N' | 'P' | '?', n: number) => ({
+    link: `https://boardgameprices.com/item/go?id=${n}`,
+    price: total,
+    product: total,
+    shipping: 0,
+    stock,
+    shipping_known: true,
+    country,
+  });
+  const item = (prices: ReturnType<typeof offer>[]) => ({
+    id: 1,
+    name: 'Catan',
+    url: 'https://boardgameprices.com/item/show/1/catan',
+    external_id: '13',
+    versions: { lang: ['GB'] },
+    prices,
+  });
+  const info = (prices: ReturnType<typeof offer>[]) =>
+    parsePriceResponse(
+      { currency: 'USD', sitename: 'BGP', url: 'https://boardgameprices.com', logo: '', items: [item(prices)] },
+      '13'
+    );
+  const order = (i: PriceInfo, dest?: string) => bestDeals(i, ['GB'], 10, dest).map((d) => `${d.country}${d.total}`);
+
+  it('puts stores in the destination country before cheaper foreign ones (a GB store no longer leads for a US user)', () => {
+    const i = info([offer('GB', 38.42, 'Y', 1), offer('US', 44.99, 'Y', 2), offer('US', 50.89, 'Y', 3), offer('CA', 40, 'Y', 4)]);
+    expect(order(i, 'US')).toEqual(['US44.99', 'US50.89', 'GB38.42', 'CA40']);
+  });
+
+  it('still orders by total within home and within foreign stores', () => {
+    const i = info([offer('DE', 30, 'Y', 1), offer('US', 60, 'Y', 2), offer('GB', 20, 'Y', 3), offer('US', 45, 'Y', 4)]);
+    expect(order(i, 'US')).toEqual(['US45', 'US60', 'GB20', 'DE30']);
+  });
+
+  it('keeps stock status ahead of country', () => {
+    const i = info([offer('US', 10, 'N', 1), offer('GB', 50, 'Y', 2), offer('US', 20, '?', 3), offer('US', 30, 'P', 4)]);
+    expect(order(i, 'US')).toEqual(['GB50', 'US30', 'US20', 'US10']);
+  });
+
+  it('is cheapest-first when no destination is given, and ignores case', () => {
+    const i = info([offer('GB', 38.42, 'Y', 1), offer('US', 44.99, 'Y', 2)]);
+    expect(order(i)).toEqual(['GB38.42', 'US44.99']);
+    expect(order(i, 'us')).toEqual(['US44.99', 'GB38.42']);
+  });
+
+  it('does not change the input', () => {
+    const i = info([offer('GB', 38.42, 'Y', 1), offer('US', 44.99, 'Y', 2)]);
+    const before = JSON.stringify(i);
+    bestDeals(i, ['GB'], 5, 'US');
+    expect(JSON.stringify(i)).toBe(before);
   });
 });
 

@@ -70,7 +70,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
   useEffect(() => load(), [load]);
 
   const deals = useMemo(
-    () => (state.status === 'ready' ? bestDeals(state.info, region.languages, 5) : []),
+    () => (state.status === 'ready' ? bestDeals(state.info, region.languages, 5, region.destination) : []),
     [state, region]
   );
 
