@@ -52,7 +52,7 @@ So each deal row says "Store in <country>" with the flag, and the footer says "B
 
 | Item | Status | What to look for |
 | --- | --- | --- |
-| Privacy policy URL | **Placeholder** (`PRIVACY_POLICY_URL` in services/links.ts, `https://example.com/...PLACEHOLDER`). Must be replaced with the real hosted policy before App Store review. | The link opens the browser. |
+| Privacy policy URL | **Not set** (`PRIVACY_POLICY_URL = null` in services/links.ts). Settings shows "Privacy policy (coming soon)", not tappable, and `npm run check-release` fails until it is set to the real hosted policy (https). Release blocker for App Store review. | Once set, the link opens the browser. |
 | Which keys are deleted | Fact in Jest: every key the app writes starts with `@rfg/` (a test writes through every writer and checks), and Delete removes all of them and only them. If `getAllKeys` fails it calls `AsyncStorage.clear()` instead. | After Delete and a restart, nothing old comes back. |
 | Order of reset and removal | Guess that it is safe on a phone: stores reset first (filters and theme write their defaults back through zustand persist), then the keys are removed, then the filter and theme keys are removed again. Relies on AsyncStorage running writes in order (it does on iOS's serial queue). | After Delete and a restart, Roll filters and theme are at defaults (they would be anyway). |
 | A sync running during Delete | Guarded: Delete asks to wait while the collection or a friend is syncing. A sync starting between the check and the delete (a second or so) could still write back; unlikely. | n/a |

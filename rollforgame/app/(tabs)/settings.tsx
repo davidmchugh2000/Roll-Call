@@ -30,6 +30,7 @@ import { DELETE_ALL_MESSAGE, deleteAllMyData, isSyncRunning } from '@/stores/del
 export default function SettingsScreen() {
   const theme = useAppTheme();
   const router = useRouter();
+  const privacyUrl = PRIVACY_POLICY_URL;
   const bggUsername = useSettingsStore((s) => s.bggUsername);
   const notRecommendedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
   const setBggUsername = useSettingsStore((s) => s.setBggUsername);
@@ -409,14 +410,21 @@ export default function SettingsScreen() {
           <View className="bg-surface p-4 border-border" style={cardShape(theme)}>
             <Text className="text-textSecondary text-sm">A small passion project — because my buddies and I can never decide on a game.</Text>
             <Text className="text-textSecondary text-sm mt-2">Roll For Game v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
-            <TouchableOpacity
-              className="mt-3 self-start"
-              hitSlop={8}
-              accessibilityRole="link"
-              onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch(() => undefined)}
-            >
-              <Text className="text-link text-sm font-semibold">Privacy policy</Text>
-            </TouchableOpacity>
+            {privacyUrl ? (
+              <TouchableOpacity
+                className="mt-3 self-start"
+                hitSlop={8}
+                accessibilityRole="link"
+                onPress={() => Linking.openURL(privacyUrl).catch(() => undefined)}
+              >
+                <Text className="text-link text-sm font-semibold">Privacy policy</Text>
+              </TouchableOpacity>
+            ) : (
+              // Not hosted yet (release blocker, see services/links.ts): no dead link.
+              <Text className="text-textMuted text-sm mt-3" accessibilityState={{ disabled: true }}>
+                Privacy policy (coming soon)
+              </Text>
+            )}
             {/* Light backdrop so the navy logo stays legible on dark themes (review M15). */}
             <View className="mt-2">
               <PoweredByBgg width={160} />

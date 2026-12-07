@@ -94,7 +94,7 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] "Powered by BGG" in Settings is readable on the dark background
 
 ## Settings: privacy and deleting data
-- [ ] About has a "Privacy policy" link; it opens the browser (the URL is a placeholder until the real policy is hosted, so expect a dead page for now)
+- [ ] About shows "Privacy policy (coming soon)" in grey, not tappable, until `PRIVACY_POLICY_URL` is set; once set, "Privacy policy" is a link that opens the browser
 - [ ] "Delete all my data" is the last row of Settings, in red, alone
 - [ ] Tapping it asks "Delete all my data?" with "This removes your username, saved collections, friends, preferences, exclusions and cached prices from this phone. It can't be undone." and Cancel / Delete (red on iOS)
 - [ ] Cancel changes nothing

@@ -1,5 +1,11 @@
 /** Links the app opens, kept in one place. */
 
-// GUESS: replace with the real hosted policy URL before App Store release.
-// Placeholder: this page does not exist yet.
-export const PRIVACY_POLICY_URL = 'https://example.com/roll-for-game/privacy-policy-PLACEHOLDER';
+/**
+ * The hosted privacy policy, opened from Settings › About.
+ *
+ * TODO(release blocker): set this to the real hosted policy (an https URL)
+ * before App Store release. While it is null, Settings shows
+ * "Privacy policy (coming soon)" (not tappable) and `npm run check-release`
+ * fails. There is no placeholder URL on purpose, so a dead link can't ship.
+ */
+export const PRIVACY_POLICY_URL: string | null = null;

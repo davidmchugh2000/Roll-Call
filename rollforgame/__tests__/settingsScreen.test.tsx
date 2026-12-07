@@ -2,7 +2,6 @@ import React from 'react';
 import { Alert, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import SettingsScreen from '@/app/(tabs)/settings';
-import { PRIVACY_POLICY_URL } from '@/services/links';
 import { DELETE_ALL_MESSAGE } from '@/stores/deleteAllData';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
@@ -12,6 +11,13 @@ import { game } from './helpers/fixtures';
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
+// The real value is null until the policy is hosted; tests set either.
+let mockPrivacyUrl: string | null = null;
+jest.mock('@/services/links', () => ({
+  get PRIVACY_POLICY_URL() {
+    return mockPrivacyUrl;
+  },
+}));
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -161,11 +167,28 @@ describe('Settings: privacy and data', () => {
   });
 
   describe('Settings: privacy policy', () => {
-    it('opens the privacy policy URL from one constant', async () => {
+    afterEach(() => {
+      mockPrivacyUrl = null;
+    });
+
+    it('opens the privacy policy URL from one constant once it is set', async () => {
+      mockPrivacyUrl = 'https://rollforgame.app/privacy';
       const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
       const t = await render();
       await pressText(t, 'Privacy policy');
-      expect(open).toHaveBeenCalledWith(PRIVACY_POLICY_URL);
+      expect(open).toHaveBeenCalledWith('https://rollforgame.app/privacy');
+      expect(textOf(t)).not.toContain('coming soon');
+    });
+
+    it('while the URL is not set, says "coming soon" and opens nothing (H5)', async () => {
+      mockPrivacyUrl = null;
+      const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+      open.mockClear(); // Linking.openURL is already a mock in jest-expo
+      const t = await render();
+      expect(textOf(t)).toContain('Privacy policy (coming soon)');
+      const tappable = t.root.findAll((n) => typeof n.props.onPress === 'function' && text(n).startsWith('Privacy policy'));
+      expect(tappable).toEqual([]);
+      expect(open).not.toHaveBeenCalled();
     });
   });
 
