@@ -59,7 +59,6 @@ export default function RollScreen() {
 
   const [result, setResult] = useState<GameEntry | null>(null);
   const [rolling, setRolling] = useState(false);
-  const [noGamesFound, setNoGamesFound] = useState(false);
   const [showMechModal, setShowMechModal] = useState(false);
   const [mechSearch, setMechSearch] = useState('');
 
@@ -69,32 +68,47 @@ export default function RollScreen() {
     return Array.from(mechs).sort();
   }, [games]);
 
+  const friendGames = useMemo(
+    () => friends.filter((f) => f.enabled).flatMap((f) => f.games),
+    [friends]
+  );
+
+  // The games a roll picks from; also drives the count on the Roll button.
+  const pool = useMemo(
+    () =>
+      buildRollPool(games, friendGames, gamePrefs, {
+        playerCount: filters.playerCount,
+        complexityLabels: filters.complexityLabels,
+        minTime: filters.minTime,
+        maxTime: filters.maxTime,
+        notRecommendedThreshold,
+        includeExpansions: filters.includeExpansions,
+        mechanismFilter: filters.mechanismFilter,
+      }),
+    [
+      games,
+      friendGames,
+      gamePrefs,
+      notRecommendedThreshold,
+      filters.playerCount,
+      filters.complexityLabels,
+      filters.minTime,
+      filters.maxTime,
+      filters.includeExpansions,
+      filters.mechanismFilter,
+    ]
+  );
+  const hasAnyGames = games.length > 0 || friendGames.length > 0;
+
   const handleRoll = useCallback(() => {
+    if (pool.length === 0) return;
     setRolling(true);
-    setNoGamesFound(false);
 
     setTimeout(() => {
-      const pool = buildRollPool(
-        games,
-        friends.filter((f) => f.enabled).flatMap((f) => f.games),
-        gamePrefs,
-        {
-          playerCount: filters.playerCount,
-          complexityLabels: filters.complexityLabels,
-          minTime: filters.minTime,
-          maxTime: filters.maxTime,
-          notRecommendedThreshold,
-          includeExpansions: filters.includeExpansions,
-          mechanismFilter: filters.mechanismFilter,
-        }
-      );
-      const picked = pickRandom(pool);
-
-      if (!picked) setNoGamesFound(true);
-      setResult(picked);
+      setResult(pickRandom(pool));
       setRolling(false);
     }, 400);
-  }, [filters, games, friends, gamePrefs, notRecommendedThreshold]);
+  }, [pool]);
 
   // No username set — prompt user to go to settings
   if (!bggUsername) {
@@ -391,33 +405,30 @@ export default function RollScreen() {
             </View>
           )}
 
-          {/* Roll button */}
+          {/* Roll button: shows how many games match; softened when none do */}
           <TouchableOpacity
             className="py-4 items-center mb-3"
-            style={[{ backgroundColor: c.primary }, primaryButtonShape(theme)]}
+            style={
+              pool.length > 0
+                ? [{ backgroundColor: c.primary }, primaryButtonShape(theme)]
+                : [controlShape(theme), { backgroundColor: c.surface, borderColor: c.border }]
+            }
             onPress={handleRoll}
-            disabled={rolling}
+            disabled={rolling || pool.length === 0}
             activeOpacity={0.8}
           >
             {rolling ? (
               <ActivityIndicator color={c.onPrimary} />
-            ) : (
+            ) : pool.length > 0 ? (
               <Text className="text-onPrimary text-xl font-bold">
-                {result ? 'Re-Roll 🎲' : 'Roll 🎲'}
+                {`${result ? 'Re-Roll' : 'Roll'} 🎲 · ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`}
+              </Text>
+            ) : (
+              <Text className="text-textSecondary text-base font-semibold">
+                {hasAnyGames ? 'No matches. Loosen filters' : 'No games to roll yet'}
               </Text>
             )}
           </TouchableOpacity>
-
-          {/* No games warning */}
-          {noGamesFound && !rolling && (
-            <View className="bg-surface p-4 mb-4 border-border" style={cardShape(theme)}>
-              <Text className="text-textPrimary font-semibold mb-1">No games found</Text>
-              <Text className="text-textSecondary text-sm">
-                No games match your current filters. Try relaxing the player count, complexity, or
-                time range.
-              </Text>
-            </View>
-          )}
 
           {/* Result card */}
           {result && !rolling && (
