@@ -15,6 +15,8 @@ import { useFriendsStore } from '@/stores/friendsStore';
 import type { GameEntry } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { IconButton } from '@/components/IconButton';
+import { Toggle } from '@/components/Toggle';
 
 function thumbUri(url: string): string {
   if (!url) return '';
@@ -93,6 +95,7 @@ export default function FriendsScreen() {
                 style={controlShape(theme)}
                 placeholder="BGG username…"
                 placeholderTextColor={theme.colors.textMuted}
+                accessibilityLabel="Friend's BGG username"
                 value={input}
                 onChangeText={setInput}
                 autoCapitalize="none"
@@ -102,9 +105,12 @@ export default function FriendsScreen() {
               />
               <TouchableOpacity
                 className="bg-primary px-4 items-center justify-center"
-                style={primaryButtonShape(theme)}
                 onPress={handleAdd}
                 disabled={adding || !input.trim()}
+                accessibilityRole="button"
+                accessibilityLabel={adding ? 'Adding friend' : 'Add friend'}
+                accessibilityState={{ disabled: adding || !input.trim(), busy: adding }}
+                style={[primaryButtonShape(theme), { minHeight: 44 }]}
               >
                 {adding ? (
                   <ActivityIndicator color={theme.colors.onPrimary} size="small" />
@@ -150,6 +156,10 @@ export default function FriendsScreen() {
                   className="mr-3"
                   onPress={() => syncFriend(item.username, true)}
                   disabled={item.fetchStatus === 'loading'}
+                  hitSlop={12}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.fetchStatus === 'loading' ? `Syncing ${item.username}` : `Sync ${item.username}`}
+                  accessibilityState={{ disabled: item.fetchStatus === 'loading', busy: item.fetchStatus === 'loading' }}
                 >
                   {item.fetchStatus === 'loading' ? (
                     <ActivityIndicator color={theme.colors.primary} size="small" />
@@ -159,9 +169,14 @@ export default function FriendsScreen() {
                 </TouchableOpacity>
 
                 {/* Remove */}
-                <TouchableOpacity onPress={() => handleRemove(item.username)} className="ml-3">
+                <IconButton
+                  accessibilityLabel={`Remove ${item.username}`}
+                  onPress={() => handleRemove(item.username)}
+                  size={28}
+                  style={{ marginLeft: 12 }}
+                >
                   <Text className="text-danger text-lg">✕</Text>
-                </TouchableOpacity>
+                </IconButton>
               </View>
 
               {/* View games toggle */}
@@ -170,6 +185,9 @@ export default function FriendsScreen() {
                   onPress={() => toggleExpanded(item.username)}
                   className="flex-row items-center justify-center"
                   style={{ paddingVertical: 12 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={isExpanded ? `Hide ${item.username}'s games` : `View ${baseGames.length} of ${item.username}'s games`}
+                  accessibilityState={{ expanded: isExpanded }}
                 >
                   <Text className="text-link text-xs font-semibold mr-1">
                     {isExpanded ? 'Hide games' : `View ${baseGames.length} games`}
@@ -182,7 +200,8 @@ export default function FriendsScreen() {
               {isExpanded && (
                 <View className="mt-1">
                   <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 6 }}>
-                    <ToggleSwitch
+                    <Toggle
+                      accessibilityLabel={`Include all of ${item.username}'s games`}
                       value={item.games.length > 0 && item.games.every((g) => g.enabled)}
                       onValueChange={() => setAllFriendGamesEnabled(item.username, !item.games.every((g) => g.enabled))}
                     />
@@ -193,6 +212,7 @@ export default function FriendsScreen() {
                       style={controlShape(theme)}
                       placeholder="Search…"
                       placeholderTextColor={theme.colors.textMuted}
+                      accessibilityLabel={`Search ${item.username}'s games`}
                       value={search}
                       onChangeText={(v) =>
                         setSearchByFriend((prev) => ({ ...prev, [item.username]: v }))
@@ -254,6 +274,8 @@ function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
         activeOpacity={0.7}
         onPress={() => router.push(`/game/${game.bggId}`)}
+        accessibilityRole="button"
+        accessibilityHint="Opens the game page"
       >
         {uri ? (
           <Image source={{ uri }} style={{ width: 56, height: 56 }} resizeMode="cover" />
@@ -272,36 +294,12 @@ function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry
         </View>
       </TouchableOpacity>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 10, gap: 10 }}>
-        <ToggleSwitch value={game.enabled} onValueChange={onToggle} />
-        <TouchableOpacity onPress={handleRemove} style={{ padding: 6 }}>
+        <Toggle accessibilityLabel={`Include ${game.title} in rolls`} value={game.enabled} onValueChange={onToggle} />
+        <IconButton accessibilityLabel={`Remove ${game.title}`} onPress={handleRemove} size={28}>
           <Text style={{ color: theme.colors.danger, fontSize: 14 }}>✕</Text>
-        </TouchableOpacity>
+        </IconButton>
       </View>
     </View>
-  );
-}
-
-function ToggleSwitch({ value, onValueChange }: { value: boolean; onValueChange: () => void }) {
-  const theme = useAppTheme();
-  return (
-    <TouchableOpacity
-      onPress={onValueChange}
-      activeOpacity={0.8}
-      style={{
-        width: 42, height: 24, borderRadius: 12,
-        backgroundColor: value ? theme.colors.primary : theme.colors.surfaceAlt,
-        justifyContent: 'center',
-        paddingHorizontal: 2,
-      }}
-    >
-      <View
-        style={{
-          width: 20, height: 20, borderRadius: 10,
-          backgroundColor: theme.colors.knob,
-          alignSelf: value ? 'flex-end' : 'flex-start',
-        }}
-      />
-    </TouchableOpacity>
   );
 }
 

@@ -20,22 +20,16 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { complexityLabel } from '@/services/xmlParser';
 import type { GameEntry, GamePref, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading, chipShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { Heading, controlShape, primaryButtonShape } from '@/components/Themed';
+import { Chip } from '@/components/Chip';
+import { IconButton } from '@/components/IconButton';
+import { Toggle } from '@/components/Toggle';
 
 const COMPLEXITY_ORDER = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
 type SortKey = 'name' | 'complexity' | 'players' | 'time';
-
-function ToggleSwitch({ value, onValueChange }: { value: boolean; onValueChange: () => void }) {
-  const theme = useAppTheme();
-  return (
-    <TouchableOpacity onPress={onValueChange} activeOpacity={0.8}
-      style={{ width: 42, height: 24, borderRadius: 12, backgroundColor: value ? theme.colors.primary : theme.colors.surfaceAlt, justifyContent: 'center', paddingHorizontal: 2 }}
-    >
-      <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: theme.colors.knob, alignSelf: value ? 'flex-end' : 'flex-start' }} />
-    </TouchableOpacity>
-  );
-}
+const SORT_LABELS: Record<SortKey, string> = { name: 'A–Z', complexity: 'Weight', players: 'Players', time: 'Time' };
+const SORT_SPOKEN: Record<SortKey, string> = { name: 'name', complexity: 'weight', players: 'players', time: 'play time' };
 
 function thumbUri(url: string): string {
   if (!url) return '';
@@ -119,14 +113,22 @@ export default function CollectionScreen() {
         <View className="flex-row items-center justify-between mb-1">
           <Heading className="text-textPrimary text-2xl">Collection</Heading>
           <View className="flex-row items-center" style={{ gap: 12 }}>
-            <TouchableOpacity
+            <IconButton
+              accessibilityLabel="Add a custom game"
               onPress={() => setShowAddModal(true)}
-              className="bg-primary rounded-full items-center justify-center"
-              style={{ width: 28, height: 28 }}
+              size={28}
+              style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: theme.colors.primary }}
             >
               <Text className="text-onPrimary font-bold text-lg leading-none">+</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={handleRefresh} disabled={fetchStatus === 'loading'}>
+            </IconButton>
+            <TouchableOpacity
+              onPress={handleRefresh}
+              disabled={fetchStatus === 'loading'}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel={fetchStatus === 'loading' ? 'Syncing collection' : 'Refresh collection'}
+              accessibilityState={{ disabled: fetchStatus === 'loading', busy: fetchStatus === 'loading' }}
+            >
               {fetchStatus === 'loading' ? (
                 <ActivityIndicator color={theme.colors.primary} size="small" />
               ) : (
@@ -145,6 +147,7 @@ export default function CollectionScreen() {
           style={controlShape(theme)}
           placeholder="Search games…"
           placeholderTextColor={theme.colors.textMuted}
+          accessibilityLabel="Search games"
           value={search}
           onChangeText={setSearch}
         />
@@ -152,29 +155,24 @@ export default function CollectionScreen() {
         {/* Sort buttons */}
         <View className="flex-row mb-3" style={{ gap: 6 }}>
           {(['name', 'complexity', 'players', 'time'] as SortKey[]).map((key) => (
-            <TouchableOpacity
+            <Chip
               key={key}
+              role="radio"
+              size="sm"
+              selected={sortKey === key}
+              label={SORT_LABELS[key]}
+              accessibilityLabel={`Sort by ${SORT_SPOKEN[key]}`}
               onPress={() => setSortKey(key)}
-              className={`px-3 py-1 ${
-                sortKey === key ? 'bg-primary border-strong' : 'bg-background border-border'
-              }`}
-              style={chipShape(theme)}
-            >
-              <Text
-                className={`text-xs font-semibold ${
-                  sortKey === key ? 'text-onPrimary' : 'text-textSecondary'
-                }`}
-              >
-                {key === 'name' ? 'A–Z' : key === 'complexity' ? 'Weight' : key === 'players' ? 'Players' : 'Time'}
-              </Text>
-            </TouchableOpacity>
+              style={{ paddingVertical: 4 }}
+            />
           ))}
         </View>
 
         {/* All on/off */}
         <View className="flex-row items-center justify-between">
           <Text className="text-textSecondary text-sm">Enable all</Text>
-          <ToggleSwitch
+          <Toggle
+            accessibilityLabel="Enable all games"
             value={enabledCount === ownedCount && ownedCount > 0}
             onValueChange={() => setEnabledForAll(enabledCount < ownedCount)}
           />
@@ -315,7 +313,7 @@ function AddCustomGameModal({
           <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
             <View className="px-4 pt-4 pb-3 flex-row items-center justify-between">
               <Text className="text-textPrimary text-xl font-bold">Add Custom Game</Text>
-              <TouchableOpacity onPress={handleClose}>
+              <TouchableOpacity onPress={handleClose} hitSlop={12} accessibilityRole="button">
                 <Text className="text-textMuted text-sm font-semibold">Cancel</Text>
               </TouchableOpacity>
             </View>
@@ -395,19 +393,14 @@ function AddCustomGameModal({
               <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">Complexity</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 24 }}>
                 {COMPLEXITY_OPTIONS.map((opt, i) => (
-                  <TouchableOpacity
+                  <Chip
                     key={opt.label}
+                    role="radio"
+                    label={opt.label}
+                    selected={complexityIndex === i}
+                    accessibilityLabel={`${opt.label} complexity`}
                     onPress={() => setComplexityIndex(i)}
-                    style={{
-                      paddingHorizontal: 12, paddingVertical: 6, ...chipShape(theme),
-                      backgroundColor: complexityIndex === i ? theme.colors.primary : 'transparent',
-                      borderColor: complexityIndex === i ? theme.colors.strong : theme.colors.border,
-                    }}
-                  >
-                    <Text style={{ fontSize: 13, fontWeight: '600', color: complexityIndex === i ? theme.colors.onPrimary : theme.colors.textSecondary }}>
-                      {opt.label}
-                    </Text>
-                  </TouchableOpacity>
+                  />
                 ))}
               </View>
 
@@ -415,6 +408,7 @@ function AddCustomGameModal({
                 className="bg-primary py-4 items-center"
                 style={primaryButtonShape(theme)}
                 onPress={handleSave}
+                accessibilityRole="button"
               >
                 <Text className="text-onPrimary font-bold text-base">Add to Collection</Text>
               </TouchableOpacity>
@@ -511,6 +505,8 @@ function GameRow({
         onPress={onPress}
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
         activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityHint="Opens the game page"
       >
         {uri ? (
           <Image source={{ uri }} style={{ width: 64, height: 64 }} resizeMode="cover" />
@@ -534,7 +530,14 @@ function GameRow({
             {game.source === 'custom' ? ' · Custom' : ''}
           </Text>
           {expansionCount > 0 && (
-            <TouchableOpacity onPress={onExpandPress} style={{ marginTop: 3 }}>
+            <TouchableOpacity
+              onPress={onExpandPress}
+              style={{ marginTop: 3 }}
+              hitSlop={{ top: 10, bottom: 10, left: 0, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel={`${expansionCount} expansion${expansionCount > 1 ? 's' : ''}`}
+              accessibilityState={{ expanded: expansionsOpen }}
+            >
               <Text className="text-link text-xs">
                 {expansionCount} expansion{expansionCount > 1 ? 's' : ''} {expansionsOpen ? '▲' : '▼'}
               </Text>
@@ -550,7 +553,11 @@ function GameRow({
 
       {/* Toggle — stays outside touchable */}
       <View style={{ paddingRight: 12 }}>
-        <ToggleSwitch value={game.enabled} onValueChange={() => onToggle(game.bggId)} />
+        <Toggle
+          accessibilityLabel={`Include ${game.title} in rolls`}
+          value={game.enabled}
+          onValueChange={() => onToggle(game.bggId)}
+        />
       </View>
     </View>
   );
