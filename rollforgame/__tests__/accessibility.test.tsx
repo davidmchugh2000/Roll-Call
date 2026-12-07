@@ -213,4 +213,13 @@ describe('screens', () => {
     expect(byLabel(tree, 'Include Root in rolls').props.accessibilityState).toMatchObject({ checked: true });
     expect(byLabel(tree, 'Remove Root').props.accessibilityRole).toBe('button');
   });
+
+  it('Friends: pull to refresh syncs every friend (P1)', async () => {
+    const syncAll = jest.fn(() => Promise.resolve());
+    await act(() => useFriendsStore.setState({ syncAllFriends: syncAll }));
+    const tree = await render(<FriendsScreen />);
+    const pull = tree.root.findAll((n) => n.props.accessibilityLabel === 'Pull to sync all friends')[0];
+    await act(() => pull.props.onRefresh());
+    expect(syncAll).toHaveBeenCalledWith(true);
+  });
 });

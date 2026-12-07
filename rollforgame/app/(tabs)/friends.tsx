@@ -3,6 +3,7 @@ import {
   View,
   Text,
   FlatList,
+  RefreshControl,
   TextInput,
   TouchableOpacity,
   Alert,
@@ -39,12 +40,24 @@ export default function FriendsScreen() {
   const setAllFriendGamesEnabled = useFriendsStore((s) => s.setAllFriendGamesEnabled);
   const removeFriendGame = useFriendsStore((s) => s.removeFriendGame);
   const syncFriend = useFriendsStore((s) => s.syncFriend);
+  const syncAllFriends = useFriendsStore((s) => s.syncAllFriends);
   const myUsername = useSettingsStore((s) => s.bggUsername);
 
   const [input, setInput] = useState('');
   const [adding, setAdding] = useState(false);
   const [expandedFriends, setExpandedFriends] = useState<Set<string>>(new Set());
   const [searchByFriend, setSearchByFriend] = useState<Record<string, string>>({});
+  const [pulling, setPulling] = useState(false);
+
+  // Pull to refresh: syncs every friend, one at a time (kind to BGG).
+  const handlePull = async () => {
+    setPulling(true);
+    try {
+      await syncAllFriends(true);
+    } finally {
+      setPulling(false);
+    }
+  };
 
   const handleAdd = async () => {
     const username = input.trim();
@@ -89,6 +102,18 @@ export default function FriendsScreen() {
         data={friends}
         keyExtractor={(item) => item.username}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
+        refreshControl={
+          friends.length > 0 ? (
+            <RefreshControl
+              refreshing={pulling}
+              onRefresh={handlePull}
+              tintColor={theme.colors.primary}
+              colors={[theme.colors.primary]}
+              progressBackgroundColor={theme.colors.surface}
+              accessibilityLabel="Pull to sync all friends"
+            />
+          ) : undefined
+        }
         ListHeaderComponent={
           <View className="pt-6 pb-3">
             <View className="flex-row items-center justify-between mb-1">

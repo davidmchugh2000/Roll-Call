@@ -3,6 +3,7 @@ import {
   View,
   Text,
   FlatList,
+  RefreshControl,
   TouchableOpacity,
   TextInput,
   Alert,
@@ -11,7 +12,6 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -117,8 +117,16 @@ export default function CollectionScreen() {
     }));
   }, [games, search, searchIndex, sortKey, plays]);
 
-  const handleRefresh = () => {
-    if (bggUsername) syncCollection(bggUsername, true);
+  // Pull to refresh: the spinner shows for a pull, not for background syncs.
+  const [pulling, setPulling] = useState(false);
+  const handleRefresh = async () => {
+    if (!bggUsername) return;
+    setPulling(true);
+    try {
+      await syncCollection(bggUsername, true);
+    } finally {
+      setPulling(false);
+    }
   };
 
   const ownedCount = games.filter((g) => !g.isExpansion).length;
@@ -143,24 +151,11 @@ export default function CollectionScreen() {
             >
               <Text className="text-onPrimary font-bold text-lg leading-none">+</Text>
             </IconButton>
-            <TouchableOpacity
-              onPress={handleRefresh}
-              disabled={fetchStatus === 'loading'}
-              hitSlop={12}
-              accessibilityRole="button"
-              accessibilityLabel={fetchStatus === 'loading' ? 'Syncing collection' : 'Refresh collection'}
-              accessibilityState={{ disabled: fetchStatus === 'loading', busy: fetchStatus === 'loading' }}
-            >
-              {fetchStatus === 'loading' ? (
-                <ActivityIndicator color={theme.colors.primary} size="small" />
-              ) : (
-                <Text className="text-link text-sm font-semibold">Refresh</Text>
-              )}
-            </TouchableOpacity>
           </View>
         </View>
         <Text className="text-textMuted text-xs mb-4">
           {enabledCount} of {ownedCount} games active
+          {fetchStatus === 'loading' && !pulling ? ' · Syncing…' : ''}
         </Text>
 
         {/* Search bar */}
@@ -224,6 +219,18 @@ export default function CollectionScreen() {
         data={grouped}
         keyExtractor={(item) => item.base.bggId}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
+        refreshControl={
+          bggUsername ? (
+            <RefreshControl
+              refreshing={pulling}
+              onRefresh={handleRefresh}
+              tintColor={theme.colors.primary}
+              colors={[theme.colors.primary]}
+              progressBackgroundColor={theme.colors.surface}
+              accessibilityLabel="Pull to sync your collection"
+            />
+          ) : undefined
+        }
         renderItem={({ item }) => (
           <GameGroup
             base={item.base}

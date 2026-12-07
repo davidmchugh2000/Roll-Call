@@ -105,4 +105,14 @@ describe('Collection screen', () => {
     expect(t).toContain('played 40 days ago');
     expect(t).toContain('played 2 days ago');
   });
+
+  it('syncs on pull to refresh, with no Refresh link in the header (P1)', async () => {
+    expect(textOf(tree!)).not.toContain('Refresh');
+    const sync = jest.fn(() => Promise.resolve());
+    await act(() => useCollectionStore.setState({ syncCollection: sync }));
+    const control = tree!.root.findAll((n) => n.props.accessibilityLabel === 'Pull to sync your collection')[0];
+    expect(control.props.refreshing).toBe(false);
+    await act(() => control.props.onRefresh());
+    expect(sync).toHaveBeenCalledWith('me', true);
+  });
 });

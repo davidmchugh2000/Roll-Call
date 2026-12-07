@@ -150,6 +150,11 @@ describe('staying fresh (Q4)', () => {
     expect(status).toEqual({ [BOB]: 'error', cat: 'success', dan: 'success' });
   });
 
+  it('syncs every friend, fresh or not, when forced (pull to refresh)', async () => {
+    await useFriendsStore.getState().syncAllFriends(true);
+    expect(synced()).toEqual([BOB, 'cat', 'dan']);
+  });
+
   it('joins a running refresh and waits before retrying', async () => {
     await age(BOB, DAY + 1000);
     const now = Date.now();

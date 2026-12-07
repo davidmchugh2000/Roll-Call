@@ -36,8 +36,11 @@ type FriendsStore = {
   restoreFriendGame: (username: string, bggId: string) => Promise<void>;
   setAllFriendGamesEnabled: (username: string, enabled: boolean) => Promise<void>;
   syncFriend: (username: string, force?: boolean) => Promise<void>;
-  /** Syncs every friend whose saved collection is stale, one at a time. */
-  syncAllFriends: () => Promise<void>;
+  /**
+   * Syncs every friend whose saved collection is stale (or every friend, with
+   * force), one at a time. A call while one runs joins it.
+   */
+  syncAllFriends: (force?: boolean) => Promise<void>;
   /**
    * Background refresh for launch and foreground: runs syncAllFriends unless
    * one is running or one started within AUTO_REFRESH_RETRY_MS. Never throws.
@@ -264,14 +267,14 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     }
   },
 
-  syncAllFriends: () => {
+  syncAllFriends: (force = false) => {
     if (syncAllInFlight) return syncAllInFlight;
     const run = async () => {
       let synced = false;
       for (const { username } of get().friends) {
         // Skip friends removed meanwhile, and fresh ones without a network call.
         if (!get().friends.some((f) => f.username === username)) continue;
-        if (!(await isFriendCollectionStale(username))) continue;
+        if (!force && !(await isFriendCollectionStale(username))) continue;
         if (synced) await sleep(FRIEND_SYNC_GAP_MS);
         synced = true;
         try {
