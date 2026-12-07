@@ -230,4 +230,30 @@ describe('Roll screen', () => {
       }
     });
   });
+
+  describe('Roll 3 and vote', () => {
+    it('opens the vote sheet and puts the winner on the result card', async () => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+      useCollectionStore.setState({
+        games: [game('1', { title: 'Azul' }), game('2', { title: 'Catan' }), game('3', { title: 'Root' })],
+      });
+      await render();
+      await act(() => pressable(tree!, (l) => l === 'Roll 3 and vote').props.onPress());
+      expect(textOf(tree!)).toContain('How many players?');
+      await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Fewer players' && n.props.onPress)[0].props.onPress());
+      await act(() => pressable(tree!, (l) => l.includes('Start voting')).props.onPress());
+      await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Heart Catan' && n.props.onPress)[0].props.onPress());
+      await act(() => pressable(tree!, (l) => l.includes('See the winner')).props.onPress());
+      await act(() => pressable(tree!, (l) => l.includes('Go with Catan')).props.onPress());
+      expect(textOf(tree!)).not.toContain("Tonight's pick");
+      expect(textOf(tree!)).toContain('Tap for details');
+      expect(textOf(tree!)).toContain('Catan');
+    });
+
+    it('is hidden with fewer than two games to pick from', async () => {
+      useCollectionStore.setState({ games: [game('1')] });
+      await render();
+      expect(textOf(tree!)).not.toContain('Roll 3 and vote');
+    });
+  });
 });

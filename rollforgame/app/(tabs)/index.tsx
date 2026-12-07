@@ -40,6 +40,7 @@ import { Chip } from '@/components/Chip';
 import { IconButton } from '@/components/IconButton';
 import { TimeRangeSlider } from '@/components/TimeRangeSlider';
 import { FirstSyncProgress, InlineSetup } from '@/components/Onboarding';
+import { Roll3Sheet } from '@/components/Roll3Sheet';
 
 const ALL_COMPLEXITY_LABELS: ComplexityLabel[] = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
@@ -135,6 +136,11 @@ export default function RollScreen() {
     };
   }, [spin, reveal]);
   const [showMechModal, setShowMechModal] = useState(false);
+  const [showRoll3, setShowRoll3] = useState(false);
+  const getSession = useCallback(() => session.current, []);
+  const setSession = useCallback((s: RollSession) => {
+    session.current = s;
+  }, []);
   const [mechSearch, setMechSearch] = useState('');
   const [errorDismissed, setErrorDismissed] = useState(false);
   // First run: 'started' after Go, 'syncing' once the sync is under way;
@@ -601,6 +607,36 @@ export default function RollScreen() {
               </Text>
             )}
           </TouchableOpacity>
+
+          {/* Roll 3 and vote (pass and play) */}
+          {pool.length >= 2 && !rolling && (
+            <TouchableOpacity
+              onPress={() => setShowRoll3(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Roll 3 and vote"
+              accessibilityHint="Rolls three games for everyone to vote on, passing the phone around"
+              hitSlop={8}
+              style={{ alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 16, marginTop: -4, marginBottom: 6 }}
+            >
+              <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Roll 3 and vote</Text>
+            </TouchableOpacity>
+          )}
+          <Roll3Sheet
+            visible={showRoll3}
+            pool={pool}
+            getSession={getSession}
+            onSession={setSession}
+            who={{ meIsPlaying, playingFriends }}
+            headcount={playerCount}
+            onClose={() => setShowRoll3(false)}
+            onChoose={(g) => {
+              setShowRoll3(false);
+              setStartedOver(false);
+              setResult(g);
+              setAddOn(suggestExpansion(g, games));
+              reveal.setValue(1);
+            }}
+          />
 
           {startedOver && !rolling && (
             <Text style={{ color: c.textMuted, fontSize: 11, textAlign: 'center', marginBottom: 8 }}>
