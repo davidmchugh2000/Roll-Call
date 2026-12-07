@@ -4,8 +4,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   decodeEntities,
-  formatCountList,
-  formatPlayers,
   formatPlaytime,
   getCachedCatalogDetails,
   getCatalogDetails,
@@ -19,6 +17,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { DealsSection } from '@/components/DealsSection';
 import { InfoChip } from '@/components/InfoChip';
+import { PlayerCountCard } from '@/components/PlayerCountCard';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
 import { GamePrefsSheet, prefSummary } from '@/components/GamePrefsSheet';
 import { useAppTheme } from '@/theme/useAppTheme';
@@ -108,11 +107,6 @@ export default function GameScreen() {
   const baseGame = details?.baseGame ?? (local?.parentGameId ? { id: local.parentGameId, name: local.parentGameTitle ?? '' } : null);
   const hasFacts = !!details || !!local;
 
-  const best = formatCountList(poll.bestWith);
-  const recommended = formatCountList(poll.recommendedWith);
-  // Only worth a chip when it says more than the box and "best" already do.
-  const showRecommended = recommended !== '' && recommended !== best && recommended !== `${minPlayers}–${maxPlayers}`;
-
   const confirmRemove = () => {
     if (!owned) return;
     if (owned.source === 'custom') {
@@ -162,14 +156,12 @@ export default function GameScreen() {
 
   const summary = prefSummary(pref);
   const isCustom = owned?.source === 'custom';
-  const playersText = formatPlayers(minPlayers, maxPlayers);
   // Custom games have no BGG data: use the preferred play time if one is set,
   // and leave out facts we don't know instead of showing "Unknown".
   const timeText =
     isCustom && !minPlaytime && !maxPlaytime && pref?.preferredPlaytime
       ? formatPlaytime(pref.preferredPlaytime, pref.preferredPlaytime)
       : formatPlaytime(minPlaytime, maxPlaytime);
-  const showPlayers = !(isCustom && playersText === 'Unknown');
   const showTime = !(isCustom && timeText === 'Unknown');
 
   return (
@@ -206,18 +198,18 @@ export default function GameScreen() {
           )}
 
           {hasFacts && (
-            <View className="flex-row flex-wrap mb-5" style={{ gap: 8 }}>
-              {showPlayers && <InfoChip label="Players" value={playersText} />}
-              {best !== '' && <InfoChip label="Best with" value={best} />}
-              {showRecommended && <InfoChip label="Recommended" value={recommended} />}
-              {showTime && <InfoChip label="Time" value={timeText} />}
-              {weight > 0 && (
-                <InfoChip
-                  label="Complexity"
-                  value={`${complexityLabel(weight)} · ${weight.toFixed(1)}`}
-                  color={complexityColor(theme, complexityLabel(weight))}
-                />
-              )}
+            <View className="mb-5">
+              <PlayerCountCard minPlayers={minPlayers} maxPlayers={maxPlayers} bestWith={poll.bestWith} recommendedWith={poll.recommendedWith} />
+              <View className="flex-row flex-wrap" style={{ gap: 8 }}>
+                {showTime && <InfoChip label="Time" value={timeText} />}
+                {weight > 0 && (
+                  <InfoChip
+                    label="Complexity"
+                    value={`${complexityLabel(weight)} · ${weight.toFixed(1)}`}
+                    color={complexityColor(theme, complexityLabel(weight))}
+                  />
+                )}
+              </View>
             </View>
           )}
 
