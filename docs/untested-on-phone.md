@@ -1,0 +1,62 @@
+# Untested on a phone
+
+Everything in the search and deals feature has been tested in Jest (Node, mocked `fetch` and AsyncStorage) and, for the React parts, with `react-test-renderer`. None of it has run on a real phone yet, and the sandbox that wrote it could not reach boardgameprices.com (proxy 403), so no response was checked against the live API in this session.
+
+**Fact** means checked by a test or in code. **Guess** means nobody has confirmed it. Run `docs/device-checklist.md` for the full manual pass; this file says what is most likely to be wrong.
+
+## BoardGamePrices (services/prices.ts)
+
+| Item | Status | What to look for |
+| --- | --- | --- |
+| Response shape (`items[].prices[]`, `price`, `product`, `shipping`, `shipping_known`, `stock`, `country`, `versions.lang`, `external_id`, `logo`, `sitename`) | Unconfirmed. The code comments and the test fixture say it was seen in live responses (Dec 2026), but this session could not reach the API to check, so treat it as inferred from their docs until a phone (or a laptop) confirms it. The fixture is hand-trimmed. | Open a game with known offers. If Deals shows "No deals found" or the "didn't give us usable prices" error for a popular game (Catan, 13), the shape differs. Log `await (await fetch(priceUrl(['13'], deviceRegion()))).text()` once and compare with `__tests__/helpers/pricesFixture.ts`. |
+| `shipping_known` and `shipping: 0` | Guess. 0 with `shipping_known: false` is treated as unknown ("+ shipping"), and a missing flag with 0 is also unknown. | An offer saying "Free shipping" that is not free at the store, or lots of "+ shipping" on offers that do show a shipping cost on their site. |
+| `sitename` param is "Roll For Game" | Guess. They ask for "a URL to your site"; a name may be fine or may be ignored. | Whether the response `sitename`/`logo` change with it. Ask David whether to send a URL. |
+| Logo URL (`logo` field, light background) | Guess. Shown on a light chip, falls back to the site name text if it fails to load. | The logo renders on the Deals header, not just the name. |
+| `destination=DE` for every euro country other than DK/SE/GB, `preferred_language` first language | Guess. Chosen for simplicity. | In France/Italy/Spain the message says "Europe", offers ship to Germany's price list; check that the prices look sensible. |
+| Allowed `destination`/`currency` values (US, GB, DE, DK, SE and USD, GBP, EUR, DKK, SEK) | From their docs, not tried for each. | Try a phone set to each region (see Intl below). |
+| Stock codes `Y`, `N`, `P`, `?` | From their docs. Anything else shows "Stock unknown". | Many "Stock unknown" rows would mean other codes are used. |
+| Request limit | Unknown. We call once per game per 3 h and cache. | Any HTTP 429 or errors after browsing many games (they show the "didn't give us usable prices" message). |
+| Their terms (cache at least an hour, link back, show logo and name) | Fact in code (3 h; 1 h for empty results). Whether the terms are met is a reading of their page. | Re-read their terms before release. |
+
+## Region and formatting
+
+| Item | Status | What to look for |
+| --- | --- | --- |
+| `Intl.DateTimeFormat().resolvedOptions().locale` gives the phone's region in Hermes (Expo Go and a dev build) | Guess. Fine in Node. It may be the language only ("en") with no country on some phones, in which case the app falls back to US (also a guess). | Phone set to UK English or Danish: the Deals footer says GBP/DKK and "shipping to GB/DK". |
+| `Intl.NumberFormat` currency formatting in Hermes | Guess. Falls back to "12.50 USD" text if it throws. | Prices show as `£44.99` or `44,99 kr.`, not `44.99 GBP`. |
+| Flag emoji from country codes | Fact in code; rendering is a guess. | Flags show next to "Store in US" (Android fonts sometimes show letters). |
+
+## Links
+
+| Item | Status | What to look for |
+| --- | --- | --- |
+| `Linking.openURL` on an offer, "See all prices", the logo and "View on BoardGameGeek" | Guess. Only the URL is checked (http/https only, in tests). Errors are swallowed. | Each opens the browser at the right page. The offer link is their redirect (`/item/go?...`) and should land on a store. Nothing happens silently = the URL was refused. |
+| Offer links with `utm_*` parameters on item pages | Guess. Kept as given. | They still load. |
+| Deep link `/catalog/<id>` | Fact for validation (non-numeric ids show "This game link isn't valid"). Not tried from a real link. | Opening `rollforgame://catalog/13` loads Catan. |
+
+## Cache and offline
+
+| Item | Status | What to look for |
+| --- | --- | --- |
+| Prices TTL 3 h, empty results 1 h, details TTL 7 days | Guess. Chosen to respect their terms and keep BGG calls low. | Reopening a game within 3 h should show prices at once; after 3 h they refresh. |
+| Stale data note: "Prices from 5 h ago, couldn't refresh." | Fact in tests. | Airplane mode after 3 h: you see old prices and this line with Retry. Retry with the network back replaces them. |
+| AsyncStorage limits (100 games of details, 60 of prices) | Guess. | No storage-full errors after browsing hundreds of games; a failed write is ignored anyway. |
+| 10 s deadline for prices, 12 s for BGG details, 8 s for the online search | Guess. | On a slow connection an error appears rather than a spinner forever. Too short = errors on a slow but working connection. |
+| BGG `/thing` retries in the background after we give up | Known. The details client retries for minutes offline; we only stop waiting after 12 s. | Battery or data use after leaving the page while offline (unlikely to matter). |
+| Phone clock changed backwards | Fact in tests: cached entries from the future count as stale. | n/a |
+
+## Search
+
+| Item | Status | What to look for |
+| --- | --- | --- |
+| Speed on a phone | Guess. About 10 ms per query in Node (the test allows far more). Phones are several times slower, and the first search builds the index (about 20k games). | Typing stays smooth on a mid-range Android phone; the first keystroke does not freeze the UI for more than a moment. |
+| Sort stability and `String.prototype.normalize` in Hermes | Fact for sort (ties no longer depend on it); `normalize` is a guess (a fallback exists if it is missing). | Typing "orleans" finds "Orléans"; "7 wonders" lists 7 Wonders first. |
+| Non-Latin and emoji input from the phone keyboard | Fact in tests for the text; keyboards are a guess. | Typing with a Japanese, Cyrillic or emoji keyboard shows "No ranked games match" or sensible results and never crashes. |
+| Keyboard behaviour: `keyboardShouldPersistTaps`, dismiss on drag, tapping a result | Guess. | One tap opens the game while the keyboard is up. |
+| Online "Search all of BGG" | Existing. 8 s, no retry. | Airplane mode shows "Couldn't reach BGG" with a working Retry. |
+
+## Not covered anywhere
+
+- iOS and Android layout, dark theme contrast, safe areas, long names wrapping.
+- Accessibility (screen readers): labels exist on the main buttons but were not tried.
+- The "Powered by BGG" image on a dark background (see TODO.md).

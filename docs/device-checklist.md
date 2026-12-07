@@ -19,7 +19,8 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] The Deals section loads prices in your region and currency (check the flag and currency symbol)
 - [ ] The BoardGamePrices logo shows
 - [ ] Tapping an offer opens boardgameprices.com in the browser
-- [ ] A game with no offers shows a sensible empty state
+- [ ] A game with no offers shows "No deals found in <your region>."
+- [ ] Airplane mode with prices cached over 3 hours ago: old prices show "Prices from N h ago, couldn't refresh." and Retry works once back online
 
 ## Offline and cache
 - [ ] Airplane mode: a game you viewed before still opens with cached details
