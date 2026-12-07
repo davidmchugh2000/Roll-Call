@@ -351,10 +351,12 @@ export default function GameDetailScreen() {
                     onPress={() => setManualComplexity(active ? null : label)}
                     style={{
                       paddingHorizontal: 16, paddingVertical: 8, ...chipShape(theme),
-                      backgroundColor: active ? color : 'transparent',
-                      borderColor: active ? color : c.border,
+                      flexDirection: 'row', alignItems: 'center', gap: 6,
+                      backgroundColor: active ? c.primary : 'transparent',
+                      borderColor: active ? c.strong : c.border,
                     }}
                   >
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
                     <Text style={{ fontSize: 14, fontWeight: '600', color: active ? c.onPrimary : c.textSecondary }}>{label}</Text>
                   </TouchableOpacity>
                 );
@@ -415,9 +417,10 @@ function StatChip({ label, value, color }: { label: string; value: string; color
   return (
     <View className="bg-surface px-3 py-2 border-border" style={cardShape(theme)}>
       <Text className="text-textMuted text-xs mb-0.5">{label}</Text>
-      <Text className="font-semibold text-sm" style={{ color: color ?? theme.colors.textPrimary }}>
-        {value}
-      </Text>
+      <View className="flex-row items-center" style={{ gap: 5 }}>
+        {color ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} /> : null}
+        <Text className="text-textPrimary font-semibold text-sm">{value}</Text>
+      </View>
     </View>
   );
 }

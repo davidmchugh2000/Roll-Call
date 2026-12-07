@@ -234,10 +234,12 @@ export default function RollScreen() {
                   }}
                   style={{
                     paddingHorizontal: 12, paddingVertical: 6, ...chipShape(theme),
-                    backgroundColor: active ? color : 'transparent',
-                    borderColor: active ? color : c.border,
+                    flexDirection: 'row', alignItems: 'center', gap: 6,
+                    backgroundColor: active ? c.primary : 'transparent',
+                    borderColor: active ? c.strong : c.border,
                   }}
                 >
+                  {!isAny && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />}
                   <Text style={{ fontSize: 13, fontWeight: '600', color: active ? c.onPrimary : c.textSecondary }}>
                     {item}
                   </Text>
@@ -496,10 +498,9 @@ function ComplexityBadge({ label }: { label: ComplexityLabel }) {
   const theme = useAppTheme();
   const color = complexityColor(theme, label);
   return (
-    <View className="rounded-full px-3 py-1" style={{ backgroundColor: color + '25' }}>
-      <Text style={{ color }} className="text-xs font-semibold">
-        {label}
-      </Text>
+    <View className="bg-surfaceAlt rounded-full px-3 py-1 flex-row items-center" style={{ gap: 5 }}>
+      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />
+      <Text className="text-textSecondary text-xs font-semibold">{label}</Text>
     </View>
   );
 }

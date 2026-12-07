@@ -55,6 +55,9 @@ describe('themes', () => {
       ['onAccent on accent', c.onAccent, c.accent],
       ['link on surface', c.link, c.surface],
       ['link on background', c.link, c.background],
+      ['danger on surface', c.danger, c.surface],
+      ['success on surface', c.success, c.surface],
+      ['warning on surface', c.warning, c.surface],
       ['onCover on every cover', c.onCover, c.cover.reduce((worst, x) => (contrast(c.onCover, x) < contrast(c.onCover, worst) ? x : worst))],
     ];
     it.each(pairs)('%s is at least 4.5:1', (_name, fg, bg) => {
