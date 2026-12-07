@@ -138,7 +138,7 @@ export type Deal = PriceOffer & { itemId: number; itemName: string; itemUrl: str
 // ---------------------------------------------------------------------------
 
 const EURO_COUNTRIES = new Set([
-  'AT', 'BE', 'CY', 'DE', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PT', 'SI', 'SK',
+  'AT', 'BE', 'BG', 'CY', 'DE', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PT', 'SI', 'SK',
 ]);
 
 /** Country code from a BCP 47 locale ("en-GB", "en_GB", "zh-Hans-CN"), if any. */
