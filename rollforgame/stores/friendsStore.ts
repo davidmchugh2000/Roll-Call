@@ -17,10 +17,10 @@ import {
   saveRemovedFriendGames,
   loadRemovedFriendGames,
 } from '@/services/cache';
+import { logFailure, readSaved } from '@/services/safeStorage';
 
 type FriendEntry = {
   username: string;
-  enabled: boolean;
   games: GameEntry[];
   lastUpdated: number | null;
   fetchStatus: 'idle' | 'loading' | 'success' | 'error';
@@ -30,10 +30,9 @@ type FriendsStore = {
   friends: FriendEntry[];
   removedFriendGames: Record<string, GameEntry[]>;
   addFriend: (username: string) => Promise<void>;
-  removeFriend: (username: string) => void;
-  toggleFriend: (username: string) => void;
-  toggleFriendGame: (username: string, bggId: string) => void;
-  removeFriendGame: (username: string, bggId: string) => void;
+  removeFriend: (username: string) => Promise<void>;
+  toggleFriendGame: (username: string, bggId: string) => Promise<void>;
+  removeFriendGame: (username: string, bggId: string) => Promise<void>;
   restoreFriendGame: (username: string, bggId: string) => Promise<void>;
   setAllFriendGamesEnabled: (username: string, enabled: boolean) => Promise<void>;
   syncFriend: (username: string, force?: boolean) => Promise<void>;
@@ -44,11 +43,26 @@ type FriendsStore = {
    * one is running or one started within AUTO_REFRESH_RETRY_MS. Never throws.
    */
   refreshStaleFriends: () => Promise<void>;
-  getAllFriendGames: () => GameEntry[];
   loadFriends: () => Promise<void>;
 };
 
-const FRIENDS_KEY = '@rfg/friends';
+export const FRIENDS_KEY = '@rfg/friends';
+
+/**
+ * Usernames from the saved friends list. Entries are { username } (older
+ * builds also saved an `enabled` flag, now ignored); bare strings are read too.
+ */
+export function savedFriendNames(saved: unknown): string[] {
+  if (!Array.isArray(saved)) return [];
+  const names: string[] = [];
+  for (const entry of saved) {
+    const name = typeof entry === 'string' ? entry : (entry as { username?: unknown } | null)?.username;
+    if (typeof name === 'string' && name.trim() && !names.some((n) => n.toLowerCase() === name.toLowerCase())) {
+      names.push(name);
+    }
+  }
+  return names;
+}
 
 /** Pause between friends' syncs, to go easy on BGG's rate limits. */
 export const FRIEND_SYNC_GAP_MS = 2000;
@@ -66,23 +80,24 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   removedFriendGames: {},
 
   loadFriends: async () => {
-    const [raw, removedFriendGames] = await Promise.all([
-      AsyncStorage.getItem(FRIENDS_KEY),
+    const [saved, removedFriendGames] = await Promise.all([
+      // An unreadable list loads as no friends, and its text is kept in @rfg/friends.corrupt.
+      readSaved<unknown[]>(FRIENDS_KEY, Array.isArray),
       loadRemovedFriendGames(),
     ]);
-    if (!raw) return;
+    if (!saved) {
+      set({ removedFriendGames });
+      return;
+    }
 
-    const saved: { username: string; enabled: boolean }[] = JSON.parse(raw);
     const friends: FriendEntry[] = [];
-
-    for (const { username, enabled } of saved) {
+    for (const username of savedFriendNames(saved)) {
       const [games, age] = await Promise.all([
         loadFriendCollection(username),
         getFriendCollectionAge(username),
       ]);
       friends.push({
         username,
-        enabled,
         games: games ?? [],
         lastUpdated: age != null ? Date.now() - age : null,
         fetchStatus: 'idle',
@@ -99,7 +114,6 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
 
     const newFriend: FriendEntry = {
       username,
-      enabled: true,
       games: [],
       lastUpdated: null,
       fetchStatus: 'idle',
@@ -122,15 +136,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     set({ friends });
     await persistFriendsList(friends);
     // Don't leave a removed friend's games taking up storage.
-    await clearFriendCollection(username);
-  },
-
-  toggleFriend: async (username) => {
-    const friends = get().friends.map((f) =>
-      f.username === username ? { ...f, enabled: !f.enabled } : f
-    );
-    set({ friends });
-    await persistFriendsList(friends);
+    await logFailure(`Clearing ${username}'s games`, () => clearFriendCollection(username));
   },
 
   removeFriendGame: async (username, bggId) => {
@@ -147,10 +153,12 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     });
     set({ friends, removedFriendGames });
     const updated = friends.find((f) => f.username === username);
-    await Promise.all([
-      updated ? saveFriendCollection(username, updated.games) : Promise.resolve(),
-      saveRemovedFriendGames(removedFriendGames),
-    ]);
+    await logFailure('Saving a removed friend game', () =>
+      Promise.all([
+        updated ? saveFriendCollection(username, updated.games) : Promise.resolve(),
+        saveRemovedFriendGames(removedFriendGames),
+      ])
+    );
   },
 
   restoreFriendGame: async (username, bggId) => {
@@ -168,10 +176,12 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     });
     set({ friends, removedFriendGames });
     const friend = friends.find((f) => f.username === username);
-    await Promise.all([
-      saveRemovedFriendGames(removedFriendGames),
-      friend ? saveFriendCollection(username, friend.games) : Promise.resolve(),
-    ]);
+    await logFailure('Saving a restored friend game', () =>
+      Promise.all([
+        saveRemovedFriendGames(removedFriendGames),
+        friend ? saveFriendCollection(username, friend.games) : Promise.resolve(),
+      ])
+    );
   },
 
   setAllFriendGamesEnabled: async (username, enabled) => {
@@ -181,7 +191,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     });
     set({ friends });
     const friend = friends.find((f) => f.username === username);
-    if (friend) await saveFriendCollection(username, friend.games);
+    if (friend) await logFailure(`Saving ${username}'s games`, () => saveFriendCollection(username, friend.games));
   },
 
   toggleFriendGame: async (username, bggId) => {
@@ -194,7 +204,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     });
     set({ friends });
     const friend = friends.find((f) => f.username === username);
-    if (friend) await saveFriendCollection(username, friend.games);
+    if (friend) await logFailure(`Saving ${username}'s games`, () => saveFriendCollection(username, friend.games));
   },
 
   syncFriend: async (username, force = false) => {
@@ -287,13 +297,10 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
       // Background refresh: saved collections stay as they are.
     }
   },
-
-  getAllFriendGames: () => {
-    return get().friends.filter((f) => f.enabled).flatMap((f) => f.games);
-  },
 }));
 
-async function persistFriendsList(friends: FriendEntry[]) {
-  const minimal = friends.map(({ username, enabled }) => ({ username, enabled }));
-  await AsyncStorage.setItem(FRIENDS_KEY, JSON.stringify(minimal));
+/** Saves the list of usernames; a failed write is logged (the list stays for this run). */
+function persistFriendsList(friends: FriendEntry[]): Promise<void> {
+  const minimal = friends.map(({ username }) => ({ username }));
+  return logFailure('Saving the friends list', () => AsyncStorage.setItem(FRIENDS_KEY, JSON.stringify(minimal)));
 }

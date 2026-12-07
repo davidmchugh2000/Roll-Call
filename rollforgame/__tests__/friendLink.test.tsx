@@ -63,7 +63,7 @@ async function render(el: React.ReactElement) {
   return tree;
 }
 
-const friend = (username: string) => ({ username, enabled: true, games: [], lastUpdated: null, fetchStatus: 'idle' as const });
+const friend = (username: string) => ({ username, games: [], lastUpdated: null, fetchStatus: 'idle' as const });
 
 describe('friend links', () => {
   it('builds a link Expo Router opens on the friend route', () => {

@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { readSaved } from './safeStorage';
 
 /** The last searches that led somewhere (a result was opened), newest first. */
 export const RECENT_SEARCHES_KEY = '@rfg/recentSearches';
@@ -14,8 +15,7 @@ export function addRecent(list: string[], query: string, max = MAX_RECENT): stri
 
 export async function loadRecentSearches(): Promise<string[]> {
   try {
-    const raw = await AsyncStorage.getItem(RECENT_SEARCHES_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    const parsed: unknown = (await readSaved(RECENT_SEARCHES_KEY, Array.isArray)) ?? [];
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, MAX_RECENT) : [];
   } catch {
     return [];

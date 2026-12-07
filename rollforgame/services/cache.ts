@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { GameEntry, GamePref } from '@/types/bgg';
 import { decodeHtml } from './xmlParser';
+import { isPlainObject, readSaved } from './safeStorage';
 
 const KEYS = {
   collection: (username: string) => `@rfg/collection/${username}`,
@@ -21,6 +22,8 @@ const KEYS = {
 };
 
 const STALE_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
 // ---------------------------------------------------------------------------
 // Collection storage (v2)
@@ -63,8 +66,7 @@ export function slimGame(g: GameEntry): SlimGame {
 
 async function saveChunked(prefix: string, legacyKey: string, games: GameEntry[]): Promise<void> {
   const k = chunkKeys(prefix);
-  const oldMetaRaw = await AsyncStorage.getItem(k.meta);
-  const oldChunks = oldMetaRaw ? (JSON.parse(oldMetaRaw) as ChunkMeta).chunks : 0;
+  const oldChunks = chunkCount(await AsyncStorage.getItem(k.meta));
 
   const pairs: [string, string][] = [];
   const chunks = Math.ceil(games.length / CHUNK_SIZE);
@@ -86,31 +88,73 @@ async function saveChunked(prefix: string, legacyKey: string, games: GameEntry[]
   await AsyncStorage.multiRemove(stale);
 }
 
-async function loadChunked(prefix: string, legacyKey: string): Promise<GameEntry[] | null> {
+/** Chunks listed in a saved manifest; 0 when there is none or it is unreadable. */
+function chunkCount(metaRaw: string | null): number {
+  if (!metaRaw) return 0;
+  try {
+    const n = (JSON.parse(metaRaw) as ChunkMeta | null)?.chunks;
+    return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** A saved collection that can't be read. It is re-downloadable, so no copy is kept. */
+const CORRUPT = Symbol('corrupt');
+
+async function loadChunked(prefix: string, legacyKey: string): Promise<GameEntry[] | null | typeof CORRUPT> {
   const k = chunkKeys(prefix);
-  const metaRaw = await AsyncStorage.getItem(k.meta);
-  if (!metaRaw) {
-    const legacy = await AsyncStorage.getItem(legacyKey);
-    if (!legacy) return null;
-    return (JSON.parse(legacy) as GameEntry[]).map((g) => ({ ...g, title: decodeHtml(g.title) }));
+  try {
+    const metaRaw = await AsyncStorage.getItem(k.meta);
+    if (!metaRaw) {
+      const legacy = await AsyncStorage.getItem(legacyKey);
+      if (!legacy) return null;
+      const parsed: unknown = JSON.parse(legacy);
+      if (!Array.isArray(parsed)) return CORRUPT;
+      return (parsed as GameEntry[]).map((g) => ({ ...g, title: decodeHtml(g.title) }));
+    }
+    const meta = JSON.parse(metaRaw) as ChunkMeta | null;
+    const chunks = meta?.chunks;
+    if (typeof chunks !== 'number' || !Number.isInteger(chunks) || chunks < 0) return CORRUPT;
+    const keys: string[] = [];
+    for (let i = 0; i < chunks; i++) keys.push(k.rows(i), k.desc(i));
+    const values = new Map(await AsyncStorage.multiGet(keys));
+    const games: GameEntry[] = [];
+    for (let i = 0; i < chunks; i++) {
+      const rows: unknown = JSON.parse(values.get(k.rows(i)) ?? '[]');
+      const desc: unknown = JSON.parse(values.get(k.desc(i)) ?? '{}');
+      if (!Array.isArray(rows)) return CORRUPT;
+      const descs = isPlainObject(desc) ? (desc as Record<string, string>) : {};
+      for (const r of rows as SlimGame[]) {
+        if (!r || typeof r.bggId !== 'string') continue;
+        games.push({ ...r, description: descs[r.bggId] ?? '', expansionIds: r.expansionIds ?? [] });
+      }
+    }
+    return games;
+  } catch {
+    return CORRUPT;
   }
-  const meta = JSON.parse(metaRaw) as ChunkMeta;
-  const keys: string[] = [];
-  for (let i = 0; i < meta.chunks; i++) keys.push(k.rows(i), k.desc(i));
-  const values = new Map(await AsyncStorage.multiGet(keys));
-  const games: GameEntry[] = [];
-  for (let i = 0; i < meta.chunks; i++) {
-    const rows = JSON.parse(values.get(k.rows(i)) ?? '[]') as SlimGame[];
-    const desc = JSON.parse(values.get(k.desc(i)) ?? '{}') as Record<string, string>;
-    for (const r of rows) games.push({ ...r, description: desc[r.bggId] ?? '', expansionIds: r.expansionIds ?? [] });
+}
+
+/**
+ * Loads a chunked collection. An unreadable one loads as nothing saved and
+ * its timestamp is cleared, so the next sync downloads it again.
+ */
+async function loadChunkedOrResync(prefix: string, legacyKey: string, timestampKey: string): Promise<GameEntry[] | null> {
+  const games = await loadChunked(prefix, legacyKey);
+  if (games !== CORRUPT) return games;
+  console.warn(`[storage] ${prefix} could not be read; it will be downloaded again.`);
+  try {
+    await AsyncStorage.removeItem(timestampKey);
+  } catch {
+    // The next sync after 24 h fixes it anyway.
   }
-  return games;
+  return null;
 }
 
 async function removeChunked(prefix: string, legacyKey: string): Promise<void> {
   const k = chunkKeys(prefix);
-  const metaRaw = await AsyncStorage.getItem(k.meta);
-  const chunks = metaRaw ? (JSON.parse(metaRaw) as ChunkMeta).chunks : 0;
+  const chunks = chunkCount(await AsyncStorage.getItem(k.meta));
   const keys = [k.meta, legacyKey];
   for (let i = 0; i < chunks; i++) keys.push(k.rows(i), k.desc(i));
   await AsyncStorage.multiRemove(keys);
@@ -135,7 +179,7 @@ export async function saveCollection(
 }
 
 export async function loadCollection(username: string): Promise<GameEntry[] | null> {
-  return loadChunked(KEYS.collectionV2(username), KEYS.collection(username));
+  return loadChunkedOrResync(KEYS.collectionV2(username), KEYS.collection(username), KEYS.collectionTimestamp(username));
 }
 
 export async function isCollectionStale(username: string): Promise<boolean> {
@@ -164,7 +208,7 @@ export async function saveFriendCollection(
 }
 
 export async function loadFriendCollection(username: string): Promise<GameEntry[] | null> {
-  return loadChunked(KEYS.friendCollectionV2(username), KEYS.friendCollection(username));
+  return loadChunkedOrResync(KEYS.friendCollectionV2(username), KEYS.friendCollection(username), KEYS.friendTimestamp(username));
 }
 
 export async function clearFriendCollection(username: string): Promise<void> {
@@ -190,9 +234,7 @@ export async function saveEnabledStates(states: Record<string, boolean>): Promis
 }
 
 export async function loadEnabledStates(): Promise<Record<string, boolean>> {
-  const raw = await AsyncStorage.getItem(KEYS.enabledStates);
-  if (!raw) return {};
-  return JSON.parse(raw) as Record<string, boolean>;
+  return (await readSaved<Record<string, boolean>>(KEYS.enabledStates, isPlainObject)) ?? {};
 }
 
 export async function saveGamePrefs(prefs: Record<string, GamePref>): Promise<void> {
@@ -200,9 +242,7 @@ export async function saveGamePrefs(prefs: Record<string, GamePref>): Promise<vo
 }
 
 export async function loadGamePrefs(): Promise<Record<string, GamePref>> {
-  const raw = await AsyncStorage.getItem(KEYS.gamePrefs);
-  if (!raw) return {};
-  return JSON.parse(raw) as Record<string, GamePref>;
+  return (await readSaved<Record<string, GamePref>>(KEYS.gamePrefs, isPlainObject)) ?? {};
 }
 
 export async function saveBlacklist(ids: string[]): Promise<void> {
@@ -210,9 +250,7 @@ export async function saveBlacklist(ids: string[]): Promise<void> {
 }
 
 export async function loadBlacklist(): Promise<string[]> {
-  const raw = await AsyncStorage.getItem(KEYS.blacklist);
-  if (!raw) return [];
-  return JSON.parse(raw) as string[];
+  return (await readSaved<string[]>(KEYS.blacklist, isStringArray)) ?? [];
 }
 
 // Copies kept for restoring/hand-added games cap descriptions like the main
@@ -233,9 +271,7 @@ export async function saveBlacklistInfo(info: BlacklistInfo): Promise<void> {
 }
 
 export async function loadBlacklistInfo(): Promise<BlacklistInfo> {
-  const raw = await AsyncStorage.getItem(KEYS.blacklistInfo);
-  if (!raw) return {};
-  return JSON.parse(raw) as BlacklistInfo;
+  return (await readSaved<BlacklistInfo>(KEYS.blacklistInfo, isPlainObject)) ?? {};
 }
 
 // Games the user added by hand (custom games, or anything not in their BGG
@@ -251,16 +287,16 @@ export async function saveManualAdds(adds: ManualAdds): Promise<void> {
  * @rfg/customGames; those are folded in here once and the old key removed.
  */
 export async function loadManualAdds(): Promise<ManualAdds> {
-  const [raw, legacyRaw] = await Promise.all([
-    AsyncStorage.getItem(KEYS.manualAdds),
-    AsyncStorage.getItem(KEYS.legacyCustomGames),
+  const [saved, legacy] = await Promise.all([
+    readSaved<ManualAdds>(KEYS.manualAdds, isPlainObject),
+    readSaved<GameEntry[]>(KEYS.legacyCustomGames, Array.isArray),
   ]);
-  const adds: ManualAdds = raw ? (JSON.parse(raw) as ManualAdds) : {};
-  if (!legacyRaw) return adds;
+  const adds: ManualAdds = saved ?? {};
+  // An unreadable legacy list is kept in its .corrupt copy and left in place.
+  if (!legacy) return adds;
 
-  const legacy = JSON.parse(legacyRaw) as GameEntry[];
   const merged: ManualAdds = { ...adds };
-  for (const g of legacy) if (!merged[g.bggId]) merged[g.bggId] = g;
+  for (const g of legacy) if (g && typeof g.bggId === 'string' && !merged[g.bggId]) merged[g.bggId] = g;
   // Write the new key before removing the old one so a crash loses nothing.
   await saveManualAdds(merged);
   await AsyncStorage.removeItem(KEYS.legacyCustomGames);
@@ -274,9 +310,7 @@ export async function saveRemovedIds(ids: string[]): Promise<void> {
 }
 
 export async function loadRemovedIds(): Promise<string[]> {
-  const raw = await AsyncStorage.getItem(KEYS.removedIds);
-  if (!raw) return [];
-  return JSON.parse(raw) as string[];
+  return (await readSaved<string[]>(KEYS.removedIds, isStringArray)) ?? [];
 }
 
 // Friend games the user removed, per friend username. The full entry is kept
@@ -291,9 +325,9 @@ export async function saveRemovedFriendGames(removed: RemovedFriendGames): Promi
 }
 
 export async function loadRemovedFriendGames(): Promise<RemovedFriendGames> {
-  const raw = await AsyncStorage.getItem(KEYS.removedFriendGames);
-  if (!raw) return {};
-  return JSON.parse(raw) as RemovedFriendGames;
+  const saved = (await readSaved<RemovedFriendGames>(KEYS.removedFriendGames, isPlainObject)) ?? {};
+  // Keep only per-friend lists, so one bad entry can't break Settings.
+  return Object.fromEntries(Object.entries(saved).filter(([, games]) => Array.isArray(games)));
 }
 
 export async function clearUserData(username: string): Promise<void> {

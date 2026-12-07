@@ -67,7 +67,7 @@ const catan = toCatalogDetails(
   thingItem('13', { name: 'Catan', minplayers: '3', maxplayers: '4', averageweight: '2.3', links: [{ type: 'boardgamemechanic', id: '1', value: 'Trading', inbound: false }] } as never)
 );
 const friend = (username: string, ids: string[]) => ({
-  username, enabled: true, lastUpdated: null, fetchStatus: 'idle' as const,
+  username, lastUpdated: null, fetchStatus: 'idle' as const,
   games: ids.map((id) => game(id, { title: id === '13' ? 'Catan' : `Game ${id}`, source: 'friend', friendUsername: username })),
 });
 const initialCollection = useCollectionStore.getState();

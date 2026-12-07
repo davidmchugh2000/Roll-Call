@@ -146,7 +146,7 @@ describe('screens', () => {
       fetchStatus: 'success',
     });
     useFriendsStore.setState({
-      friends: [{ username: 'bob', enabled: true, lastUpdated: null, fetchStatus: 'idle', games: [game('9', { title: 'Root', source: 'friend', friendUsername: 'bob' })] }],
+      friends: [{ username: 'bob', lastUpdated: null, fetchStatus: 'idle', games: [game('9', { title: 'Root', source: 'friend', friendUsername: 'bob' })] }],
     });
   });
 

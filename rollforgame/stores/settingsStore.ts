@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_DEAL_PRICE_MODE, toDealPriceMode, type DealPriceMode } from '@/services/prices';
 import { DEFAULT_ROLL_STYLE, toRollStyle, type RollStyle } from '@/services/rollStyle';
+import { isPlainObject, logFailure, readSaved } from '@/services/safeStorage';
 
 type SettingsState = {
   bggUsername: string;
@@ -12,11 +13,11 @@ type SettingsState = {
   dealsLocalOnly: boolean;
   /** How the Roll button leans (see services/rollStyle.ts). */
   rollStyle: RollStyle;
-  setBggUsername: (username: string) => void;
-  setNotRecommendedThreshold: (value: number) => void;
-  setDealPriceMode: (mode: DealPriceMode) => void;
-  setDealsLocalOnly: (localOnly: boolean) => void;
-  setRollStyle: (style: RollStyle) => void;
+  setBggUsername: (username: string) => Promise<void>;
+  setNotRecommendedThreshold: (value: number) => Promise<void>;
+  setDealPriceMode: (mode: DealPriceMode) => Promise<void>;
+  setDealsLocalOnly: (localOnly: boolean) => Promise<void>;
+  setRollStyle: (style: RollStyle) => Promise<void>;
   loadSettings: () => Promise<void>;
 };
 
@@ -55,27 +56,32 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   loadSettings: async () => {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const saved = JSON.parse(raw);
-      set({
-        bggUsername: saved.bggUsername ?? '',
-        notRecommendedThreshold: saved.notRecommendedThreshold ?? 40,
-        // Settings saved before this existed have no dealPriceMode.
-        dealPriceMode: toDealPriceMode(saved.dealPriceMode),
-        // Same for dealsLocalOnly: on unless the saved value is exactly false.
-        dealsLocalOnly: saved.dealsLocalOnly !== false,
-        // Older settings have no roll style: Pure random.
-        rollStyle: toRollStyle(saved.rollStyle),
-      });
-    }
+    // Unreadable settings load as defaults; the raw text is kept in @rfg/settings.corrupt.
+    const saved = await readSaved<Record<string, unknown>>(STORAGE_KEY, isPlainObject);
+    if (!saved) return;
+    set({
+      bggUsername: typeof saved.bggUsername === 'string' ? saved.bggUsername : '',
+      notRecommendedThreshold:
+        typeof saved.notRecommendedThreshold === 'number' && Number.isFinite(saved.notRecommendedThreshold)
+          ? saved.notRecommendedThreshold
+          : 40,
+      // Settings saved before this existed have no dealPriceMode.
+      dealPriceMode: toDealPriceMode(saved.dealPriceMode),
+      // Same for dealsLocalOnly: on unless the saved value is exactly false.
+      dealsLocalOnly: saved.dealsLocalOnly !== false,
+      // Older settings have no roll style: Pure random.
+      rollStyle: toRollStyle(saved.rollStyle),
+    });
   },
 }));
 
-async function persistSettings(state: Partial<SettingsState>) {
+/** Saves the settings; a failed write is logged (the change stays for this run). */
+function persistSettings(state: Partial<SettingsState>): Promise<void> {
   const { bggUsername, notRecommendedThreshold, dealPriceMode, dealsLocalOnly, rollStyle } = state as SettingsState;
-  await AsyncStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify({ bggUsername, notRecommendedThreshold, dealPriceMode, dealsLocalOnly, rollStyle })
+  return logFailure('Saving settings', () =>
+    AsyncStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ bggUsername, notRecommendedThreshold, dealPriceMode, dealsLocalOnly, rollStyle })
+    )
   );
 }

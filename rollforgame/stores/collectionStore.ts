@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { GameEntry, GamePref, ComplexityLabel } from '@/types/bgg';
+import type { GameEntry, GamePref } from '@/types/bgg';
 import {
   fetchCollection,
   fetchExpansions,
@@ -7,7 +7,6 @@ import {
   mergeCollectionWithDetails,
   hasAllDetails,
 } from '@/services/bggApi';
-import { filterGames } from '@/services/rollFilter';
 import {
   saveCollection,
   loadCollection,
@@ -29,6 +28,7 @@ import {
   type ManualAdds,
 } from '@/services/cache';
 import { buildCollection, enabledStatesOf } from '@/services/collectionMerge';
+import { logFailure } from '@/services/safeStorage';
 
 /**
  * Where a sync is, for friendly progress on first run: asking BGG, BGG
@@ -56,29 +56,19 @@ type CollectionStore = {
 
   loadFromCache: (username: string) => Promise<void>;
   syncCollection: (username: string, force?: boolean) => Promise<void>;
-  toggleGame: (bggId: string) => void;
-  removeGame: (bggId: string) => void;
-  addGame: (game: GameEntry) => void;
+  toggleGame: (bggId: string) => Promise<void>;
+  removeGame: (bggId: string) => Promise<void>;
+  addGame: (game: GameEntry) => Promise<void>;
   /** Adds a game made with the custom game form (source 'custom'). */
   addCustomGame: (game: GameEntry) => Promise<void>;
   /** Deletes a custom game outright (it has no BGG entry to hide). */
   removeCustomGame: (bggId: string) => Promise<void>;
-  blacklistGame: (bggId: string) => void;
-  unblacklistGame: (bggId: string) => void;
-  setGamePref: (bggId: string, pref: GamePref) => void;
+  blacklistGame: (bggId: string) => Promise<void>;
+  unblacklistGame: (bggId: string) => Promise<void>;
+  setGamePref: (bggId: string, pref: GamePref) => Promise<void>;
   /** Turns games on or off: all of them, or only those with these ids. */
-  setEnabledForAll: (enabled: boolean, ids?: string[]) => void;
+  setEnabledForAll: (enabled: boolean, ids?: string[]) => Promise<void>;
 
-  getFilteredGames: (opts: {
-    playerCount: number | null;
-    complexityLabels: ComplexityLabel[];
-    minTime: number;
-    maxTime: number;
-    notRecommendedThreshold: number;
-    includeExpansions: boolean;
-    includeFriendGames: boolean;
-    mechanismFilter?: string[];
-  }) => GameEntry[];
 };
 
 // One sync per username at a time. Saving a username in Settings and the
@@ -198,8 +188,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       );
       set({ games });
 
-      const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-      await saveEnabledStates(states);
+      await logFailure('Saving a game toggle', () => saveEnabledStates(enabledStatesOf(games)));
     },
 
     removeGame: async (bggId) => {
@@ -208,11 +197,9 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const manualAdds = { ...get().manualAdds };
       delete manualAdds[bggId];
       set({ games, removedIds, manualAdds });
-      await Promise.all([
-        saveRemovedIds(removedIds),
-        saveManualAdds(manualAdds),
-        saveEnabledStates(enabledStatesOf(games)),
-      ]);
+      await logFailure('Saving a removed game', () =>
+        Promise.all([saveRemovedIds(removedIds), saveManualAdds(manualAdds), saveEnabledStates(enabledStatesOf(games))])
+      );
     },
 
     blacklistGame: async (bggId) => {
@@ -223,12 +210,10 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
         : get().blacklistedGames;
       const games = get().games.filter((g) => g.bggId !== bggId);
       set({ games, blacklistedIds, blacklistedGames });
-      await Promise.all([
-        saveBlacklist(blacklistedIds),
-        saveBlacklistInfo(blacklistedGames),
-      ]);
-      const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-      await saveEnabledStates(states);
+      await logFailure('Saving an excluded game', async () => {
+        await Promise.all([saveBlacklist(blacklistedIds), saveBlacklistInfo(blacklistedGames)]);
+        await saveEnabledStates(enabledStatesOf(games));
+      });
     },
 
     unblacklistGame: async (bggId) => {
@@ -240,20 +225,16 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
         ? [...get().games, { ...gameToRestore, enabled: true }]
         : get().games;
       set({ blacklistedIds, blacklistedGames, games });
-      await Promise.all([
-        saveBlacklist(blacklistedIds),
-        saveBlacklistInfo(blacklistedGames),
-      ]);
-      if (gameToRestore) {
-        const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-        await saveEnabledStates(states);
-      }
+      await logFailure('Saving a restored game', async () => {
+        await Promise.all([saveBlacklist(blacklistedIds), saveBlacklistInfo(blacklistedGames)]);
+        if (gameToRestore) await saveEnabledStates(enabledStatesOf(games));
+      });
     },
 
     setGamePref: async (bggId, pref) => {
       const gamePrefs = { ...get().gamePrefs, [bggId]: pref };
       set({ gamePrefs });
-      await saveGamePrefs(gamePrefs);
+      await logFailure('Saving game preferences', () => saveGamePrefs(gamePrefs));
     },
 
     addGame: async (game) => {
@@ -263,11 +244,9 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const removedIds = get().removedIds.filter((id) => id !== game.bggId);
       const manualAdds = { ...get().manualAdds, [game.bggId]: game };
       set({ games, removedIds, manualAdds });
-      await Promise.all([
-        saveRemovedIds(removedIds),
-        saveManualAdds(manualAdds),
-        saveEnabledStates(enabledStatesOf(games)),
-      ]);
+      await logFailure('Saving an added game', () =>
+        Promise.all([saveRemovedIds(removedIds), saveManualAdds(manualAdds), saveEnabledStates(enabledStatesOf(games))])
+      );
     },
 
     // Custom games are hand-added games: stored in manualAdds so they survive
@@ -281,17 +260,17 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const manualAdds = { ...get().manualAdds };
       delete manualAdds[bggId];
       set({ games, manualAdds });
-      await Promise.all([saveManualAdds(manualAdds), saveEnabledStates(enabledStatesOf(games))]);
+      await logFailure('Deleting a custom game', () =>
+        Promise.all([saveManualAdds(manualAdds), saveEnabledStates(enabledStatesOf(games))])
+      );
     },
 
     setEnabledForAll: async (enabled, ids) => {
       const only = ids ? new Set(ids) : null;
       const games = get().games.map((g) => (only && !only.has(g.bggId) ? g : { ...g, enabled }));
       set({ games });
-      const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
-      await saveEnabledStates(states);
+      await logFailure('Saving game toggles', () => saveEnabledStates(enabledStatesOf(games)));
     },
 
-    getFilteredGames: (opts) => filterGames(get().games, get().gamePrefs, opts),
   };
 });

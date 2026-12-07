@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isPlainObject, parseSaved } from './safeStorage';
 
 /**
  * The play log (B3): "We played this" taps, kept on the phone only, per game
@@ -148,7 +149,9 @@ export function byNotPlayedLately<T>(items: T[], idOf: (t: T) => string, log: Pl
 
 export async function loadPlays(): Promise<PlayLog> {
   try {
-    return parsePlays(await AsyncStorage.getItem(PLAYS_KEY));
+    const raw = await AsyncStorage.getItem(PLAYS_KEY);
+    // Unreadable text is kept in @rfg/plays.corrupt before the next play is saved over it.
+    return (await parseSaved(PLAYS_KEY, raw, isPlainObject)) ? parsePlays(raw) : {};
   } catch {
     return {};
   }

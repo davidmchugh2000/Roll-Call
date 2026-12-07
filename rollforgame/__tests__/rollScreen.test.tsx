@@ -95,7 +95,7 @@ describe('Roll screen', () => {
   it('counts a game you and a friend own once', async () => {
     useFriendsStore.setState({
       friends: [{
-        username: 'bob', enabled: true, lastUpdated: null, fetchStatus: 'idle',
+        username: 'bob', lastUpdated: null, fetchStatus: 'idle',
         games: [game('1', { source: 'friend', friendUsername: 'bob' }), game('9', { source: 'friend', friendUsername: 'bob' })],
       }],
     });

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { safeAsyncStorage } from '@/services/safeStorage';
 import type { ComplexityLabel } from '@/types/bgg';
 import { playerCountForPeople } from '@/services/rollFilter';
 
@@ -17,7 +17,6 @@ type FilterStore = {
   complexityLabels: ComplexityLabel[];
   minTime: number;
   maxTime: number;
-  includeFriendGames: boolean;
   includeExpansions: boolean;
   mechanismFilter: string[];
   /** Who's playing (Game Night): you, and friends by username. */
@@ -38,7 +37,6 @@ type FilterStore = {
   setComplexityLabels: (labels: ComplexityLabel[]) => void;
   setMinTime: (min: number) => void;
   setMaxTime: (max: number) => void;
-  setIncludeFriendGames: (value: boolean) => void;
   setIncludeExpansions: (value: boolean) => void;
   toggleMechanism: (mech: string) => void;
   clearMechanismFilter: () => void;
@@ -51,7 +49,6 @@ const DEFAULT_STATE = {
   complexityLabels: [...ALL_COMPLEXITY],
   minTime: 0,
   maxTime: 240,
-  includeFriendGames: false,
   includeExpansions: false,
   mechanismFilter: [] as string[],
   meIsPlaying: true,
@@ -78,7 +75,6 @@ function restoreFilters(saved: Partial<SavedFilters> | undefined): SavedFilters 
     complexityLabels: labels.length > 0 ? labels : [...ALL_COMPLEXITY],
     minTime: typeof s.minTime === 'number' ? s.minTime : DEFAULT_STATE.minTime,
     maxTime: typeof s.maxTime === 'number' ? s.maxTime : DEFAULT_STATE.maxTime,
-    includeFriendGames: typeof s.includeFriendGames === 'boolean' ? s.includeFriendGames : DEFAULT_STATE.includeFriendGames,
     includeExpansions: typeof s.includeExpansions === 'boolean' ? s.includeExpansions : DEFAULT_STATE.includeExpansions,
     mechanismFilter: isStringArray(s.mechanismFilter) ? s.mechanismFilter : [],
     meIsPlaying: typeof s.meIsPlaying === 'boolean' ? s.meIsPlaying : DEFAULT_STATE.meIsPlaying,
@@ -151,8 +147,6 @@ export const useFilterStore = create<FilterStore>()(
 
       setMaxTime: (max) => set({ maxTime: max }),
 
-      setIncludeFriendGames: (value) => set({ includeFriendGames: value }),
-
       setIncludeExpansions: (value) => set({ includeExpansions: value }),
 
       toggleMechanism: (mech) => {
@@ -182,13 +176,12 @@ export const useFilterStore = create<FilterStore>()(
     {
       name: FILTERS_STORAGE_KEY,
       version: 1,
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createJSONStorage(() => safeAsyncStorage),
       partialize: (s): SavedFilters => ({
         playerCount: s.playerCount,
         complexityLabels: s.complexityLabels,
         minTime: s.minTime,
         maxTime: s.maxTime,
-        includeFriendGames: s.includeFriendGames,
         includeExpansions: s.includeExpansions,
         mechanismFilter: s.mechanismFilter,
         meIsPlaying: s.meIsPlaying,

@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { readSaved } from './safeStorage';
 import type { GameEntry } from '@/types/bgg';
 import { daysSincePlayed, type PlayLog } from '@/services/plays';
 
@@ -112,8 +113,7 @@ export function ratingsOf(games: GameEntry[]): Map<string, number> {
 
 export async function loadRollHistory(): Promise<string[]> {
   try {
-    const raw = await AsyncStorage.getItem(ROLL_HISTORY_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    const parsed: unknown = (await readSaved(ROLL_HISTORY_KEY, Array.isArray)) ?? [];
     return Array.isArray(parsed)
       ? [...new Set(parsed.filter((x): x is string => typeof x === 'string' && !!x))].slice(0, ROLL_HISTORY_MAX)
       : [];
