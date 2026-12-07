@@ -1,0 +1,137 @@
+import {
+  checkBGGResponse,
+  backoffMs,
+  BGGError,
+  fetchCollection,
+  hasAllDetails,
+  mergeCollectionWithDetails,
+} from '@/services/bggApi';
+import { colItem, thingItem, game } from './helpers/fixtures';
+
+jest.mock('@/secrets', () => ({ BGG_API_TOKEN: 'test-token' }), { virtual: true });
+
+const OK_XML = `<?xml version="1.0"?><items totalitems="1"><item objecttype="thing" objectid="13" subtype="boardgame"><name sortindex="1">Catan</name><status own="1"/></item></items>`;
+
+describe('checkBGGResponse', () => {
+  it('returns the body for a normal 200', () => {
+    expect(checkBGGResponse({ status: 200, body: OK_XML })).toBe(OK_XML);
+  });
+
+  it('returns null (queued) for 202 and the "accepted" message', () => {
+    expect(checkBGGResponse({ status: 202, body: '' })).toBeNull();
+    expect(
+      checkBGGResponse({ status: 200, body: '<message>Your request for this collection has been accepted and will be processed.</message>' })
+    ).toBeNull();
+  });
+
+  it.each([429, 500, 502, 503])('throws a retryable error for %i', (status) => {
+    expect.assertions(2);
+    try {
+      checkBGGResponse({ status, body: '' });
+    } catch (e) {
+      expect(e).toBeInstanceOf(BGGError);
+      expect((e as BGGError).retryable).toBe(true);
+    }
+  });
+
+  it('throws a non-retryable error for 401 and 404', () => {
+    for (const status of [401, 404]) {
+      try {
+        checkBGGResponse({ status, body: '' });
+        throw new Error('should have thrown');
+      } catch (e) {
+        expect((e as BGGError).retryable).toBe(false);
+      }
+    }
+  });
+
+  it('throws on BGG <errors> bodies instead of parsing them as empty data', () => {
+    const body = '<?xml version="1.0"?><errors><error><message>Invalid username specified</message></error></errors>';
+    expect(() => checkBGGResponse({ status: 200, body })).toThrow('Invalid username specified');
+  });
+
+  it('throws on Cloudflare HTML pages', () => {
+    expect(() => checkBGGResponse({ status: 200, body: '<!DOCTYPE html><html></html>' })).toThrow(/HTML/);
+  });
+});
+
+describe('backoffMs', () => {
+  it('grows exponentially and is capped', () => {
+    const max = () => 0.9999;
+    expect(backoffMs(0, max)).toBeLessThanOrEqual(2000);
+    expect(backoffMs(1, max)).toBeLessThanOrEqual(4000);
+    expect(backoffMs(1, () => 0)).toBe(2000);
+    expect(backoffMs(10, max)).toBeLessThanOrEqual(30000);
+  });
+});
+
+describe('fetchWithRetry via fetchCollection', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+    jest.useRealTimers();
+  });
+
+  function respond(status: number, body: string) {
+    return Promise.resolve({ status, text: () => Promise.resolve(body) } as Response);
+  }
+
+  it('retries 429 and 503, then returns data', async () => {
+    jest.useFakeTimers();
+    const fetchMock = jest
+      .fn()
+      .mockImplementationOnce(() => respond(429, ''))
+      .mockImplementationOnce(() => respond(503, ''))
+      .mockImplementationOnce(() => respond(202, ''))
+      .mockImplementationOnce(() => respond(200, OK_XML));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const p = fetchCollection('alice');
+    await jest.runAllTimersAsync();
+    const items = await p;
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(items.map((i) => i.objectid)).toEqual(['13']);
+  });
+
+  it('gives up with an error (not an empty list) when BGG keeps failing', async () => {
+    jest.useFakeTimers();
+    global.fetch = jest.fn(() => respond(500, '')) as unknown as typeof fetch;
+    const p = fetchCollection('alice');
+    const assertion = expect(p).rejects.toThrow(/server error/);
+    await jest.runAllTimersAsync();
+    await assertion;
+  });
+
+  it('does not retry a bad username', async () => {
+    const fetchMock = jest.fn(() =>
+      respond(200, '<errors><error><message>Invalid username specified</message></error></errors>')
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    await expect(fetchCollection('nobody')).rejects.toThrow(/Invalid username/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('mergeCollectionWithDetails', () => {
+  it('keeps previous details when the /thing batch for a game failed', () => {
+    const existing = new Map([['1', game('1', { averageWeight: 3.5, complexityLabel: 'Medium Heavy', enabled: false })]]);
+    const [merged] = mergeCollectionWithDetails([colItem('1')], [], 'own', undefined, existing);
+    expect(merged.averageWeight).toBe(3.5);
+    expect(merged.complexityLabel).toBe('Medium Heavy');
+    expect(merged.enabled).toBe(false);
+  });
+
+  it('uses fresh /thing details when present', () => {
+    const existing = new Map([['1', game('1', { averageWeight: 1 })]]);
+    const [merged] = mergeCollectionWithDetails([colItem('1')], [thingItem('1')], 'own', undefined, existing);
+    expect(merged.averageWeight).toBe(2.7);
+  });
+});
+
+describe('hasAllDetails', () => {
+  it('is false only when a game has neither fresh nor saved details', () => {
+    const existing = new Map([['2', game('2')]]);
+    expect(hasAllDetails(['1', '2'], [thingItem('1')], existing)).toBe(true);
+    expect(hasAllDetails(['1', '3'], [thingItem('1')], existing)).toBe(false);
+  });
+});
