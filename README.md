@@ -54,7 +54,7 @@ rollforgame/
 │   └── catalog/[id].tsx     # Any BGG game (from Search): details + deals
 ├── components/              # Small shared UI pieces (deals list, result row, BGG attribution)
 ├── data/search-index.json   # Bundled search index (generated, see below)
-├── scripts/                 # build-search-index.js, build-weight-curve.js, encode-bgg-token.js
+├── scripts/                 # build-search-index.js, encode-bgg-token.js
 ├── services/
 │   ├── bggApi.ts            # BGG XML API 2 calls (Bearer token, retry on 202 queue)
 │   ├── search.ts            # Fuzzy search over the bundled index
