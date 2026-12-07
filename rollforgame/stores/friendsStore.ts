@@ -17,7 +17,7 @@ import {
   saveRemovedFriendGames,
   loadRemovedFriendGames,
 } from '@/services/cache';
-import { logFailure, readSaved } from '@/services/safeStorage';
+import { logFailure, parseSaved } from '@/services/safeStorage';
 import { suspiciousAnswer } from '@/services/collectionMerge';
 
 type FriendEntry = {
@@ -84,34 +84,39 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   removedFriendGames: {},
 
   loadFriends: async () => {
-    const [saved, removedFriendGames] = await Promise.all([
-      // An unreadable list loads as no friends, and its text is kept in @rfg/friends.corrupt.
-      readSaved<unknown[]>(FRIENDS_KEY, Array.isArray),
-      loadRemovedFriendGames(),
-    ]);
+    const [saved, removedFriendGames] = await Promise.all([readFriendsList(), loadRemovedFriendGames()]);
     if (!saved) {
       set({ removedFriendGames });
       return;
     }
 
-    const friends: FriendEntry[] = [];
-    for (const username of savedFriendNames(saved)) {
-      const [games, age] = await Promise.all([
-        loadFriendCollection(username),
-        getFriendCollectionAge(username),
-      ]);
-      friends.push({
-        username,
-        games: games ?? [],
-        lastUpdated: age != null ? Date.now() - age : null,
-        fetchStatus: 'idle',
-      });
-    }
+    // Each friend loads on its own: one friend's damaged games must not empty
+    // the whole list (review M7). A failed friend shows with no games and an
+    // error, and the next sync downloads them again.
+    const friends: FriendEntry[] = await Promise.all(
+      savedFriendNames(saved).map(async (username): Promise<FriendEntry> => {
+        try {
+          const [games, age] = await Promise.all([loadFriendCollection(username), getFriendCollectionAge(username)]);
+          return {
+            username,
+            games: games ?? [],
+            lastUpdated: age != null && Number.isFinite(age) ? Date.now() - age : null,
+            fetchStatus: 'idle',
+          };
+        } catch (err) {
+          console.warn(`[storage] ${username}'s saved games could not be read:`, err);
+          return { username, games: [], lastUpdated: null, fetchStatus: 'error' };
+        }
+      })
+    );
 
     set({ friends, removedFriendGames });
   },
 
   addFriend: async (username) => {
+    // The saved list couldn't be read at launch: try again first, so adding a
+    // friend doesn't write a one-name list over the saved one (review M7).
+    if (friendsListUnreadable) await get().loadFriends();
     if (get().friends.find((f) => f.username.toLowerCase() === username.toLowerCase())) {
       return;
     }
@@ -305,8 +310,32 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   },
 }));
 
+// True while the saved friends list could not be read (a storage error, not
+// a damaged value: that one is kept in @rfg/friends.corrupt and loads as no
+// friends). While it is set the list is never written, so it can't be lost.
+let friendsListUnreadable = false;
+
+/** The saved friends list, or null when there is none, it is damaged, or the read failed. */
+async function readFriendsList(): Promise<unknown[] | null> {
+  let raw: string | null;
+  try {
+    raw = await AsyncStorage.getItem(FRIENDS_KEY);
+  } catch (err) {
+    console.warn(`[storage] ${FRIENDS_KEY} could not be read; friends are not saved until it can be:`, err);
+    friendsListUnreadable = true;
+    return null;
+  }
+  friendsListUnreadable = false;
+  // An unreadable list loads as no friends, and its text is kept in @rfg/friends.corrupt.
+  return parseSaved<unknown[]>(FRIENDS_KEY, raw, Array.isArray);
+}
+
 /** Saves the list of usernames; a failed write is logged (the list stays for this run). */
 function persistFriendsList(friends: FriendEntry[]): Promise<void> {
+  if (friendsListUnreadable) {
+    console.warn(`[storage] Not saving the friends list: the saved one couldn't be read.`);
+    return Promise.resolve();
+  }
   const minimal = friends.map(({ username }) => ({ username }));
   return logFailure('Saving the friends list', () => AsyncStorage.setItem(FRIENDS_KEY, JSON.stringify(minimal)));
 }

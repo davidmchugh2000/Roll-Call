@@ -177,3 +177,59 @@ describe('staying fresh (Q4)', () => {
     clock.mockRestore();
   });
 });
+
+describe('one damaged friend never empties the list (review M7)', () => {
+  const names = () => useFriendsStore.getState().friends.map((f) => f.username);
+  const saved = async () => JSON.parse((await AsyncStorage.getItem('@rfg/friends'))!).map((f: { username: string }) => f.username);
+  const getItem = AsyncStorage.getItem as unknown as jest.Mock;
+  let warn: jest.SpyInstance;
+  beforeEach(async () => {
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await AsyncStorage.setItem('@rfg/friends', JSON.stringify([{ username: 'amy' }, { username: BOB }]));
+    await saveFriendCollection('amy', [game('1')]);
+    await saveFriendCollection(BOB, [game('2')]);
+  });
+  afterEach(() => warn.mockRestore());
+
+  it('a friend whose saved games fail to load stays in the list with an error', async () => {
+    const original = getItem.getMockImplementation()!;
+    getItem.mockImplementation((key: string) =>
+      key.includes('friend/bob') ? Promise.reject(new Error('disk')) : original(key)
+    );
+    try {
+      await restart();
+    } finally {
+      getItem.mockImplementation(original);
+    }
+    expect(names()).toEqual(['amy', BOB]);
+    expect(useFriendsStore.getState().friends[0].games.map((g) => g.bggId)).toEqual(['1']);
+    expect(useFriendsStore.getState().friends[1].fetchStatus).toBe('error');
+  });
+
+  it('a failed read of the list is retried before an add, so the add keeps the others', async () => {
+    const original = getItem.getMockImplementation()!;
+    getItem.mockImplementationOnce(() => Promise.reject(new Error('disk')));
+    await restart();
+    getItem.mockImplementation(original);
+    expect(names()).toEqual([]);
+    bggHas('5');
+    await useFriendsStore.getState().addFriend('zed');
+    expect(names()).toEqual(['amy', BOB, 'zed']);
+    expect(await saved()).toEqual(['amy', BOB, 'zed']);
+  });
+
+  it('while the list stays unreadable, nothing is written over it', async () => {
+    const original = getItem.getMockImplementation()!;
+    getItem.mockImplementation((key: string) =>
+      key === '@rfg/friends' ? Promise.reject(new Error('disk')) : original(key)
+    );
+    try {
+      await restart();
+      bggHas('5');
+      await useFriendsStore.getState().addFriend('zed');
+    } finally {
+      getItem.mockImplementation(original);
+    }
+    expect(await saved()).toEqual(['amy', BOB]);
+  });
+});
