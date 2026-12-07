@@ -183,7 +183,14 @@ export default function RollScreen() {
       >
         <View className="flex-1 px-4 pt-3 pb-4">
           {/* Header */}
-          <Heading className="text-textPrimary text-2xl mb-0.5">Roll For Game</Heading>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Heading className="text-textPrimary text-2xl mb-0.5">Roll For Game</Heading>
+            {filters.hasActiveFilters() && (
+              <TouchableOpacity onPress={filters.resetFilters} hitSlop={8} accessibilityRole="button">
+                <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Reset</Text>
+              </TouchableOpacity>
+            )}
+          </View>
           <Text className="text-textSecondary text-xs mb-4">
             {fetchStatus === 'loading' ? 'Syncing collection…' : 'Pick a game for tonight'}
           </Text>

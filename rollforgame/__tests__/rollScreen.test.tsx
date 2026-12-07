@@ -114,4 +114,15 @@ describe('Roll screen', () => {
     await render();
     expect(textOf(tree!)).toContain('Could not load collection');
   });
+
+  it('shows Reset only when a filter is set, and it clears them', async () => {
+    await render();
+    const hasReset = () => tree!.root.findAll((n) => typeof n.props.onPress === 'function' && text(n) === 'Reset').length > 0;
+    expect(hasReset()).toBe(false);
+    await act(() => useFilterStore.getState().setPlayerCount(6));
+    expect(hasReset()).toBe(true);
+    await act(() => pressable(tree!, (l) => l === 'Reset').props.onPress());
+    expect(useFilterStore.getState().playerCount).toBeNull();
+    expect(hasReset()).toBe(false);
+  });
 });

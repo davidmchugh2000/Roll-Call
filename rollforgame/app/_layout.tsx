@@ -11,7 +11,22 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { useThemeStore } from '@/stores/themeStore';
+import { useFilterStore } from '@/stores/filterStore';
 import { ThemeRoot } from '@/theme/ThemeRoot';
+
+/** Resolves once the saved Roll filters are restored. */
+function filtersHydrated(): Promise<void> {
+  return new Promise((resolve) => {
+    const unsub = useFilterStore.persist.onFinishHydration(() => {
+      unsub();
+      resolve();
+    });
+    if (useFilterStore.persist.hasHydrated()) {
+      unsub();
+      resolve();
+    }
+  });
+}
 
 export default function RootLayout() {
   const loadSettings = useSettingsStore((s) => s.loadSettings);
@@ -37,7 +52,7 @@ export default function RootLayout() {
     return unsub;
   }, [themeReady]);
 
-  // Wait for saved settings, friends and the cached collection before showing
+  // Wait for saved settings, filters, friends and the cached collection before showing
   // any screen, so existing users never see Roll's "Go to Settings" first.
   const [dataReady, setDataReady] = useState(false);
   // The username whose cached collection is loaded (by init or the effect below).
@@ -59,7 +74,11 @@ export default function RootLayout() {
         await loadSettings();
         const username = useSettingsStore.getState().bggUsername;
         hydratedUser.current = username || null;
-        await Promise.all([friendsLoaded, username ? loadFromCache(username) : null]);
+        await Promise.all([
+          friendsLoaded,
+          username ? loadFromCache(username) : null,
+          filtersHydrated(),
+        ]);
       } catch {
         // Unreadable saved data: start with what loaded rather than not at all.
       } finally {
