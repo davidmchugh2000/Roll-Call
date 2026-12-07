@@ -12,6 +12,7 @@ import {
   saveFriendCollection,
   loadFriendCollection,
   isFriendCollectionStale,
+  clearFriendCollection,
 } from '@/services/cache';
 
 type FriendEntry = {
@@ -81,6 +82,8 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     const friends = get().friends.filter((f) => f.username !== username);
     set({ friends });
     await persistFriendsList(friends);
+    // Don't leave a removed friend's games taking up storage.
+    await clearFriendCollection(username);
   },
 
   toggleFriend: async (username) => {

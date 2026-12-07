@@ -6,6 +6,8 @@ const KEYS = {
   collectionTimestamp: (username: string) => `@rfg/collection/${username}/timestamp`,
   friendCollection: (username: string) => `@rfg/friend/${username}`,
   friendTimestamp: (username: string) => `@rfg/friend/${username}/timestamp`,
+  collectionV2: (username: string) => `@rfg/v2/collection/${username}`,
+  friendCollectionV2: (username: string) => `@rfg/v2/friend/${username}`,
   enabledStates: '@rfg/enabledStates',
   blacklist: '@rfg/blacklist',
   blacklistInfo: '@rfg/blacklistInfo',
@@ -15,6 +17,97 @@ const KEYS = {
 };
 
 const STALE_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+// ---------------------------------------------------------------------------
+// Collection storage (v2)
+//
+// v1 kept each collection as one JSON blob under one key, with every
+// description and expansion id. At 1000+ games that is several MB in a single
+// row, close to Android's ~2 MB per-row and ~6 MB total AsyncStorage limits.
+// v2 stores slim rows in chunks of CHUNK_SIZE games, keeps descriptions in
+// their own chunk keys (capped at MAX_DESCRIPTION chars), and drops
+// expansionIds, which the app never reads. v1 data is still read and is
+// removed on the next save.
+// ---------------------------------------------------------------------------
+
+export const CHUNK_SIZE = 200;
+export const MAX_DESCRIPTION = 2000;
+
+type ChunkMeta = { v: 2; chunks: number; count: number };
+type SlimGame = Omit<GameEntry, 'description' | 'expansionIds'>;
+
+const chunkKeys = (prefix: string) => ({
+  meta: `${prefix}/meta`,
+  rows: (i: number) => `${prefix}/rows/${i}`,
+  desc: (i: number) => `${prefix}/desc/${i}`,
+});
+
+export function trimDescription(text: string): string {
+  if (!text || text.length <= MAX_DESCRIPTION) return text ?? '';
+  const cut = text.slice(0, MAX_DESCRIPTION);
+  const space = cut.lastIndexOf(' ');
+  return `${cut.slice(0, space > MAX_DESCRIPTION * 0.8 ? space : MAX_DESCRIPTION).trimEnd()}…`;
+}
+
+/** Removes fields the app does not need from a stored game. */
+export function slimGame(g: GameEntry): SlimGame {
+  const { description: _d, expansionIds: _e, ...rest } = g;
+  return rest;
+}
+
+async function saveChunked(prefix: string, legacyKey: string, games: GameEntry[]): Promise<void> {
+  const k = chunkKeys(prefix);
+  const oldMetaRaw = await AsyncStorage.getItem(k.meta);
+  const oldChunks = oldMetaRaw ? (JSON.parse(oldMetaRaw) as ChunkMeta).chunks : 0;
+
+  const pairs: [string, string][] = [];
+  const chunks = Math.ceil(games.length / CHUNK_SIZE);
+  for (let i = 0; i < chunks; i++) {
+    const part = games.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+    pairs.push([k.rows(i), JSON.stringify(part.map(slimGame))]);
+    const desc: Record<string, string> = {};
+    for (const g of part) if (g.description) desc[g.bggId] = trimDescription(g.description);
+    pairs.push([k.desc(i), JSON.stringify(desc)]);
+  }
+  // Write data first and the manifest last, so a crash mid-save leaves the
+  // previous manifest pointing at complete data.
+  if (pairs.length) await AsyncStorage.multiSet(pairs);
+  const meta: ChunkMeta = { v: 2, chunks, count: games.length };
+  await AsyncStorage.setItem(k.meta, JSON.stringify(meta));
+
+  const stale: string[] = [legacyKey];
+  for (let i = chunks; i < oldChunks; i++) stale.push(k.rows(i), k.desc(i));
+  await AsyncStorage.multiRemove(stale);
+}
+
+async function loadChunked(prefix: string, legacyKey: string): Promise<GameEntry[] | null> {
+  const k = chunkKeys(prefix);
+  const metaRaw = await AsyncStorage.getItem(k.meta);
+  if (!metaRaw) {
+    const legacy = await AsyncStorage.getItem(legacyKey);
+    return legacy ? (JSON.parse(legacy) as GameEntry[]) : null;
+  }
+  const meta = JSON.parse(metaRaw) as ChunkMeta;
+  const keys: string[] = [];
+  for (let i = 0; i < meta.chunks; i++) keys.push(k.rows(i), k.desc(i));
+  const values = new Map(await AsyncStorage.multiGet(keys));
+  const games: GameEntry[] = [];
+  for (let i = 0; i < meta.chunks; i++) {
+    const rows = JSON.parse(values.get(k.rows(i)) ?? '[]') as SlimGame[];
+    const desc = JSON.parse(values.get(k.desc(i)) ?? '{}') as Record<string, string>;
+    for (const r of rows) games.push({ ...r, description: desc[r.bggId] ?? '', expansionIds: [] });
+  }
+  return games;
+}
+
+async function removeChunked(prefix: string, legacyKey: string): Promise<void> {
+  const k = chunkKeys(prefix);
+  const metaRaw = await AsyncStorage.getItem(k.meta);
+  const chunks = metaRaw ? (JSON.parse(metaRaw) as ChunkMeta).chunks : 0;
+  const keys = [k.meta, legacyKey];
+  for (let i = 0; i < chunks; i++) keys.push(k.rows(i), k.desc(i));
+  await AsyncStorage.multiRemove(keys);
+}
 
 /**
  * Saves the collection. Pass markFresh=false when the data is incomplete
@@ -26,7 +119,7 @@ export async function saveCollection(
   games: GameEntry[],
   markFresh = true
 ): Promise<void> {
-  await AsyncStorage.setItem(KEYS.collection(username), JSON.stringify(games));
+  await saveChunked(KEYS.collectionV2(username), KEYS.collection(username), games);
   if (markFresh) {
     await AsyncStorage.setItem(KEYS.collectionTimestamp(username), Date.now().toString());
   } else {
@@ -35,9 +128,7 @@ export async function saveCollection(
 }
 
 export async function loadCollection(username: string): Promise<GameEntry[] | null> {
-  const raw = await AsyncStorage.getItem(KEYS.collection(username));
-  if (!raw) return null;
-  return JSON.parse(raw) as GameEntry[];
+  return loadChunked(KEYS.collectionV2(username), KEYS.collection(username));
 }
 
 export async function isCollectionStale(username: string): Promise<boolean> {
@@ -57,7 +148,7 @@ export async function saveFriendCollection(
   games: GameEntry[],
   markFresh = true
 ): Promise<void> {
-  await AsyncStorage.setItem(KEYS.friendCollection(username), JSON.stringify(games));
+  await saveChunked(KEYS.friendCollectionV2(username), KEYS.friendCollection(username), games);
   if (markFresh) {
     await AsyncStorage.setItem(KEYS.friendTimestamp(username), Date.now().toString());
   } else {
@@ -66,9 +157,12 @@ export async function saveFriendCollection(
 }
 
 export async function loadFriendCollection(username: string): Promise<GameEntry[] | null> {
-  const raw = await AsyncStorage.getItem(KEYS.friendCollection(username));
-  if (!raw) return null;
-  return JSON.parse(raw) as GameEntry[];
+  return loadChunked(KEYS.friendCollectionV2(username), KEYS.friendCollection(username));
+}
+
+export async function clearFriendCollection(username: string): Promise<void> {
+  await removeChunked(KEYS.friendCollectionV2(username), KEYS.friendCollection(username));
+  await AsyncStorage.removeItem(KEYS.friendTimestamp(username));
 }
 
 export async function isFriendCollectionStale(username: string): Promise<boolean> {
@@ -107,11 +201,22 @@ export async function loadBlacklist(): Promise<string[]> {
   return JSON.parse(raw) as string[];
 }
 
+// Copies kept for restoring/hand-added games don't need expansion id lists,
+// and descriptions are capped like the main collection.
+function slimMap(map: Record<string, GameEntry>): Record<string, GameEntry> {
+  return Object.fromEntries(
+    Object.entries(map).map(([id, g]) => [
+      id,
+      { ...g, expansionIds: [], description: trimDescription(g.description) },
+    ])
+  );
+}
+
 // Stores the full GameEntry so we can restore games from the blacklist
 export type BlacklistInfo = Record<string, GameEntry>;
 
 export async function saveBlacklistInfo(info: BlacklistInfo): Promise<void> {
-  await AsyncStorage.setItem(KEYS.blacklistInfo, JSON.stringify(info));
+  await AsyncStorage.setItem(KEYS.blacklistInfo, JSON.stringify(slimMap(info)));
 }
 
 export async function loadBlacklistInfo(): Promise<BlacklistInfo> {
@@ -124,7 +229,7 @@ export async function loadBlacklistInfo(): Promise<BlacklistInfo> {
 export type ManualAdds = Record<string, GameEntry>;
 
 export async function saveManualAdds(adds: ManualAdds): Promise<void> {
-  await AsyncStorage.setItem(KEYS.manualAdds, JSON.stringify(adds));
+  await AsyncStorage.setItem(KEYS.manualAdds, JSON.stringify(slimMap(adds)));
 }
 
 export async function loadManualAdds(): Promise<ManualAdds> {
@@ -146,8 +251,6 @@ export async function loadRemovedIds(): Promise<string[]> {
 }
 
 export async function clearUserData(username: string): Promise<void> {
-  await AsyncStorage.multiRemove([
-    KEYS.collection(username),
-    KEYS.collectionTimestamp(username),
-  ]);
+  await removeChunked(KEYS.collectionV2(username), KEYS.collection(username));
+  await AsyncStorage.removeItem(KEYS.collectionTimestamp(username));
 }
