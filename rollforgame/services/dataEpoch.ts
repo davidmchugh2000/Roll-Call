@@ -21,4 +21,15 @@ export function isCurrentEpoch(started: number): boolean {
 /** Called by deleteAllMyData: everything already running becomes stale. */
 export function startNewDataEpoch(): void {
   epoch++;
+  for (const l of [...listeners]) l();
+}
+
+const listeners = new Set<() => void>();
+
+/** Calls `listener` whenever a new epoch starts (a delete); returns the unsubscribe. */
+export function subscribeDataEpoch(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }

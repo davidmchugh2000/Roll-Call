@@ -19,6 +19,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useFriendsStore } from '@/stores/friendsStore';
+import { dataEpoch, isCurrentEpoch, subscribeDataEpoch } from '@/services/dataEpoch';
 import { EMPTY_SESSION, nextPick, type RollSession } from '@/services/rollPick';
 import {
   PLAYER_CHIPS,
@@ -118,6 +119,29 @@ export default function RollScreen() {
       reveal.stopAnimation();
     };
   }, [spin, reveal]);
+  // "Delete all my data": forget the rolled game, add-on and session (the
+  // vetoed / already-shown lists live in the session) and stop a roll in flight.
+  useEffect(
+    () =>
+      subscribeDataEpoch(() => {
+        anim.current?.stop();
+        anim.current = null;
+        spin.stopAnimation();
+        reveal.setValue(1);
+        rollingRef.current = false;
+        session.current = EMPTY_SESSION;
+        setResult(null);
+        setAddOn(null);
+        setRolling(false);
+        setStartedOver(false);
+        setSetup('idle');
+        setMechSearch('');
+        setShowMechModal(false);
+        setShowRoll3(false);
+        scrollToResult.current = false;
+      }),
+    [spin, reveal]
+  );
   const [showMechModal, setShowMechModal] = useState(false);
   const [showRoll3, setShowRoll3] = useState(false);
   const getSession = useCallback(() => session.current, []);
@@ -192,6 +216,7 @@ export default function RollScreen() {
         land();
         return;
       }
+      const rollEpoch = dataEpoch();
       rollingRef.current = true;
       setRolling(true);
       spin.setValue(0);
@@ -202,7 +227,7 @@ export default function RollScreen() {
         useNativeDriver: Platform.OS !== 'web',
       });
       anim.current.start(() => {
-        if (!mounted.current) return;
+        if (!mounted.current || !isCurrentEpoch(rollEpoch)) return;
         reveal.setValue(0);
         land();
         anim.current = Animated.timing(reveal, {

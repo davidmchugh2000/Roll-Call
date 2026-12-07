@@ -99,11 +99,18 @@ const effectiveWeight = (game: GameEntry, prefs?: Record<string, GamePref>) =>
 /**
  * How close a game is to the source, 0 to 1. Each part the source has data
  * for counts; a candidate missing that data scores 0 on it.
+ *
+ * Shared mechanics are required when both games have mechanics: if neither
+ * is shared the score is 0 (same weight and length alone say nothing about
+ * how a game plays). When one side has no mechanics data we can't tell, so
+ * it's judged on the remaining parts (a source without mechanics only on
+ * weight and time; a candidate without scores 0 on the mechanics part).
  */
 export function similarityScore(source: SimilarSource, game: GameEntry, weight: number = game.averageWeight): number {
   let total = 0;
   let max = 0;
   if (source.mechanisms.length > 0) {
+    if (game.mechanisms && game.mechanisms.length > 0 && jaccard(source.mechanisms, game.mechanisms) === 0) return 0;
     max += SIMILARITY_WEIGHTS.mechanics;
     total += SIMILARITY_WEIGHTS.mechanics * jaccard(source.mechanisms, game.mechanisms ?? []);
   }
