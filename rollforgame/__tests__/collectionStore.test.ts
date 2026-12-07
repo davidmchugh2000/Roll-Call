@@ -81,6 +81,38 @@ async function restart() {
   await useCollectionStore.getState().loadFromCache(USER);
 }
 
+describe('syncCollection: partial BGG answers (review H1)', () => {
+  beforeEach(async () => {
+    await saveCollection(USER, [game('1'), game('2'), game('10', { isExpansion: true })]);
+    await useCollectionStore.getState().loadFromCache(USER);
+    await useCollectionStore.getState().toggleGame('1'); // 1 off
+  });
+
+  it('an empty base list with expansions present keeps the saved collection', async () => {
+    mocked.fetchCollection.mockResolvedValue([]);
+    mocked.fetchExpansions.mockResolvedValue([colItem('10', { subtype: 'boardgameexpansion' })]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().fetchStatus).toBe('error');
+    expect(mocked.fetchThingDetails).not.toHaveBeenCalled();
+    expect((await loadCollection(USER))?.map((g) => g.bggId)).toEqual(['1', '2', '10']);
+    expect(await isCollectionStale(USER)).toBe(false);
+  });
+
+  it('an empty expansion list while expansions are saved keeps the saved collection', async () => {
+    mocked.fetchCollection.mockResolvedValue([colItem('1'), colItem('2')]);
+    mocked.fetchExpansions.mockResolvedValue([]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().fetchStatus).toBe('error');
+    expect((await loadCollection(USER))?.map((g) => g.bggId)).toEqual(['1', '2', '10']);
+  });
+
+  it('a toggle while a game is missing from the screen keeps its saved on/off state', async () => {
+    useCollectionStore.setState({ games: useCollectionStore.getState().games.filter((g) => g.bggId !== '1') });
+    await useCollectionStore.getState().toggleGame('2');
+    expect(JSON.parse((await AsyncStorage.getItem('@rfg/enabledStates'))!)).toEqual({ '1': false, '2': false, '10': true });
+  });
+});
+
 describe('manual adds and removals persist (H4)', () => {
   beforeEach(async () => {
     await saveCollection(USER, [game('1'), game('2')]);

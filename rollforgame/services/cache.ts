@@ -229,8 +229,14 @@ export async function isFriendCollectionStale(username: string): Promise<boolean
   return Date.now() - parseInt(ts, 10) > STALE_MS;
 }
 
+/**
+ * Saves on/off states, merged into the saved map rather than replacing it, so
+ * games that are briefly missing from the screen (a partial BGG answer, a game
+ * still loading) keep their saved state (H1).
+ */
 export async function saveEnabledStates(states: Record<string, boolean>): Promise<void> {
-  await AsyncStorage.setItem(KEYS.enabledStates, JSON.stringify(states));
+  const saved = await loadEnabledStates();
+  await AsyncStorage.setItem(KEYS.enabledStates, JSON.stringify({ ...saved, ...states }));
 }
 
 export async function loadEnabledStates(): Promise<Record<string, boolean>> {

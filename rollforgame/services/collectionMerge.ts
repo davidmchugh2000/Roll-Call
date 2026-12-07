@@ -29,3 +29,16 @@ export function buildCollection(synced: GameEntry[], o: CollectionOverlays): Gam
 export function enabledStatesOf(games: GameEntry[]): Record<string, boolean> {
   return Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
 }
+
+/**
+ * Why a BGG answer looks broken compared with what is saved, or null when it
+ * looks fine: an empty base-game list while base games are saved, or an empty
+ * expansion list while expansions are saved. Shared with friends' syncs.
+ */
+export function suspiciousAnswer(saved: GameEntry[], baseCount: number, expansionCount: number): string | null {
+  if (baseCount === 0 && saved.some((g) => !g.isExpansion)) {
+    return expansionCount === 0 ? 'BGG returned an empty collection.' : 'BGG returned no base games.';
+  }
+  if (expansionCount === 0 && saved.some((g) => g.isExpansion)) return 'BGG returned no expansions.';
+  return null;
+}

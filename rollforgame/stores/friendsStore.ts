@@ -18,6 +18,7 @@ import {
   loadRemovedFriendGames,
 } from '@/services/cache';
 import { logFailure, readSaved } from '@/services/safeStorage';
+import { suspiciousAnswer } from '@/services/collectionMerge';
 
 type FriendEntry = {
   username: string;
@@ -233,9 +234,11 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
         ...(get().removedFriendGames[username] ?? []),
       ];
       const existingMap = new Map(existing.map((g) => [g.bggId, g]));
-      if (allItems.length === 0 && existingMap.size > 0) {
-        throw new Error('BGG returned an empty collection. Keeping saved games.');
-      }
+      // An empty base or expansion list while some are saved is treated as a
+      // failed sync, so a partial answer can't replace the saved games and
+      // their on/off states (H1).
+      const partial = suspiciousAnswer(existing, baseItems.length, expansionItems.length);
+      if (partial) throw new Error(`${partial} Keeping saved games.`);
       const ids = allItems.map((i) => i.objectid);
       const thingDetails = await fetchThingDetails(ids);
 

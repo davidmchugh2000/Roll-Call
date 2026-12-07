@@ -27,7 +27,7 @@ import {
   type BlacklistInfo,
   type ManualAdds,
 } from '@/services/cache';
-import { buildCollection, enabledStatesOf } from '@/services/collectionMerge';
+import { buildCollection, enabledStatesOf, suspiciousAnswer } from '@/services/collectionMerge';
 import { logFailure } from '@/services/safeStorage';
 
 /**
@@ -98,18 +98,18 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
         fetchExpansions(username, { onQueued }),
       ]);
 
+      // Never replace a good collection with an empty or partial one. Base
+      // games and expansions are separate requests, and BGG sometimes answers
+      // one of them with an empty list while it is having problems (H1).
       const allItems = [...baseItems, ...expansionItems];
+      const partial = suspiciousAnswer(saved, baseItems.length, expansionItems.length);
+      if (partial) throw new Error(`${partial} Keeping your saved games.`);
       const ids = allItems.map((i) => i.objectid);
       set({ syncProgress: { step: 'details', done: 0, total: ids.length } });
       const thingDetails = await fetchThingDetails(ids, (done, total) =>
         set({ syncProgress: { step: 'details', done, total } })
       );
 
-      // Never replace a good collection with an empty one: BGG sometimes
-      // answers with an empty list while it is having problems.
-      if (allItems.length === 0 && saved.length > 0) {
-        throw new Error('BGG returned an empty collection. Keeping your saved games.');
-      }
       const detailsComplete = hasAllDetails(ids, thingDetails, existingMap);
 
       const synced = mergeCollectionWithDetails(allItems, thingDetails, 'own', undefined, existingMap);
