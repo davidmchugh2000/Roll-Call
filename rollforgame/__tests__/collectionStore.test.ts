@@ -133,3 +133,69 @@ describe('manual adds and removals persist (H4)', () => {
     expect(useCollectionStore.getState().games.find((g) => g.bggId === '1')?.enabled).toBe(false);
   });
 });
+
+describe('sync races (M1, M2)', () => {
+  function deferred<T>() {
+    let resolve!: (v: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  }
+
+  it('runs one download when two syncs start at once', async () => {
+    mocked.fetchCollection.mockResolvedValue([colItem('1')]);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('1')]);
+    const { syncCollection } = useCollectionStore.getState();
+    await Promise.all([syncCollection(USER, true), syncCollection(USER), syncCollection(USER, true)]);
+    expect(mocked.fetchCollection).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps toggles, removals and adds made while a sync is running', async () => {
+    await saveCollection(USER, [game('1'), game('2'), game('3')]);
+    await useCollectionStore.getState().loadFromCache(USER);
+    const bgg = deferred<ReturnType<typeof colItem>[]>();
+    mocked.fetchCollection.mockReturnValue(bgg.promise);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('1'), thingItem('2'), thingItem('3')]);
+
+    const sync = useCollectionStore.getState().syncCollection(USER, true);
+    await useCollectionStore.getState().toggleGame('1');
+    await useCollectionStore.getState().removeGame('2');
+    await useCollectionStore.getState().addGame(game('50'));
+    bgg.resolve([colItem('1'), colItem('2'), colItem('3')]);
+    await sync;
+
+    const games = useCollectionStore.getState().games;
+    expect(games.map((g) => g.bggId)).toEqual(['1', '3', '50']);
+    expect(games.find((g) => g.bggId === '1')?.enabled).toBe(false);
+  });
+
+  it('a slow cache load does not replace fresher synced games', async () => {
+    await saveCollection(USER, [game('old')]);
+    mocked.fetchCollection.mockResolvedValue([colItem('new')]);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('new')]);
+
+    const load = useCollectionStore.getState().loadFromCache(USER);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    await load;
+    expect(useCollectionStore.getState().games.map((g) => g.bggId)).toEqual(['new']);
+  });
+
+  it("clears the previous user's games when switching user", async () => {
+    await saveCollection(USER, [game('1')]);
+    await useCollectionStore.getState().loadFromCache(USER);
+    await useCollectionStore.getState().loadFromCache('bob');
+    expect(useCollectionStore.getState().games).toEqual([]);
+  });
+
+  it("an old user's sync finishing late does not show their games", async () => {
+    const bgg = deferred<ReturnType<typeof colItem>[]>();
+    mocked.fetchCollection.mockReturnValue(bgg.promise);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('1')]);
+    await useCollectionStore.getState().loadFromCache(USER);
+    const sync = useCollectionStore.getState().syncCollection(USER, true);
+    await useCollectionStore.getState().loadFromCache('bob');
+    bgg.resolve([colItem('1')]);
+    await sync;
+    expect(useCollectionStore.getState().games).toEqual([]);
+    expect((await loadCollection(USER))?.length).toBe(1);
+  });
+});
