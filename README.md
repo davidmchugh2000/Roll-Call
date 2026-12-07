@@ -81,19 +81,16 @@ rollforgame/
 BGG's XML API now requires a registered application and a Bearer token.
 
 1. Register an application at [boardgamegeek.com/applications](https://boardgamegeek.com/applications) and create a token.
-2. Copy the template and paste your token in:
+2. Generate `secrets.ts` from your token:
 
    ```bash
    cd rollforgame
-   cp secrets.example.ts secrets.ts
+   npm run encode-token -- <your-token>
    ```
 
-   ```ts
-   // rollforgame/secrets.ts
-   export const BGG_API_TOKEN = 'your-token-here';
-   ```
+   This writes `rollforgame/secrets.ts` (gitignored) with the token XOR-obfuscated, so it does not appear as plain text in the app bundle. It never prints the token. An old plain-text `secrets.ts` (`export const BGG_API_TOKEN = '...'`) still works but logs a warning in development.
 
-`secrets.ts` is gitignored. Note that the token is bundled into the app build, so anyone with the binary could extract it.
+**This is obfuscation, not security.** Roll For Game has no server (on purpose, to keep running costs at $0), so the token has to ship inside the app, and a determined person can still recover it. If it leaks or gets abused, revoke it and create a new one at [boardgamegeek.com/applications](https://boardgamegeek.com/applications), then ship a build with the new token. Builds up to 1.0 shipped the token as plain text, so rotate it before the next release.
 
 ### Run
 
@@ -112,7 +109,7 @@ cd rollforgame
 npm test
 ```
 
-The tests cover the roll filtering rules in `services/rollFilter.ts` and the filter store's chip behaviour.
+The tests cover the roll filtering rules, the filter store, BGG response handling (retries, error bodies, empty results), the collection store (manual adds/removals, sync races), chunked storage and token obfuscation. They don't need a `secrets.ts`.
 
 ---
 
@@ -121,9 +118,9 @@ The tests cover the roll filtering rules in `services/rollFilter.ts` and the fil
 Roll For Game uses the [BGG XML API 2](https://boardgamegeek.com/wiki/page/BGG_XML_API2), calling `https://boardgamegeek.com/xmlapi2` directly with an `Authorization: Bearer <token>` header. No proxy is involved.
 
 **Fetch flow:**
-1. `GET /collection?username=X&excludesubtype=boardgameexpansion&stats=1` and `GET /collection?username=X&subtype=boardgameexpansion&stats=1` fetch base games and expansions; only owned items are kept. BGG may answer "request accepted" while it queues the collection, so the app retries up to 8 times, 4 seconds apart.
+1. `GET /collection?username=X&excludesubtype=boardgameexpansion&stats=1` and `GET /collection?username=X&subtype=boardgameexpansion&stats=1` fetch base games and expansions; only owned items are kept. BGG may answer 202 / "request accepted" while it queues the collection; that, 429s, 5xx errors and network failures are retried with exponential backoff and jitter (about 2 s doubling to a 30 s cap, 7 retries). BGG `<errors>` bodies and other 4xx responses fail immediately instead of being read as an empty collection.
 2. `GET /thing?id=...&stats=1` in batches of 20, 500ms apart, fetches complexity weight, player-count poll data, descriptions, and expansion links.
-3. Everything is cached in AsyncStorage and treated as stale after 24 hours. **Settings → Force Sync Collection** refreshes it on demand.
+3. Everything is cached in AsyncStorage (in chunks of 200 games, descriptions stored separately and capped at 2000 characters) and treated as stale after 24 hours. A failed sync never replaces a saved collection with an empty one; if some `/thing` batches fail, the previous details are kept and the cache stays stale so the next launch retries. Hand-added and removed games are stored separately and applied on top of every sync. **Settings → Force Sync Collection** refreshes it on demand.
 
 A `401` means the token is missing or wrong. An HTML response usually means Cloudflare blocked the request.
 
@@ -150,5 +147,5 @@ Disabled games, excluded games, and expansions are never rolled.
 
 ## Known Limitations
 
-- The BGG token ships inside the app binary.
+- The BGG token ships inside the app binary (obfuscated, not encrypted; there is no server).
 - Friend games skip the BGG poll check for player count.
