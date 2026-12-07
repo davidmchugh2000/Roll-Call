@@ -12,16 +12,15 @@ import {
 } from '@/services/catalogDetails';
 import { formatAge } from '@/services/deviceCache';
 import { getCatalogGame } from '@/services/search';
-import { complexityLabel } from '@/services/xmlParser';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { DealsSection } from '@/components/DealsSection';
 import { InfoChip } from '@/components/InfoChip';
 import { PlayerCountCard } from '@/components/PlayerCountCard';
+import { ComplexityChip } from '@/components/ComplexityChip';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
 import { GamePrefsSheet, prefSummary } from '@/components/GamePrefsSheet';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { complexityColor } from '@/theme/themes';
 import { Heading, cardShape } from '@/components/Themed';
 
 type Load = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; stale: boolean; savedAt: number } | { status: 'error' };
@@ -202,13 +201,7 @@ export default function GameScreen() {
               <PlayerCountCard minPlayers={minPlayers} maxPlayers={maxPlayers} bestWith={poll.bestWith} recommendedWith={poll.recommendedWith} />
               <View className="flex-row flex-wrap" style={{ gap: 8 }}>
                 {showTime && <InfoChip label="Time" value={timeText} />}
-                {weight > 0 && (
-                  <InfoChip
-                    label="Complexity"
-                    value={`${complexityLabel(weight)} · ${weight.toFixed(1)}`}
-                    color={complexityColor(theme, complexityLabel(weight))}
-                  />
-                )}
+                {weight > 0 && <ComplexityChip gameId={id} name={name} weight={weight} />}
               </View>
             </View>
           )}
