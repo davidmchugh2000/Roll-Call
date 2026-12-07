@@ -260,3 +260,39 @@ describe('v1.1 custom games', () => {
     expect(ids()).toEqual(['1', '2', 'custom-4']);
   });
 });
+
+describe('sync progress for first run (I4)', () => {
+  it('goes collection, queued (202), details with counts, then clears', async () => {
+    const seen: unknown[] = [];
+    const unsub = useCollectionStore.subscribe((s, prev) => {
+      if (s.syncProgress !== prev.syncProgress) seen.push(s.syncProgress);
+    });
+    mocked.fetchCollection.mockImplementation(async (_u, opts) => {
+      opts?.onQueued?.();
+      return [colItem('1'), colItem('2')];
+    });
+    mocked.fetchThingDetails.mockImplementation(async (ids, onProgress) => {
+      onProgress?.(ids.length, ids.length);
+      return ids.map((id) => thingItem(id));
+    });
+
+    await useCollectionStore.getState().syncCollection(USER, true);
+    unsub();
+
+    expect(seen).toEqual([
+      { step: 'collection' },
+      { step: 'queued' },
+      { step: 'details', done: 0, total: 2 },
+      { step: 'details', done: 2, total: 2 },
+      null,
+    ]);
+    expect(useCollectionStore.getState().fetchStatus).toBe('success');
+  });
+
+  it('clears progress when the sync fails', async () => {
+    mocked.fetchCollection.mockRejectedValue(new Error('BGG error: Invalid username specified'));
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().syncProgress).toBeNull();
+    expect(useCollectionStore.getState().fetchStatus).toBe('error');
+  });
+});

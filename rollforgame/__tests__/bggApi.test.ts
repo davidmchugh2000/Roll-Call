@@ -3,6 +3,7 @@ import {
   backoffMs,
   BGGError,
   fetchCollection,
+  fetchThingDetails,
   searchGames,
   hasAllDetails,
   mergeCollectionWithDetails,
@@ -174,5 +175,47 @@ describe('searchGames options', () => {
     await jest.runAllTimersAsync();
     await assertion;
     expect(fetchMock).toHaveBeenCalledTimes(8);
+  });
+});
+
+describe('progress callbacks (first-run sync)', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+    jest.useRealTimers();
+  });
+  const respond = (status: number, body: string) =>
+    Promise.resolve({ status, text: () => Promise.resolve(body) } as Response);
+
+  it('fetchCollection reports each 202 "preparing your collection" answer', async () => {
+    jest.useFakeTimers();
+    global.fetch = jest
+      .fn()
+      .mockImplementationOnce(() => respond(202, ''))
+      .mockImplementationOnce(() => respond(202, ''))
+      .mockImplementationOnce(() => respond(200, OK_XML)) as unknown as typeof fetch;
+    const onQueued = jest.fn();
+    const p = fetchCollection('alice', { onQueued });
+    await jest.runAllTimersAsync();
+    expect((await p).map((i) => i.objectid)).toEqual(['13']);
+    expect(onQueued).toHaveBeenCalledTimes(2);
+  });
+
+  it('fetchCollection does not report queued for a plain answer', async () => {
+    global.fetch = jest.fn(() => respond(200, OK_XML)) as unknown as typeof fetch;
+    const onQueued = jest.fn();
+    await fetchCollection('alice', { onQueued });
+    expect(onQueued).not.toHaveBeenCalled();
+  });
+
+  it('fetchThingDetails reports progress per batch of 20', async () => {
+    jest.useFakeTimers();
+    global.fetch = jest.fn(() => respond(200, '<items></items>')) as unknown as typeof fetch;
+    const onProgress = jest.fn();
+    const ids = Array.from({ length: 45 }, (_, i) => String(i + 1));
+    const p = fetchThingDetails(ids, onProgress);
+    await jest.runAllTimersAsync();
+    await p;
+    expect(onProgress.mock.calls).toEqual([[20, 45], [40, 45], [45, 45]]);
   });
 });

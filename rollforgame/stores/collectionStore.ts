@@ -30,6 +30,15 @@ import {
 } from '@/services/cache';
 import { buildCollection, enabledStatesOf } from '@/services/collectionMerge';
 
+/**
+ * Where a sync is, for friendly progress on first run: asking BGG, BGG
+ * answered 202 and is preparing the collection, or fetching game details.
+ */
+export type SyncProgress =
+  | { step: 'collection' }
+  | { step: 'queued' }
+  | { step: 'details'; done: number; total: number };
+
 type CollectionStore = {
   games: GameEntry[];
   blacklistedIds: string[];
@@ -42,6 +51,8 @@ type CollectionStore = {
   fetchStatus: 'idle' | 'loading' | 'success' | 'error' | 'queued';
   errorMessage: string | null;
   lastUpdated: number | null;
+  /** Set while a sync runs; null otherwise. */
+  syncProgress: SyncProgress | null;
 
   loadFromCache: (username: string) => Promise<void>;
   syncCollection: (username: string, force?: boolean) => Promise<void>;
@@ -82,7 +93,8 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
     const stale = force || (await isCollectionStale(username));
     if (!stale) return;
 
-    set({ fetchStatus: 'loading', errorMessage: null });
+    set({ fetchStatus: 'loading', errorMessage: null, syncProgress: { step: 'collection' } });
+    const onQueued = () => set({ syncProgress: { step: 'queued' } });
 
     try {
       // Details we already have, including games the user has hidden.
@@ -91,13 +103,16 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const existingMap = new Map([...saved, ...onScreen].map((g) => [g.bggId, g]));
 
       const [baseItems, expansionItems] = await Promise.all([
-        fetchCollection(username),
-        fetchExpansions(username),
+        fetchCollection(username, { onQueued }),
+        fetchExpansions(username, { onQueued }),
       ]);
 
       const allItems = [...baseItems, ...expansionItems];
       const ids = allItems.map((i) => i.objectid);
-      const thingDetails = await fetchThingDetails(ids);
+      set({ syncProgress: { step: 'details', done: 0, total: ids.length } });
+      const thingDetails = await fetchThingDetails(ids, (done, total) =>
+        set({ syncProgress: { step: 'details', done, total } })
+      );
 
       // Never replace a good collection with an empty one: BGG sometimes
       // answers with an empty list while it is having problems.
@@ -125,6 +140,8 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';
       set({ fetchStatus: 'error', errorMessage: message });
+    } finally {
+      set({ syncProgress: null });
     }
   }
 
@@ -139,6 +156,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
     fetchStatus: 'idle',
     errorMessage: null,
     lastUpdated: null,
+    syncProgress: null,
 
     loadFromCache: async (username) => {
       const generation = syncGeneration;

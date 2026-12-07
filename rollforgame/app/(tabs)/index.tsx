@@ -9,7 +9,6 @@ import {
   ScrollView,
   TouchableOpacity,
   Image,
-  ActivityIndicator,
   Modal,
   TextInput,
   FlatList,
@@ -30,6 +29,7 @@ import { Heading, cardShape, controlShape, primaryButtonShape } from '@/componen
 import { Chip } from '@/components/Chip';
 import { IconButton } from '@/components/IconButton';
 import { TimeRangeSlider } from '@/components/TimeRangeSlider';
+import { FirstSyncProgress, InlineSetup } from '@/components/Onboarding';
 
 const PLAYER_OPTIONS = [null, 1, 2, 3, 4, 5, 6] as const;
 
@@ -73,6 +73,7 @@ export default function RollScreen() {
   const router = useRouter();
   const notRecommendedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
   const bggUsername = useSettingsStore((s) => s.bggUsername);
+  const setBggUsername = useSettingsStore((s) => s.setBggUsername);
 
   const filters = useFilterStore();
   const games = useCollectionStore((s) => s.games);
@@ -81,6 +82,7 @@ export default function RollScreen() {
   const friends = useFriendsStore((s) => s.friends);
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const errorMessage = useCollectionStore((s) => s.errorMessage);
+  const syncProgress = useCollectionStore((s) => s.syncProgress);
 
   const [result, setResult] = useState<GameEntry | null>(null);
   const [rolling, setRolling] = useState(false);
@@ -101,6 +103,11 @@ export default function RollScreen() {
   const [showMechModal, setShowMechModal] = useState(false);
   const [mechSearch, setMechSearch] = useState('');
   const [errorDismissed, setErrorDismissed] = useState(false);
+  // First run: 'started' after Go, 'syncing' once the sync is under way;
+  // when it succeeds the screen rolls once by itself.
+  const [setup, setSetup] = useState<'idle' | 'started' | 'syncing'>('idle');
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollToResult = useRef(false);
 
   // A new sync attempt brings the banner back if that one fails too.
   useEffect(() => {
@@ -201,32 +208,50 @@ export default function RollScreen() {
     [pool, rolling, result, reduceMotion, spin, reveal]
   );
 
-  // No username set — prompt user to go to settings
+  // First run: follow the sync started from the inline setup, then land on a roll.
+  useEffect(() => {
+    if (setup === 'started' && fetchStatus === 'loading') setSetup('syncing');
+    else if (setup === 'syncing' && fetchStatus === 'error') setSetup('idle');
+    else if (setup === 'syncing' && fetchStatus === 'success') {
+      setSetup('idle');
+      if (pool.length > 0) {
+        scrollToResult.current = true;
+        handleRoll();
+      }
+    }
+  }, [setup, fetchStatus, pool.length, handleRoll]);
+
+  // Bring that first result into view once it lands.
+  useEffect(() => {
+    if (result && scrollToResult.current) {
+      scrollToResult.current = false;
+      scrollRef.current?.scrollToEnd?.({ animated: true });
+    }
+  }, [result]);
+
+  const startSetup = useCallback(
+    (username: string) => {
+      setSetup('started');
+      setBggUsername(username);
+      syncCollection(username, true);
+    },
+    [setBggUsername, syncCollection]
+  );
+
+  // No username yet: ask for it right here.
   if (!bggUsername) {
     return (
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
-        <Text className="text-5xl mb-4">🎲</Text>
-        <Heading className="text-textPrimary text-2xl mb-2">Roll For Game</Heading>
-        <Text className="text-textSecondary text-center mb-6">
-          Set your BoardGameGeek username in Settings to load your collection.
-        </Text>
-        <TouchableOpacity
-          className="bg-primary px-6 py-3"
-          style={primaryButtonShape(theme)}
-          onPress={() => router.push('/(tabs)/settings')}
-        >
-          <Text className="text-onPrimary font-semibold text-base">Go to Settings</Text>
-        </TouchableOpacity>
+        <InlineSetup onSubmit={startSetup} />
       </SafeAreaView>
     );
   }
 
-  // Collection is loading for the first time (no games cached yet)
-  if (fetchStatus === 'loading' && games.length === 0) {
+  // The first sync is running and nothing is saved yet.
+  if (games.length === 0 && (fetchStatus === 'loading' || setup === 'started')) {
     return (
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
-        <ActivityIndicator color={c.primary} size="large" />
-        <Text className="text-textSecondary mt-4 text-sm">Loading your collection…</Text>
+        <FirstSyncProgress progress={syncProgress} username={bggUsername} />
       </SafeAreaView>
     );
   }
@@ -237,7 +262,7 @@ export default function RollScreen() {
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
         <Text className="text-textPrimary text-lg font-semibold mb-2">Could not load collection</Text>
         <Text className="text-textSecondary text-sm text-center mb-2">
-          Check your internet connection or BGG username in Settings.
+          Check your internet connection and your BGG username.
         </Text>
         {errorMessage ? (
           <Text className="text-danger text-xs text-center mb-4 font-mono">{errorMessage}</Text>
@@ -246,8 +271,17 @@ export default function RollScreen() {
           className="bg-surface border-border px-6 py-3 mt-2"
           style={controlShape(theme)}
           onPress={() => syncCollection(bggUsername, true)}
+          accessibilityRole="button"
         >
           <Text className="text-link font-semibold">Retry</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          className="py-3 mt-2"
+          hitSlop={8}
+          onPress={() => setBggUsername('')}
+          accessibilityRole="button"
+        >
+          <Text className="text-link text-sm">Change username</Text>
         </TouchableOpacity>
       </SafeAreaView>
     );
@@ -256,6 +290,7 @@ export default function RollScreen() {
   return (
     <SafeAreaView className="flex-1 bg-background">
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={{ flexGrow: 1 }}
         className="flex-1"
         keyboardShouldPersistTaps="handled"

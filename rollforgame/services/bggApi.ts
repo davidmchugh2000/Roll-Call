@@ -78,12 +78,19 @@ export function backoffMs(attempt: number, random: () => number = Math.random): 
   return Math.round(base / 2 + random() * (base / 2));
 }
 
-async function fetchWithRetry(url: string, retries = MAX_RETRIES, timeoutMs?: number): Promise<string> {
+async function fetchWithRetry(
+  url: string,
+  retries = MAX_RETRIES,
+  timeoutMs?: number,
+  onQueued?: () => void
+): Promise<string> {
   let lastError: unknown = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const xml = checkBGGResponse(await fetchBGG(url, timeoutMs));
       if (xml !== null) return xml;
+      // 202: BGG is building the collection; tell the caller once per wait.
+      onQueued?.();
       lastError = new BGGError('BGG collection still queued after max retries', 202);
     } catch (err) {
       if (!(err instanceof BGGError) || !err.retryable) throw err;
@@ -98,19 +105,28 @@ export function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function fetchCollection(username: string): Promise<BGGCollectionItem[]> {
+export type CollectionFetchOptions = {
+  /** Called each time BGG answers 202 ("preparing your collection"); it is retried. */
+  onQueued?: () => void;
+};
+
+export async function fetchCollection(username: string, options: CollectionFetchOptions = {}): Promise<BGGCollectionItem[]> {
   const url = `${BASE_URL}/collection?username=${encodeURIComponent(username)}&excludesubtype=boardgameexpansion&stats=1`;
-  const xml = await fetchWithRetry(url);
+  const xml = await fetchWithRetry(url, MAX_RETRIES, undefined, options.onQueued);
   return parseCollection(xml).filter((item) => item.own);
 }
 
-export async function fetchExpansions(username: string): Promise<BGGCollectionItem[]> {
+export async function fetchExpansions(username: string, options: CollectionFetchOptions = {}): Promise<BGGCollectionItem[]> {
   const url = `${BASE_URL}/collection?username=${encodeURIComponent(username)}&subtype=boardgameexpansion&stats=1`;
-  const xml = await fetchWithRetry(url);
+  const xml = await fetchWithRetry(url, MAX_RETRIES, undefined, options.onQueued);
   return parseCollection(xml).filter((item) => item.own);
 }
 
-export async function fetchThingDetails(ids: string[]): Promise<BGGThingItem[]> {
+/** onProgress(done, total) runs after each batch of 20 ids, failed or not. */
+export async function fetchThingDetails(
+  ids: string[],
+  onProgress?: (done: number, total: number) => void
+): Promise<BGGThingItem[]> {
   const results: BGGThingItem[] = [];
 
   for (let i = 0; i < ids.length; i += BATCH_SIZE) {
@@ -122,6 +138,7 @@ export async function fetchThingDetails(ids: string[]): Promise<BGGThingItem[]> 
     } catch (err) {
       console.warn('[BGG] /thing fetch failed:', err instanceof Error ? err.message : err);
     }
+    onProgress?.(Math.min(i + BATCH_SIZE, ids.length), ids.length);
 
     if (i + BATCH_SIZE < ids.length) {
       await delay(500);
