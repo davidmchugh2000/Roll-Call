@@ -6,7 +6,8 @@ import FriendsScreen from '@/app/(tabs)/friends';
 import { Chip } from '@/components/Chip';
 import { Toggle } from '@/components/Toggle';
 import { IconButton, hitSlopFor } from '@/components/IconButton';
-import { TIME_STEPS, stepTimeRange, timeRangeText } from '@/components/TimeRangeSlider';
+import { TIME_STEPS, TimeRangeSlider, stepTimeRange, timeRangeText } from '@/components/TimeRangeSlider';
+import { stepSliderValue } from '@/components/StepSlider';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -130,6 +131,24 @@ describe('play time range for screen readers', () => {
     expect(timeRangeText(1, last)).toBe('At least 30 minutes');
     expect(timeRangeText(2, 4)).toBe('45 minutes to 90 minutes');
     expect(timeRangeText(3, 3)).toBe('1 hour to 1 hour');
+  });
+});
+
+describe('step slider and label sizes', () => {
+  it('stepSliderValue moves one step and stays in range', () => {
+    expect(stepSliderValue(40, 'increment', 20, 60, 5)).toBe(45);
+    expect(stepSliderValue(60, 'increment', 20, 60, 5)).toBe(60);
+    expect(stepSliderValue(20, 'decrement', 20, 60, 5)).toBe(20);
+    expect(stepSliderValue(40, 'activate', 20, 60, 5)).toBe(40);
+  });
+
+  it('play time labels are at least 12 pt', async () => {
+    const tree = await render(<TimeRangeSlider minTime={0} maxTime={240} onChange={() => {}} />);
+    const sizes = tree.root
+      .findAll((n) => n.type === 'Text')
+      .map((n) => [n.props.style].flat().reduce((size: number | undefined, st: any) => st?.fontSize ?? size, undefined));
+    expect(sizes.length).toBe(TIME_STEPS.length);
+    for (const size of sizes) expect(size).toBeGreaterThanOrEqual(12);
   });
 });
 

@@ -631,7 +631,7 @@ export default function RollScreen() {
 
           {/* A quiet reminder when the roll leans (Settings › Roll Settings) */}
           {styleCaption && pool.length > 1 && (
-            <Text style={{ color: c.textMuted, fontSize: 11, textAlign: 'center', marginTop: -6, marginBottom: 6 }}>
+            <Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center', marginTop: -6, marginBottom: 6 }}>
               {styleCaption}
             </Text>
           )}
@@ -670,7 +670,7 @@ export default function RollScreen() {
           />
 
           {startedOver && !rolling && (
-            <Text style={{ color: c.textMuted, fontSize: 11, textAlign: 'center', marginBottom: 8 }}>
+            <Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center', marginBottom: 8 }}>
               Seen everything, starting over
             </Text>
           )}
@@ -784,7 +784,7 @@ function ResultCard({
             {game.title}
           </Heading>
           {game.yearPublished > 0 && (
-            <Text style={{ color: c.textMuted, fontSize: 11, marginBottom: 6 }}>({game.yearPublished})</Text>
+            <Text style={{ color: c.textMuted, fontSize: 12, marginBottom: 6 }}>({game.yearPublished})</Text>
           )}
         </View>
 
@@ -798,7 +798,7 @@ function ResultCard({
           <Text
             style={{
               color: fit === 'best' ? c.success : fit === 'ok' ? c.textSecondary : c.warning,
-              fontSize: 11, fontWeight: '600', marginTop: 6,
+              fontSize: 12, fontWeight: '600', marginTop: 6,
             }}
           >
             {playerCountFitLabel(fit, playerCount)}
@@ -806,12 +806,12 @@ function ResultCard({
         )}
 
         {addOn && (
-          <Text style={{ color: c.textMuted, fontSize: 11, marginTop: 6 }} numberOfLines={1}>
+          <Text style={{ color: c.textMuted, fontSize: 12, marginTop: 6 }} numberOfLines={1}>
             Add {addOn}?
           </Text>
         )}
 
-        <Text style={{ color: c.link, fontSize: 11, fontWeight: '600', marginTop: 6 }}>
+        <Text style={{ color: c.link, fontSize: 12, fontWeight: '600', marginTop: 6 }}>
           Tap for details →
         </Text>
       </View>

@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,7 +8,6 @@ import {
   Alert,
   Image,
   Linking,
-  PanResponder,
   Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -19,6 +18,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { AppearancePicker } from '@/components/AppearancePicker';
 import { Chip } from '@/components/Chip';
+import { StepSlider } from '@/components/StepSlider';
 import { ROLL_STYLES } from '@/services/rollStyle';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
@@ -131,12 +131,15 @@ export default function SettingsScreen() {
               Games where {notRecommendedThreshold}% or more BGG voters rate a player count as "Not
               Recommended" will be excluded for that count.
             </Text>
-            <SimpleSlider
+            <StepSlider
               value={notRecommendedThreshold}
               min={20}
               max={60}
               step={5}
               onChange={setNotRecommendedThreshold}
+              label="Not Recommended threshold"
+              valueText={`${notRecommendedThreshold}%`}
+              testID="threshold-slider"
             />
             <View className="flex-row justify-between mt-1">
               <Text className="text-textMuted text-xs">20%</Text>
@@ -230,10 +233,10 @@ export default function SettingsScreen() {
                 onPress={() => setExcludedExpanded((v) => !v)}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
               >
-                <Text style={{ color: theme.colors.textMuted, fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
                   Excluded Games ({blacklistedIds.length})
                 </Text>
-                <Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>{excludedExpanded ? '▲' : '▼'}</Text>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{excludedExpanded ? '▲' : '▼'}</Text>
               </TouchableOpacity>
               {excludedExpanded && (
               <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
@@ -302,10 +305,10 @@ export default function SettingsScreen() {
                 onPress={() => setExcludedFriendExpanded((v) => !v)}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
               >
-                <Text style={{ color: theme.colors.textMuted, fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
                   Excluded Friend Games ({allRemovedFriendEntries.length})
                 </Text>
-                <Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>{excludedFriendExpanded ? '▲' : '▼'}</Text>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{excludedFriendExpanded ? '▲' : '▼'}</Text>
               </TouchableOpacity>
               {excludedFriendExpanded && (
               <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
@@ -395,70 +398,5 @@ function SectionHeader({ title }: { title: string }) {
     <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-2 ml-1">
       {title}
     </Text>
-  );
-}
-
-function SimpleSlider({
-  value,
-  min,
-  max,
-  step,
-  onChange,
-}: {
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  onChange: (v: number) => void;
-}) {
-  const theme = useAppTheme();
-  const trackWidthRef = useRef(0);
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (e) => {
-        if (!trackWidthRef.current) return;
-        const pct = Math.max(0, Math.min(1, e.nativeEvent.locationX / trackWidthRef.current));
-        const v = min + pct * (max - min);
-        onChangeRef.current(Math.max(min, Math.min(max, Math.round(v / step) * step)));
-      },
-      onPanResponderMove: (e) => {
-        if (!trackWidthRef.current) return;
-        const pct = Math.max(0, Math.min(1, e.nativeEvent.locationX / trackWidthRef.current));
-        const v = min + pct * (max - min);
-        onChangeRef.current(Math.max(min, Math.min(max, Math.round(v / step) * step)));
-      },
-    })
-  ).current;
-
-  const pct = (value - min) / (max - min);
-
-  return (
-    <View
-      style={{ height: 40, justifyContent: 'center' }}
-      onLayout={(e) => { trackWidthRef.current = e.nativeEvent.layout.width; }}
-      {...panResponder.panHandlers}
-    >
-      <View style={{ height: 4, backgroundColor: theme.colors.surfaceAlt, borderRadius: 2 }}>
-        <View style={{ height: 4, width: `${pct * 100}%`, backgroundColor: theme.colors.primary, borderRadius: 2 }} />
-      </View>
-      <View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          left: `${pct * 100}%` as any,
-          transform: [{ translateX: -10 }],
-          width: 20,
-          height: 20,
-          backgroundColor: theme.colors.primary,
-          borderRadius: 10,
-          top: 10,
-        }}
-      />
-    </View>
   );
 }

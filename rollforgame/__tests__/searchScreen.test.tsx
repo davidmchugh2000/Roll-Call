@@ -131,6 +131,18 @@ describe('Search tab states', () => {
     expect(textOf(tree)).toContain('No other games on BGG.');
   });
 
+  it('announces Search all of BGG, the clear button and Retry as buttons', async () => {
+    searchOnline.mockRejectedValueOnce(new Error('offline'));
+    const tree = await render();
+    await type(tree, 'zzzz');
+    const labelled = (label: string) =>
+      tree.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel === label)[0];
+    expect(labelled('Search all of BGG for zzzz').props.accessibilityRole).toBe('button');
+    expect(labelled('Clear search').props.accessibilityRole).toBe('button');
+    await act(async () => labelled('Search all of BGG for zzzz').props.onPress());
+    expect(labelled("Couldn't reach BGG. Retry").props.accessibilityRole).toBe('button');
+  });
+
   it('shows an error with Retry when BGG is unreachable, and retries', async () => {
     searchOnline.mockRejectedValueOnce(new Error('offline'));
     const tree = await render();

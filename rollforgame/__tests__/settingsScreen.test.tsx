@@ -12,6 +12,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
 }));
+jest.mock('@miblanchard/react-native-slider', () => ({ Slider: () => null }));
 jest.mock('expo-constants', () => ({
   __esModule: true,
   default: { expoConfig: { version: '9.8.7' } },
@@ -78,6 +79,20 @@ describe('Settings screen', () => {
     await act(() => chip.props.onPress());
     expect(useSettingsStore.getState().rollStyle).toBe('unplayed');
     expect(textOf(tree!)).toContain("Games you haven't logged a play of come up most");
+  });
+
+  it('the Not Recommended threshold is one adjustable control for screen readers (I1)', async () => {
+    useSettingsStore.setState({ notRecommendedThreshold: 55 });
+    await render();
+    const slider = () => tree!.root.findAll((n) => n.props.testID === 'threshold-slider' && n.props.accessibilityRole === 'adjustable')[0];
+    expect(slider().props.accessibilityLabel).toBe('Not Recommended threshold');
+    expect(slider().props.accessibilityValue).toMatchObject({ now: 55, text: '55%' });
+    await act(() => slider().props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+    expect(useSettingsStore.getState().notRecommendedThreshold).toBe(60);
+    await act(() => slider().props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+    expect(useSettingsStore.getState().notRecommendedThreshold).toBe(60);
+    await act(() => slider().props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
+    expect(useSettingsStore.getState().notRecommendedThreshold).toBe(55);
   });
 
   it('shows the app version from the app config (Q11)', async () => {

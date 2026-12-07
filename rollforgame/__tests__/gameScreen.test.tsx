@@ -196,8 +196,19 @@ describe('game page for a searched game', () => {
 
   it('offers Retry when BGG fails and nothing is saved', async () => {
     detailsMock.mockRejectedValue(new CatalogDetailsError('x', 'failed'));
-    const text = textOf(await render());
-    expect(text).toContain("Couldn't load this game from BGG");
+    const tree = await render();
+    expect(textOf(tree)).toContain("Couldn't load this game from BGG");
+    const retry = tree.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel === 'Retry loading this game');
+    expect(retry[0].props.accessibilityRole).toBe('button');
+  });
+
+  it('has a labelled Back button at least 44 pt tall', async () => {
+    const tree = await render();
+    const back = tree.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel === 'Back')[0];
+    expect(back.props.accessibilityRole).toBe('button');
+    expect(back.props.style.minHeight).toBeGreaterThanOrEqual(44);
+    await act(async () => back.props.onPress());
+    expect(mockRouter.back).toHaveBeenCalled();
   });
 });
 

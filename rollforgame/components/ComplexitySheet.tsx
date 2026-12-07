@@ -29,7 +29,7 @@ import { Heading } from '@/components/Themed';
 const PAD = 12;
 const RAMP_TOP = 24;
 const BASE = 170;
-const CHART_HEIGHT = BASE + 48;
+const CHART_HEIGHT = BASE + 56;
 /** One ramp column per this many points of width. */
 const COLUMN_WIDTH = 2;
 const STROKE = 2.5;
@@ -117,7 +117,7 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
   // can't find a free side is dropped (its dot stays).
   const gameText = `${short(name, 18)} ${weight.toFixed(2)}`;
   const square = (x: number, y: number, size: number): Rect => ({ left: x - size / 2, top: y - size / 2, width: size, height: size });
-  const title: Rect = { left: 0, top: 0, width: 100, height: 12 };
+  const title: Rect = { left: 0, top: 0, width: 120, height: 15 };
   const dotRects = [square(game.x, game.y, GAME_DOT), ...dots.map((d) => square(at(d.weight).x, at(d.weight).y, DOT))];
   const [gameLabel] = placeRampLabels(
     [{ key: 'game', weight, width: gameText.length * GAME_CHAR_WIDTH + 4, height: 16, sides: GAME_SIDES }],
@@ -196,7 +196,7 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
             <View style={{ position: 'absolute', left: PAD, width: width - 2 * PAD, top: BASE, height: 1, backgroundColor: c.border }} />
 
             <Text
-              style={{ position: 'absolute', left: 0, top: 0, fontSize: 10, letterSpacing: 0.6, color: c.textMuted }}
+              style={{ position: 'absolute', left: 0, top: 0, fontSize: 12, letterSpacing: 0.6, color: c.textMuted }}
             >
               EFFORT TO LEARN
             </Text>
@@ -302,10 +302,10 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
             <View style={{ position: 'absolute', left: PAD, top: BASE + 6, flexDirection: 'row' }}>
               {BANDS.map((b) => (
                 <View key={b.label} style={{ width: bandX(b.to) - bandX(b.from), alignItems: 'center' }}>
-                  <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: '600', color: bandFor(weight) === b ? c.textPrimary : c.textSecondary }}>
+                  <Text style={{ fontSize: 12, lineHeight: 15, fontWeight: '600', color: bandFor(weight) === b ? c.textPrimary : c.textSecondary }}>
                     {b.label}
                   </Text>
-                  <Text style={{ fontSize: 11, lineHeight: 14, color: c.textMuted, textAlign: 'center' }}>
+                  <Text style={{ fontSize: 12, lineHeight: 15, color: c.textMuted, textAlign: 'center' }}>
                     {b.words}
                   </Text>
                 </View>
@@ -327,7 +327,7 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
           </Text>
         ))}
       </Text>
-      <Text className="text-textMuted mt-2" style={{ fontSize: 11, lineHeight: 15 }}>
+      <Text className="text-textMuted mt-2" style={{ fontSize: 12, lineHeight: 15 }}>
         {footnote}
       </Text>
     </ScrollView>

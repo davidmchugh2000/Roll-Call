@@ -186,7 +186,13 @@ export default function GameScreen() {
 
         <View className="px-4 py-5">
           <View className="flex-row items-center justify-between mb-4">
-            <TouchableOpacity onPress={() => router.back()} className="bg-surfaceAlt rounded-full px-4 py-2">
+            <TouchableOpacity
+              onPress={() => router.back()}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              className="bg-surfaceAlt rounded-full px-4 py-2"
+              style={{ minHeight: 44, justifyContent: 'center' }}
+            >
               <Text className="text-textSecondary font-semibold">← Back</Text>
             </TouchableOpacity>
             <ShareGameButton name={name} id={id} size={22} />
@@ -240,7 +246,13 @@ export default function GameScreen() {
           {bgg && load.status === 'error' && !details && !local && (
             <View className="bg-surface border-border p-4 mb-5 items-center" style={cardShape(theme)}>
               <Text className="text-textSecondary text-sm text-center">Couldn't load this game from BGG. Check your connection.</Text>
-              <TouchableOpacity onPress={fetchDetails} className="mt-3 bg-surfaceAlt rounded-full px-4 py-2">
+              <TouchableOpacity
+                onPress={fetchDetails}
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading this game"
+                hitSlop={8}
+                className="mt-3 bg-surfaceAlt rounded-full px-4 py-2"
+              >
                 <Text className="text-link font-semibold text-sm">Retry</Text>
               </TouchableOpacity>
             </View>

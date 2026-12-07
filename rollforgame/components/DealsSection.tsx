@@ -161,7 +161,13 @@ export function DealsSection({ bggId }: { bggId: string }) {
       {state.status === 'error' && (
         <View className="bg-surface border-border p-4 items-center" style={cardShape(theme)}>
           <Text className="text-textSecondary text-sm text-center">{state.message}</Text>
-          <TouchableOpacity onPress={load} className="mt-3 bg-surfaceAlt rounded-full px-4 py-2">
+          <TouchableOpacity
+            onPress={load}
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading prices"
+            hitSlop={8}
+            className="mt-3 bg-surfaceAlt rounded-full px-4 py-2"
+          >
             <Text className="text-link font-semibold text-sm">Retry</Text>
           </TouchableOpacity>
         </View>
@@ -170,7 +176,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
       {state.status === 'ready' && (
         <>
           {state.stale && (
-            <TouchableOpacity onPress={load} className="mb-2" accessibilityLabel="Prices are out of date. Retry">
+            <TouchableOpacity onPress={load} className="mb-2" accessibilityRole="button" accessibilityLabel="Prices are out of date. Retry">
               <Text className="text-xs" style={{ color: theme.colors.warning }}>
                 Prices from {formatAge(state.savedAt)}, couldn't refresh.{' '}
                 <Text className="text-link font-semibold">Retry</Text>

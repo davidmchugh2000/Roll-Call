@@ -129,7 +129,7 @@ function Swatch({ label, theme, style }: { label: string; theme: Theme; style: o
   return (
     <View className="flex-row items-center" style={{ gap: 5 }}>
       <View style={{ width: 10, height: 10, borderRadius: 2, ...style }} />
-      <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>{label}</Text>
+      <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>{label}</Text>
     </View>
   );
 }

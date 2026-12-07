@@ -163,8 +163,11 @@ export default function SearchScreen() {
                 setQuery('');
                 inputRef.current?.focus();
               }}
+              accessibilityRole="button"
               accessibilityLabel="Clear search"
+              hitSlop={8}
               className="px-4 py-3"
+              style={{ minHeight: 44, justifyContent: 'center' }}
             >
               <Text className="text-textMuted text-base">✕</Text>
             </TouchableOpacity>
@@ -194,6 +197,9 @@ export default function SearchScreen() {
                 <Text className="text-textSecondary text-sm text-center">Couldn't search the game list.</Text>
                 <TouchableOpacity
                   onPress={() => setAttempt((n) => n + 1)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry searching the game list"
+                  hitSlop={8}
                   className="mt-3 bg-surfaceAlt rounded-full px-4 py-2"
                 >
                   <Text className="text-link font-semibold text-sm">Retry</Text>
@@ -256,7 +262,13 @@ export default function SearchScreen() {
                   />
                 ))}
                 {!onlineForQuery && (
-                  <TouchableOpacity onPress={searchOnline} className="py-3 items-center">
+                  <TouchableOpacity
+                    onPress={searchOnline}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Search all of BGG for ${trimmed}`}
+                    className="py-3 items-center"
+                    style={{ minHeight: 44, justifyContent: 'center' }}
+                  >
                     <Text className="text-link text-sm font-semibold">
                       Not here? Search all of BGG for “{trimmed}”
                     </Text>
@@ -271,7 +283,13 @@ export default function SearchScreen() {
                   <Text className="text-textMuted text-xs text-center py-3">No other games on BGG.</Text>
                 )}
                 {onlineForQuery?.status === 'error' && (
-                  <TouchableOpacity onPress={searchOnline} className="py-3 items-center">
+                  <TouchableOpacity
+                    onPress={searchOnline}
+                    accessibilityRole="button"
+                    accessibilityLabel="Couldn't reach BGG. Retry"
+                    className="py-3 items-center"
+                    style={{ minHeight: 44, justifyContent: 'center' }}
+                  >
                     <Text className="text-textSecondary text-sm text-center">
                       Couldn't reach BGG. Check your connection. <Text className="text-link font-semibold">Retry</Text>
                     </Text>
