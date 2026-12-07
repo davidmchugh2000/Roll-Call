@@ -1,6 +1,8 @@
 import React from 'react';
 import { DealsSection } from '@/components/DealsSection';
-import { deviceRegion, getPrices, parsePriceResponse, PricesError, regionForCountry, type PriceInfo } from '@/services/prices';
+import { bestDeals, dealPrice, deviceRegion, getPrices, parsePriceResponse, PricesError, regionForCountry, type DealPriceMode, type PriceInfo } from '@/services/prices';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { PRICE_MEMORY_KEY, resetPriceMemoryCache, variantKey } from '@/services/priceMemory';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { rawPrices } from './helpers/pricesFixture';
 
@@ -332,5 +334,53 @@ describe('DealsSection store names', () => {
     expect(text).toContain('Shop 2');
     expect(text).not.toContain('Store in');
     expect(text).not.toContain('names the store');
+  });
+});
+
+describe('DealsSection price memory (I12)', () => {
+  const DAY = 86400000;
+  beforeEach(async () => {
+    getPricesMock.mockReset();
+    await AsyncStorage.clear();
+    resetPriceMemoryCache();
+    useSettingsStore.setState({ dealPriceMode: 'withShipping', dealsLocalOnly: true });
+  });
+
+  const region = deviceRegion();
+  const top = () => dealPrice(bestDeals(info, region.languages, 5, region.destination, 'withShipping', true)[0], 'withShipping');
+  const seed = async (low: number, lowAt: number, variant: { mode: DealPriceMode; localOnly: boolean } = { mode: 'withShipping', localOnly: true }) => {
+    const key = variantKey({ currency: info.currency, destination: region.destination, ...variant });
+    await AsyncStorage.setItem(
+      PRICE_MEMORY_KEY,
+      JSON.stringify({ v: 1, games: { '13': { used: lowAt, variants: { [key]: { low, lowAt, high: low, seen: lowAt } } } } })
+    );
+  };
+
+  it('says nothing the first time, and remembers the top deal', async () => {
+    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    const tree = await render();
+    expect(textOf(tree)).not.toContain('↓');
+    expect(textOf(tree)).not.toContain("Lowest we've seen");
+    const saved = JSON.parse((await AsyncStorage.getItem(PRICE_MEMORY_KEY))!);
+    expect(Object.values(saved.games['13'].variants)[0]).toMatchObject({ low: top() });
+  });
+
+  it('shows a grey "↓ $10 since ..." line under the top deal after a meaningful drop', async () => {
+    await seed(top() + 10, Date.now() - 20 * DAY);
+    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    const text = textOf(await render());
+    expect(text).toMatch(/↓ \S*10 since [A-Z][a-z]{2} \d+/);
+  });
+
+  it('compares like with like: a memory without shipping is not used with shipping', async () => {
+    await seed(top() + 10, Date.now() - 20 * DAY, { mode: 'withoutShipping', localOnly: true });
+    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    expect(textOf(await render())).not.toContain('↓');
+  });
+
+  it('a drop under $1 or 3% says nothing', async () => {
+    await seed(top() + 0.5, Date.now() - 2 * DAY);
+    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    expect(textOf(await render())).not.toContain('↓');
   });
 });

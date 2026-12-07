@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Text, TouchableOpacity, View } from 'react-native';
 import {
+  dealPrice,
   abroadCount,
   bestDeals,
   countryFlag,
@@ -19,6 +20,7 @@ import {
   type StockStatus,
 } from '@/services/prices';
 import { formatAge } from '@/services/deviceCache';
+import { priceMemoryText, rememberPrice, type PriceMemoryLine } from '@/services/priceMemory';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import type { ThemeColors } from '@/theme/themes';
@@ -91,6 +93,27 @@ export function DealsSection({ bggId }: { bggId: string }) {
     () => (state.status === 'ready' && filtering ? abroadCount(state.info, region.languages, region.destination) : 0),
     [state, region, filtering]
   );
+  // Price memory (I12): note the top deal's price, like with like (mode, store
+  // filter, region), and get back a "↓ $5 since Tue" / "Lowest we've seen" line.
+  const [memoryLine, setMemoryLine] = useState<PriceMemoryLine | null>(null);
+  const top = deals[0];
+  const topPrice = top && top.stock !== 'out_of_stock' ? dealPrice(top, mode) : null;
+  const currency = state.status === 'ready' ? state.info.currency : '';
+  const seenAt = state.status === 'ready' ? state.savedAt : 0;
+  useEffect(() => {
+    setMemoryLine(null);
+    if (topPrice === null || !currency) return;
+    let cancelled = false;
+    rememberPrice(bggId, { currency, destination: region.destination, mode, localOnly: filtering }, topPrice, seenAt)
+      .then((line) => {
+        if (!cancelled) setMemoryLine(line);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [bggId, currency, region, mode, filtering, topPrice, seenAt]);
+
   const abroadLink =
     abroad > 0 ? (
       <TouchableOpacity onPress={() => setShowAbroad(true)} accessibilityRole="button" className="py-1">
@@ -162,15 +185,21 @@ export function DealsSection({ bggId }: { bggId: string }) {
               {abroadLink}
             </View>
           ) : (
-            deals.map((deal) => (
-              <DealRow
-                key={deal.link}
-                deal={deal}
-                currency={state.info.currency}
-                locale={locale}
-                mode={mode}
-                showEdition={deals.some((d) => d.itemId !== deal.itemId)}
-              />
+            deals.map((deal, i) => (
+              <View key={deal.link}>
+                <DealRow
+                  deal={deal}
+                  currency={state.info.currency}
+                  locale={locale}
+                  mode={mode}
+                  showEdition={deals.some((d) => d.itemId !== deal.itemId)}
+                />
+                {i === 0 && memoryLine && (
+                  <Text className="text-textMuted text-xs mb-2" style={{ marginTop: -4, paddingHorizontal: 4 }}>
+                    {priceMemoryText(memoryLine, state.info.currency, Date.now(), locale)}
+                  </Text>
+                )}
+              </View>
             ))
           )}
           {deals.length > 0 && abroadLink}
