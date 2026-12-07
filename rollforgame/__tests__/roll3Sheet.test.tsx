@@ -112,6 +112,8 @@ describe('Roll 3 and vote', () => {
     expect(textOf(tree)).toContain('Go with Wingspan');
     await press(byText(tree, 'Go with Wingspan'));
     expect(props.onChoose).toHaveBeenCalledWith(expect.objectContaining({ bggId: '3' }));
+    await press(byText(tree, 'Go with it and log a play'));
+    expect(props.onChoose).toHaveBeenLastCalledWith(expect.objectContaining({ bggId: '3' }), { played: true });
   });
 
   it("uses who's playing for the turns and notes a random tie-break", async () => {

@@ -42,6 +42,9 @@ import { TimeRangeSlider } from '@/components/TimeRangeSlider';
 import { FirstSyncProgress, InlineSetup } from '@/components/Onboarding';
 import { Roll3Sheet } from '@/components/Roll3Sheet';
 import { ShareGameButton } from '@/components/ShareGameButton';
+import { PlayUndoBar } from '@/components/PlayUndoBar';
+import { usePlaysStore } from '@/stores/playsStore';
+import { daysSincePlayed } from '@/services/plays';
 
 const ALL_COMPLEXITY_LABELS: ComplexityLabel[] = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
@@ -112,6 +115,8 @@ export default function RollScreen() {
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const errorMessage = useCollectionStore((s) => s.errorMessage);
   const syncProgress = useCollectionStore((s) => s.syncProgress);
+  const plays = usePlaysStore((s) => s.plays);
+  const logPlay = usePlaysStore((s) => s.logPlay);
 
   const [result, setResult] = useState<GameEntry | null>(null);
   const [rolling, setRolling] = useState(false);
@@ -630,12 +635,13 @@ export default function RollScreen() {
             who={{ meIsPlaying, playingFriends }}
             headcount={playerCount}
             onClose={() => setShowRoll3(false)}
-            onChoose={(g) => {
+            onChoose={(g, opts) => {
               setShowRoll3(false);
               setStartedOver(false);
               setResult(g);
               setAddOn(suggestExpansion(g, games));
               reveal.setValue(1);
+              if (opts?.played) logPlay(g.bggId, g.title);
             }}
           />
 
@@ -680,21 +686,37 @@ export default function RollScreen() {
                 {/* A sibling, not inside the card, so a screen reader reaches it. */}
                 <ShareGameButton name={result.title} id={result.bggId} style={{ position: 'absolute', top: 6, right: 6 }} />
               </View>
-              {pool.length > 1 && (
-                <TouchableOpacity
-                  onPress={() => handleRoll(true)}
-                  accessibilityRole="button"
-                  accessibilityHint="Rolls a different game"
-                  hitSlop={8}
-                  style={{ alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 16, marginTop: 4 }}
-                >
-                  <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Not this one</Text>
-                </TouchableOpacity>
-              )}
+              <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                {daysSincePlayed(plays, result.bggId, Date.now()) === 0 ? (
+                  <Text style={{ color: c.textMuted, fontSize: 13, paddingVertical: 10, paddingHorizontal: 16 }}>Played today ✓</Text>
+                ) : (
+                  <TouchableOpacity
+                    onPress={() => logPlay(result.bggId, result.title)}
+                    accessibilityRole="button"
+                    accessibilityHint="Logs a play of this game on this phone"
+                    hitSlop={8}
+                    style={{ paddingVertical: 10, paddingHorizontal: 16 }}
+                  >
+                    <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>We played this</Text>
+                  </TouchableOpacity>
+                )}
+                {pool.length > 1 && (
+                  <TouchableOpacity
+                    onPress={() => handleRoll(true)}
+                    accessibilityRole="button"
+                    accessibilityHint="Rolls a different game"
+                    hitSlop={8}
+                    style={{ paddingVertical: 10, paddingHorizontal: 16 }}
+                  >
+                    <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Not this one</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </Animated.View>
           )}
         </View>
       </ScrollView>
+      <PlayUndoBar />
     </SafeAreaView>
   );
 }

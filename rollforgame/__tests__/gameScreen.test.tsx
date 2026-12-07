@@ -6,6 +6,7 @@ import { getCachedCatalogDetails, getCatalogDetails, toCatalogDetails, CatalogDe
 import { getPrices, parsePriceResponse } from '@/services/prices';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
+import { usePlaysStore } from '@/stores/playsStore';
 import { game, thingItem } from './helpers/fixtures';
 import { rawPrices } from './helpers/pricesFixture';
 
@@ -118,10 +119,26 @@ beforeEach(async () => {
   await act(async () => {
     useCollectionStore.setState({ games: [], gamePrefs: {} });
     useFriendsStore.setState({ friends: [] });
+    usePlaysStore.setState({ plays: {}, loaded: true, lastLogged: null });
   });
 });
 afterEach(async () => {
   await act(async () => trees.splice(0).forEach((t) => t.unmount()));
+});
+
+describe('play log on the game page (B3)', () => {
+  it('shows a quiet line and "Log a play" logs one with Undo', async () => {
+    const tree = await render();
+    expect(textOf(tree)).toContain('Not played yet');
+    await act(async () => pressByText(tree, 'Log a play'));
+    expect(textOf(tree)).toContain('Played once · today');
+    expect(textOf(tree)).toContain('Logged a play of Catan');
+    await act(async () => pressByText(tree, 'Log a play'));
+    expect(textOf(tree)).toContain('Played twice · last today');
+    await act(async () => pressByText(tree, 'Undo'));
+    expect(textOf(tree)).toContain('Played once · today');
+    expect(textOf(tree)).not.toContain('Logged a play');
+  });
 });
 
 describe('game page for a searched game', () => {

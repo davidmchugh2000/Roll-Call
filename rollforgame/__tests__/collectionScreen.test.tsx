@@ -2,6 +2,8 @@ import React from 'react';
 import CollectionScreen from '@/app/(tabs)/collection';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { usePlaysStore } from '@/stores/playsStore';
+import { addPlay } from '@/services/plays';
 import { game } from './helpers/fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -42,6 +44,7 @@ const byLabel = (label: string) => tree!.root.findAll((n) => n.props.accessibili
 const enabled = () => Object.fromEntries(useCollectionStore.getState().games.map((g) => [g.title, g.enabled]));
 
 beforeEach(async () => {
+  usePlaysStore.setState({ plays: {}, loaded: true, lastLogged: null });
   useSettingsStore.setState({ bggUsername: 'me' });
   useCollectionStore.setState(initial, true);
   useCollectionStore.setState({
@@ -87,5 +90,19 @@ describe('Collection screen', () => {
     // Now everything shown is on, so the toggle turns the shown games off again.
     await act(() => byLabel('Enable 1 shown games')[0].props.onValueChange(false));
     expect(Object.values(enabled()).every((v) => !v)).toBe(true);
+  });
+
+  it('sorts by "Not played lately": never played first, then longest ago (B3)', async () => {
+    const now = Date.now();
+    await act(async () => {
+      usePlaysStore.setState({ plays: addPlay(addPlay({}, '1', now - 2 * 86400000), '2', now - 40 * 86400000) });
+    });
+    await act(() => byLabel('Sort by not played lately')[0].props.onPress());
+    const t = textOf(tree!);
+    expect(t.indexOf('Azul')).toBeLessThan(t.indexOf('Catan'));
+    expect(t.indexOf('Catan')).toBeLessThan(t.indexOf('Wingspan'));
+    expect(t).toContain('never played');
+    expect(t).toContain('played 40 days ago');
+    expect(t).toContain('played 2 days ago');
   });
 });

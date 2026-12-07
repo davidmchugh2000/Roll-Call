@@ -4,6 +4,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useFilterStore } from '@/stores/filterStore';
+import { usePlaysStore } from '@/stores/playsStore';
 import { game } from './helpers/fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -66,6 +67,7 @@ const collection = useCollectionStore.getState();
 const friendsInitial = useFriendsStore.getState();
 
 beforeEach(() => {
+  usePlaysStore.setState({ plays: {}, loaded: true, lastLogged: null });
   useFilterStore.getState().resetFilters();
   useSettingsStore.setState({ bggUsername: 'me' });
   useCollectionStore.setState(collection, true);
@@ -228,6 +230,53 @@ describe('Roll screen', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+  });
+
+  describe('play log (B3)', () => {
+    it('"We played this" logs a play with Undo for a few seconds', async () => {
+      jest.useFakeTimers();
+      try {
+        jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+        await render();
+        await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+        await act(() => pressable(tree!, (l) => l === 'We played this').props.onPress());
+        const id = Object.keys(usePlaysStore.getState().plays)[0];
+        expect(usePlaysStore.getState().plays[id].count).toBe(1);
+        expect(textOf(tree!)).toContain(`Logged a play of Game ${id}`);
+        expect(textOf(tree!)).toContain('Played today ✓');
+        expect(textOf(tree!)).not.toContain('We played this');
+
+        await act(() => pressable(tree!, (l) => l === 'Undo').props.onPress());
+        expect(usePlaysStore.getState().plays).toEqual({});
+        expect(textOf(tree!)).toContain('We played this');
+        expect(textOf(tree!)).not.toContain('Logged a play');
+
+        await act(() => pressable(tree!, (l) => l === 'We played this').props.onPress());
+        await act(async () => {
+          jest.advanceTimersByTime(5100);
+        });
+        expect(textOf(tree!)).not.toContain('Logged a play');
+        expect(usePlaysStore.getState().plays[id].count).toBe(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('"Go with it and log a play" from Roll 3 logs the winner', async () => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+      useCollectionStore.setState({
+        games: [game('1', { title: 'Azul' }), game('2', { title: 'Catan' }), game('3', { title: 'Root' })],
+      });
+      await render();
+      await act(() => pressable(tree!, (l) => l === 'Roll 3 and vote').props.onPress());
+      await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Fewer players' && n.props.onPress)[0].props.onPress());
+      await act(() => pressable(tree!, (l) => l.includes('Start voting')).props.onPress());
+      await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Heart Catan' && n.props.onPress)[0].props.onPress());
+      await act(() => pressable(tree!, (l) => l.includes('See the winner')).props.onPress());
+      await act(() => pressable(tree!, (l) => l === 'Go with it and log a play').props.onPress());
+      expect(usePlaysStore.getState().plays['2'].count).toBe(1);
+      expect(textOf(tree!)).toContain('Logged a play of Catan');
     });
   });
 

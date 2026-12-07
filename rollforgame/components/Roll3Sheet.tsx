@@ -36,8 +36,8 @@ type Props = {
   /** Starting value for "How many players?" (the Players filter, if set). */
   headcount: number | null;
   onClose: () => void;
-  /** "Go with it": the winner becomes the Roll screen's result. */
-  onChoose: (game: GameEntry) => void;
+  /** "Go with it": the winner becomes the Roll screen's result; `played` also logs a play of it. */
+  onChoose: (game: GameEntry, opts?: { played?: boolean }) => void;
   /** Tests pass a fixed random. */
   random?: () => number;
 };
@@ -183,7 +183,7 @@ export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcoun
               result={phase.result}
               games={games}
               byId={byId}
-              onChoose={(g) => onChoose(g)}
+              onChoose={onChoose}
               onAgain={() => start(true)}
             />
           )}
@@ -203,7 +203,7 @@ function ResultView({
   result: VoteResult;
   games: GameEntry[];
   byId: (id: string | null) => GameEntry | undefined;
-  onChoose: (g: GameEntry) => void;
+  onChoose: (g: GameEntry, opts?: { played?: boolean }) => void;
   onAgain: () => void;
 }) {
   const theme = useAppTheme();
@@ -258,6 +258,15 @@ function ResultView({
       <View style={{ alignSelf: 'stretch', marginTop: 4 }}>
         <PrimaryButton label={`Go with ${winner.title}`} onPress={() => onChoose(winner)} />
       </View>
+      <TouchableOpacity
+        onPress={() => onChoose(winner, { played: true })}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityHint="Goes with it and logs a play"
+        style={{ paddingVertical: 8 }}
+      >
+        <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Go with it and log a play</Text>
+      </TouchableOpacity>
       <TouchableOpacity onPress={onAgain} hitSlop={8} accessibilityRole="button" style={{ paddingVertical: 8 }}>
         <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Roll 3 again</Text>
       </TouchableOpacity>

@@ -19,6 +19,8 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { complexityLabel } from '@/services/xmlParser';
 import { buildGameIndex, searchGames } from '@/services/search';
+import { byNotPlayedLately, daysAgoText, daysBetween, type PlayLog } from '@/services/plays';
+import { usePlaysStore } from '@/stores/playsStore';
 import type { GameEntry, GamePref, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, controlShape, primaryButtonShape } from '@/components/Themed';
@@ -28,9 +30,22 @@ import { Toggle } from '@/components/Toggle';
 
 const COMPLEXITY_ORDER = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
-type SortKey = 'name' | 'complexity' | 'players' | 'time';
-const SORT_LABELS: Record<SortKey, string> = { name: 'A–Z', complexity: 'Weight', players: 'Players', time: 'Time' };
-const SORT_SPOKEN: Record<SortKey, string> = { name: 'name', complexity: 'weight', players: 'players', time: 'play time' };
+type SortKey = 'name' | 'complexity' | 'players' | 'time' | 'played';
+const SORT_KEYS: SortKey[] = ['name', 'complexity', 'players', 'time', 'played'];
+const SORT_LABELS: Record<SortKey, string> = { name: 'A–Z', complexity: 'Weight', players: 'Players', time: 'Time', played: 'Not played' };
+const SORT_SPOKEN: Record<SortKey, string> = {
+  name: 'name',
+  complexity: 'weight',
+  players: 'players',
+  time: 'play time',
+  played: 'not played lately',
+};
+
+/** "never played" / "played 12 days ago", shown on rows while sorting by "Not played lately". */
+function playedNote(plays: PlayLog, id: string, now: number): string {
+  const last = plays[id]?.last;
+  return last ? `played ${daysAgoText(daysBetween(last, now))}` : 'never played';
+}
 
 function thumbUri(url: string): string {
   if (!url) return '';
@@ -54,6 +69,7 @@ export default function CollectionScreen() {
   const setEnabledForAll = useCollectionStore((s) => s.setEnabledForAll);
   const addCustomGame = useCollectionStore((s) => s.addCustomGame);
   const gamePrefs = useCollectionStore((s) => s.gamePrefs);
+  const plays = usePlaysStore((s) => s.plays);
 
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('name');
@@ -86,16 +102,20 @@ export default function CollectionScreen() {
           return b.maxPlayers - a.maxPlayers;
         case 'time':
           return (a.maxPlaytime || 999) - (b.maxPlaytime || 999);
+        case 'played':
+          // A–Z here; byNotPlayedLately below keeps it among equals.
+          return a.title.localeCompare(b.title);
         default:
           return 0;
       }
     });
+    const ordered = sortKey === 'played' ? byNotPlayedLately(sorted, (g) => g.bggId, plays) : sorted;
 
-    return sorted.map((base) => ({
+    return ordered.map((base) => ({
       base,
       expansions: expansionMap.get(base.bggId) ?? [],
     }));
-  }, [games, search, searchIndex, sortKey]);
+  }, [games, search, searchIndex, sortKey, plays]);
 
   const handleRefresh = () => {
     if (bggUsername) syncCollection(bggUsername, true);
@@ -155,8 +175,8 @@ export default function CollectionScreen() {
         />
 
         {/* Sort buttons */}
-        <View className="flex-row mb-3" style={{ gap: 6 }}>
-          {(['name', 'complexity', 'players', 'time'] as SortKey[]).map((key) => (
+        <View className="flex-row flex-wrap mb-3" style={{ gap: 6 }}>
+          {SORT_KEYS.map((key) => (
             <Chip
               key={key}
               role="radio"
@@ -211,6 +231,7 @@ export default function CollectionScreen() {
             onToggle={toggleGame}
             onPress={(id) => router.push(`/game/${id}`)}
             getGamePref={(id) => gamePrefs[id]}
+            note={sortKey === 'played' ? playedNote(plays, item.base.bggId, Date.now()) : undefined}
           />
         )}
       />
@@ -435,12 +456,14 @@ function GameGroup({
   onToggle,
   onPress,
   getGamePref,
+  note,
 }: {
   base: GameEntry;
   expansions: GameEntry[];
   onToggle: (id: string) => void;
   onPress: (id: string) => void;
   getGamePref: (id: string) => GamePref | undefined;
+  note?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -454,6 +477,7 @@ function GameGroup({
         onExpandPress={expansions.length > 0 ? () => setExpanded((v) => !v) : undefined}
         expansionCount={expansions.length}
         expansionsOpen={expanded}
+        note={note}
       />
       {expanded &&
         expansions.map((exp) => (
@@ -480,6 +504,7 @@ function GameRow({
   expansionCount = 0,
   expansionsOpen = false,
   isExpansion = false,
+  note,
 }: {
   game: GameEntry;
   pref?: GamePref;
@@ -489,6 +514,7 @@ function GameRow({
   expansionCount?: number;
   expansionsOpen?: boolean;
   isExpansion?: boolean;
+  note?: string;
 }) {
   const theme = useAppTheme();
   const uri = thumbUri(game.thumbnail);
@@ -537,6 +563,7 @@ function GameRow({
             {pref?.manualWeight != null ? ` · w${pref.manualWeight.toFixed(1)}` : ''}
             {isExpansion ? ' · Expansion' : ''}
             {game.source === 'custom' ? ' · Custom' : ''}
+            {note ? ` · ${note}` : ''}
           </Text>
           {expansionCount > 0 && (
             <TouchableOpacity

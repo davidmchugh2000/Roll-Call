@@ -22,6 +22,9 @@ import { ComplexityChip } from '@/components/ComplexityChip';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
 import { GamePrefsSheet, prefSummary } from '@/components/GamePrefsSheet';
 import { CollectionStatus, OwnedByLine } from '@/components/GameOwnership';
+import { PlayUndoBar } from '@/components/PlayUndoBar';
+import { playSummary } from '@/services/plays';
+import { usePlaysStore } from '@/stores/playsStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape } from '@/components/Themed';
 
@@ -64,6 +67,8 @@ export default function GameScreen() {
   const [details, setDetails] = useState<CatalogDetails | null>(null);
   const [load, setLoad] = useState<Load>({ status: bgg ? 'loading' : 'idle' });
   const [expanded, setExpanded] = useState(false);
+  const playEntry = usePlaysStore((s) => s.plays[id]);
+  const logPlay = usePlaysStore((s) => s.logPlay);
   const [editing, setEditing] = useState(false);
 
   const fetchDetails = useCallback(() => {
@@ -195,6 +200,18 @@ export default function GameScreen() {
             {isCustom && <Pill text="Custom game" />}
           </View>
           <OwnedByLine bggId={id} />
+          <View className="flex-row flex-wrap items-center mb-4" style={{ gap: 6, marginTop: -8 }}>
+            <Text className="text-textMuted text-xs">{playSummary(playEntry, Date.now())}</Text>
+            <Text className="text-textMuted text-xs">·</Text>
+            <TouchableOpacity
+              onPress={() => logPlay(id, name)}
+              accessibilityRole="button"
+              accessibilityHint="Logs a play of this game on this phone"
+              hitSlop={12}
+            >
+              <Text className="text-link text-xs font-semibold">Log a play</Text>
+            </TouchableOpacity>
+          </View>
 
           {baseGame && (
             <TouchableOpacity onPress={() => router.push({ pathname: '/game/[id]', params: { id: baseGame.id, name: baseGame.name } })} className="mb-4">
@@ -315,6 +332,7 @@ export default function GameScreen() {
           {bgg && <PoweredByBgg />}
         </View>
       </ScrollView>
+      <PlayUndoBar />
 
       {owned && (
         <GamePrefsSheet
