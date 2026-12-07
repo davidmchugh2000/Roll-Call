@@ -1,0 +1,250 @@
+import type { ComplexityLabel, GameEntry, GamePref } from '@/types/bgg';
+import {
+  filterGames,
+  gameMatchesFilters,
+  preferredPlayerCounts,
+  type CollectionFilterOptions,
+} from '@/services/rollFilter';
+import { complexityLabel } from '@/services/xmlParser';
+
+const ALL: ComplexityLabel[] = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
+
+function game(overrides: Partial<GameEntry> = {}): GameEntry {
+  return {
+    bggId: '1',
+    title: 'Test Game',
+    thumbnail: '',
+    image: '',
+    minPlayers: 2,
+    maxPlayers: 4,
+    minPlaytime: 30,
+    maxPlaytime: 60,
+    averageWeight: 2.2,
+    complexityLabel: 'Medium Light',
+    playerPollData: [],
+    yearPublished: 2020,
+    description: '',
+    isExpansion: false,
+    expansionIds: [],
+    enabled: true,
+    source: 'own',
+    ...overrides,
+  };
+}
+
+const anyFilters: CollectionFilterOptions = {
+  playerCount: null,
+  complexityLabels: [...ALL],
+  minTime: 0,
+  maxTime: 240,
+  notRecommendedThreshold: 40,
+  includeExpansions: false,
+  includeFriendGames: false,
+};
+
+function matches(g: GameEntry, opts: Partial<CollectionFilterOptions> = {}, pref?: GamePref) {
+  return gameMatchesFilters(g, pref, { ...anyFilters, ...opts });
+}
+
+describe('complexityLabel', () => {
+  it.each([
+    [1.0, 'Light'],
+    [1.99, 'Light'],
+    [2.0, 'Medium Light'],
+    [2.49, 'Medium Light'],
+    [2.5, 'Medium'],
+    [3.09, 'Medium'],
+    [3.1, 'Medium Heavy'],
+    [3.79, 'Medium Heavy'],
+    [3.8, 'Heavy'],
+    [5.0, 'Heavy'],
+  ])('weight %p is %p', (weight, label) => {
+    expect(complexityLabel(weight)).toBe(label);
+  });
+});
+
+describe('gameMatchesFilters', () => {
+  it('passes every game when all filters are "Any"', () => {
+    expect(matches(game())).toBe(true);
+    expect(matches(game({ averageWeight: 0, minPlaytime: 0, maxPlaytime: 0 }))).toBe(true);
+  });
+
+  describe('complexity', () => {
+    it('keeps games whose label is selected', () => {
+      expect(matches(game({ averageWeight: 2.2 }), { complexityLabels: ['Medium Light'] })).toBe(true);
+      expect(matches(game({ averageWeight: 4.1 }), { complexityLabels: ['Light', 'Heavy'] })).toBe(true);
+    });
+
+    it('drops games whose label is not selected', () => {
+      expect(matches(game({ averageWeight: 2.2 }), { complexityLabels: ['Heavy'] })).toBe(false);
+    });
+
+    it('includes unknown-weight games only when "Any" is selected', () => {
+      const unknown = game({ averageWeight: 0 });
+      expect(matches(unknown)).toBe(true);
+      expect(matches(unknown, { complexityLabels: ['Light'] })).toBe(false);
+    });
+
+    it('uses the manual weight override instead of the BGG weight', () => {
+      const g = game({ averageWeight: 1.5 });
+      expect(matches(g, { complexityLabels: ['Heavy'] }, { manualWeight: 4.2 })).toBe(true);
+      expect(matches(g, { complexityLabels: ['Light'] }, { manualWeight: 4.2 })).toBe(false);
+    });
+
+    it('lets a manual weight make an unknown-weight game eligible', () => {
+      const g = game({ averageWeight: 0 });
+      expect(matches(g, { complexityLabels: ['Medium'] }, { manualWeight: 2.8 })).toBe(true);
+    });
+  });
+
+  describe('play time', () => {
+    const g = game({ minPlaytime: 30, maxPlaytime: 60 });
+
+    it('drops games that cannot run as long as the minimum', () => {
+      expect(matches(g, { minTime: 60 })).toBe(true);
+      expect(matches(g, { minTime: 90 })).toBe(false);
+    });
+
+    it('drops games that cannot fit in the maximum', () => {
+      expect(matches(g, { maxTime: 30 })).toBe(true);
+      expect(matches(g, { maxTime: 20 })).toBe(false);
+    });
+
+    it('treats a max of 240 as "Any"', () => {
+      expect(matches(game({ minPlaytime: 300, maxPlaytime: 600 }), { maxTime: 240 })).toBe(true);
+      expect(matches(game({ minPlaytime: 300, maxPlaytime: 600 }), { maxTime: 180 })).toBe(false);
+    });
+
+    it('does not drop games with unknown max play time on the minimum', () => {
+      expect(matches(game({ minPlaytime: 0, maxPlaytime: 0 }), { minTime: 90 })).toBe(true);
+    });
+
+    it('uses the preferred play time override instead of the BGG range', () => {
+      const pref: GamePref = { preferredPlaytime: 120 };
+      expect(matches(g, { minTime: 90 }, pref)).toBe(true);
+      expect(matches(g, { maxTime: 90 }, pref)).toBe(false);
+      expect(matches(g, { minTime: 90, maxTime: 180 }, pref)).toBe(true);
+    });
+  });
+
+  describe('player count', () => {
+    it('keeps games whose BGG range includes the count', () => {
+      const g = game({ minPlayers: 2, maxPlayers: 4 });
+      expect(matches(g, { playerCount: 2 })).toBe(true);
+      expect(matches(g, { playerCount: 4 })).toBe(true);
+      expect(matches(g, { playerCount: 1 })).toBe(false);
+      expect(matches(g, { playerCount: 5 })).toBe(false);
+    });
+
+    it('uses preferred player counts instead of the BGG range', () => {
+      const g = game({ minPlayers: 2, maxPlayers: 4 });
+      const pref: GamePref = { preferredPlayerCounts: [3, 4] };
+      expect(matches(g, { playerCount: 3 }, pref)).toBe(true);
+      expect(matches(g, { playerCount: 2 }, pref)).toBe(false);
+    });
+
+    it('lets preferred counts go outside the BGG range', () => {
+      const g = game({ minPlayers: 2, maxPlayers: 4 });
+      expect(matches(g, { playerCount: 6 }, { preferredPlayerCounts: [6] })).toBe(true);
+    });
+
+    it('falls back to the BGG range when preferred counts are empty', () => {
+      const g = game({ minPlayers: 2, maxPlayers: 4 });
+      expect(matches(g, { playerCount: 3 }, { preferredPlayerCounts: [] })).toBe(true);
+      expect(matches(g, { playerCount: 5 }, { preferredPlayerCounts: [] })).toBe(false);
+    });
+
+    it('migrates the old single preferredPlayerCount pref', () => {
+      const g = game({ minPlayers: 2, maxPlayers: 4 });
+      const pref: GamePref = { preferredPlayerCount: 3 };
+      expect(preferredPlayerCounts(pref)).toEqual([3]);
+      expect(matches(g, { playerCount: 3 }, pref)).toBe(true);
+      expect(matches(g, { playerCount: 2 }, pref)).toBe(false);
+    });
+  });
+
+  describe('BGG player-count poll', () => {
+    const withPoll = (notRecommended: number, total = 20, numPlayers = '4') =>
+      game({
+        minPlayers: 1,
+        maxPlayers: 4,
+        playerPollData: [
+          { numPlayers, best: total - notRecommended, recommended: 0, notRecommended },
+        ],
+      });
+
+    it('drops a count at or above the Not Recommended threshold', () => {
+      expect(matches(withPoll(8), { playerCount: 4, notRecommendedThreshold: 40 })).toBe(false); // 40%
+      expect(matches(withPoll(7), { playerCount: 4, notRecommendedThreshold: 40 })).toBe(true); // 35%
+    });
+
+    it('respects a custom threshold', () => {
+      expect(matches(withPoll(8), { playerCount: 4, notRecommendedThreshold: 45 })).toBe(true);
+      expect(matches(withPoll(5), { playerCount: 4, notRecommendedThreshold: 25 })).toBe(false);
+    });
+
+    it('ignores polls with fewer than 10 votes', () => {
+      expect(matches(withPoll(9, 9), { playerCount: 4 })).toBe(true);
+      expect(matches(withPoll(10, 10), { playerCount: 4 })).toBe(false);
+    });
+
+    it('matches "N+" poll entries', () => {
+      expect(matches(withPoll(15, 20, '4+'), { playerCount: 4 })).toBe(false);
+    });
+
+    it('ignores the poll when there is no entry for the count', () => {
+      expect(matches(withPoll(20, 20, '2'), { playerCount: 4 })).toBe(true);
+    });
+
+    it('skips the poll check when the threshold is null', () => {
+      expect(matches(withPoll(20), { playerCount: 4, notRecommendedThreshold: null })).toBe(true);
+    });
+
+    it('skips the poll check when preferred counts are set', () => {
+      expect(matches(withPoll(20), { playerCount: 4 }, { preferredPlayerCounts: [4] })).toBe(true);
+    });
+  });
+
+  it('requires every filter to pass', () => {
+    const g = game({ minPlayers: 2, maxPlayers: 4, averageWeight: 3.0, minPlaytime: 60, maxPlaytime: 90 });
+    const opts = { playerCount: 3, complexityLabels: ['Medium' as const], minTime: 60, maxTime: 120 };
+    expect(matches(g, opts)).toBe(true);
+    expect(matches(g, { ...opts, playerCount: 5 })).toBe(false);
+    expect(matches(g, { ...opts, complexityLabels: ['Light'] })).toBe(false);
+    expect(matches(g, { ...opts, maxTime: 45 })).toBe(false);
+  });
+});
+
+describe('filterGames', () => {
+  const ids = (games: GameEntry[]) => games.map((g) => g.bggId);
+
+  it('drops disabled games', () => {
+    const games = [game({ bggId: 'a' }), game({ bggId: 'b', enabled: false })];
+    expect(ids(filterGames(games, {}, anyFilters))).toEqual(['a']);
+  });
+
+  it('drops expansions unless includeExpansions is set', () => {
+    const games = [game({ bggId: 'base' }), game({ bggId: 'exp', isExpansion: true })];
+    expect(ids(filterGames(games, {}, anyFilters))).toEqual(['base']);
+    expect(ids(filterGames(games, {}, { ...anyFilters, includeExpansions: true }))).toEqual(['base', 'exp']);
+  });
+
+  it('drops friend games unless includeFriendGames is set', () => {
+    const games = [game({ bggId: 'mine' }), game({ bggId: 'theirs', source: 'friend' })];
+    expect(ids(filterGames(games, {}, anyFilters))).toEqual(['mine']);
+    expect(ids(filterGames(games, {}, { ...anyFilters, includeFriendGames: true }))).toEqual(['mine', 'theirs']);
+  });
+
+  it('applies each game\'s own prefs', () => {
+    const games = [
+      game({ bggId: 'a', minPlayers: 2, maxPlayers: 4 }),
+      game({ bggId: 'b', minPlayers: 2, maxPlayers: 4 }),
+    ];
+    const prefs: Record<string, GamePref> = { b: { preferredPlayerCounts: [4] } };
+    expect(ids(filterGames(games, prefs, { ...anyFilters, playerCount: 2 }))).toEqual(['a']);
+  });
+
+  it('returns an empty list when nothing matches', () => {
+    expect(filterGames([game()], {}, { ...anyFilters, playerCount: 10 })).toEqual([]);
+  });
+});
