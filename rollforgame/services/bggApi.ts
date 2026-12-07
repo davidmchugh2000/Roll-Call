@@ -1,6 +1,6 @@
 import { parseCollection, parseThings, complexityLabel } from './xmlParser';
 import type { GameEntry, BGGCollectionItem, BGGThingItem } from '@/types/bgg';
-import { BGG_API_TOKEN } from '@/secrets';
+import { getBggToken } from './bggToken';
 
 const BASE_URL = 'https://boardgamegeek.com/xmlapi2';
 const BATCH_SIZE = 20;
@@ -19,9 +19,11 @@ export class BGGError extends Error {
 }
 
 async function fetchBGG(url: string): Promise<BGGResult> {
-  const headers: Record<string, string> = {
-    'Authorization': `Bearer ${BGG_API_TOKEN}`,
-  };
+  const headers: Record<string, string> = {};
+  // Only ever send the token to BGG itself.
+  if (url.startsWith(`${BASE_URL}/`)) {
+    headers['Authorization'] = `Bearer ${getBggToken()}`;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
