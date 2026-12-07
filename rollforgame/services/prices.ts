@@ -23,7 +23,24 @@ export const SITENAME = 'Roll For Game';
 export const PRICES_TTL_MS = 3 * 60 * 60 * 1000;
 const MAX_CACHED_GAMES = 60;
 const MAX_OFFERS_PER_ITEM = 15;
-const TIMEOUT_MS = 15000;
+/** Covers the whole request including reading the body. */
+export const TIMEOUT_MS = 10000;
+/**
+ * A response with no offers at all is cached too (so a game nobody sells
+ * does not hit their API on every visit), but for less time in case stores
+ * add it. One hour is also the minimum their terms allow. A guess.
+ */
+export const PRICES_EMPTY_TTL_MS = 60 * 60 * 1000;
+
+export type PricesErrorKind = 'network' | 'timeout' | 'http' | 'format' | 'invalid';
+
+/** Why prices could not be loaded; the message is for logs, screens use `kind`. */
+export class PricesError extends Error {
+  constructor(message: string, public readonly kind: PricesErrorKind, public readonly status?: number) {
+    super(message);
+    this.name = 'PricesError';
+  }
+}
 
 export const SUPPORTED_DESTINATIONS = ['US', 'GB', 'DE', 'DK', 'SE'] as const;
 export type Destination = (typeof SUPPORTED_DESTINATIONS)[number];
@@ -165,17 +182,51 @@ export function deviceRegion(locale: string = deviceLocale()): Region {
   return regionForCountry(countryFromLocale(locale));
 }
 
+const REGION_LABEL: Record<Destination, string> = {
+  US: 'the US',
+  GB: 'the UK',
+  DE: 'Europe',
+  DK: 'Denmark',
+  SE: 'Sweden',
+};
+
+/** For messages: "No deals found in <label>". Euro countries other than Germany share the "Europe" (DE) region. */
+export function regionLabel(region: Region): string {
+  return REGION_LABEL[region.destination] ?? region.destination;
+}
+
 // ---------------------------------------------------------------------------
 // Parsing
 // ---------------------------------------------------------------------------
 
+/**
+ * A price from a number or a string: "5.00", "12,50" (decimal comma),
+ * "1,234.50", "$9.99". NaN for anything else (null, "n/a", Infinity).
+ */
 function num(v: unknown): number {
-  const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+  if (typeof v !== 'string') return NaN;
+  let t = v.replace(/[^\d.,-]/g, '');
+  if (!t) return NaN;
+  const comma = t.lastIndexOf(',');
+  const dot = t.lastIndexOf('.');
+  if (comma >= 0 && dot >= 0) t = comma > dot ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  else if (comma >= 0) t = t.replace(',', '.');
+  const n = parseFloat(t);
   return Number.isFinite(n) ? n : NaN;
 }
 
-export function stockStatus(code: string | null | undefined): StockStatus {
-  switch ((code ?? '').trim().toUpperCase()) {
+/** true/false from the ways a boolean might arrive; undefined when absent or unreadable. */
+function flag(v: unknown): boolean | undefined {
+  if (typeof v === 'boolean') return v;
+  const s = String(v ?? '').trim().toLowerCase();
+  if (s === 'true' || s === '1' || s === 'y') return true;
+  if (s === 'false' || s === '0' || s === 'n') return false;
+  return undefined;
+}
+
+export function stockStatus(code: unknown): StockStatus {
+  switch (String(code ?? '').trim().toUpperCase()) {
     case 'Y':
       return 'in_stock';
     case 'N':
@@ -187,52 +238,101 @@ export function stockStatus(code: string | null | undefined): StockStatus {
   }
 }
 
-function parseOffer(raw: RawOffer): PriceOffer | null {
+const isHttpUrl = (v: unknown): v is string => typeof v === 'string' && /^https?:\/\/\S+$/i.test(v);
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** One offer, or null when it can't be shown honestly (no price, no safe link). */
+function parseOffer(raw: unknown): PriceOffer | null {
+  if (!isRecord(raw)) return null;
   const total = num(raw.price);
+  // A free or negative price is a data error, not a deal.
+  if (!(total > 0) || !isHttpUrl(raw.link)) return null;
   const product = num(raw.product);
-  if (!Number.isFinite(total) || !raw.link) return null;
-  const shipping = raw.shipping_known === false ? null : num(raw.shipping);
+  const ship = num(raw.shipping);
+  const known = flag(raw.shipping_known);
+  // Their API sends 0 with shipping_known false for "unknown"; if the flag is
+  // missing, a 0 can't be told apart from free, so it counts as unknown.
+  const shippingKnown = known === true || (known === undefined && ship > 0);
   return {
     total,
-    product: Number.isFinite(product) ? product : total,
-    shipping: shipping === null || Number.isNaN(shipping) ? null : shipping,
+    product: product > 0 ? product : total,
+    shipping: shippingKnown && Number.isFinite(ship) && ship >= 0 ? ship : null,
     stock: stockStatus(raw.stock),
-    country: (raw.country ?? '').toUpperCase(),
+    country: typeof raw.country === 'string' ? raw.country.trim().toUpperCase() : '',
     link: raw.link,
   };
 }
 
-function itemLanguages(versions: RawItem['versions']): string[] {
-  if (!versions || Array.isArray(versions)) return [];
-  return Array.isArray(versions.lang) ? versions.lang.map((l) => String(l).toUpperCase()) : [];
+function itemLanguages(versions: unknown): string[] {
+  if (!isRecord(versions) || !Array.isArray(versions.lang)) return [];
+  return versions.lang.filter((l) => typeof l === 'string').map((l: string) => l.toUpperCase());
 }
 
-/** Turns a raw /api/info response into the app's shape (only items for bggId). */
-export function parsePriceResponse(raw: RawPriceResponse, bggId: string): PriceInfo {
-  if (!raw || typeof raw !== 'object' || !('items' in raw)) {
-    throw new Error('Unexpected response from BoardGamePrices');
+/**
+ * Turns a raw /api/info response into the app's shape (only items for bggId).
+ * Throws a PricesError('format') unless it looks like a price response; an
+ * empty or null `items` is valid (no one lists the game). Individual bad
+ * items and offers are dropped rather than failing the lot.
+ */
+export function parsePriceResponse(raw: unknown, bggId: string, fallbackCurrency = 'USD'): PriceInfo {
+  if (!isRecord(raw) || !('items' in raw) || !(raw.items == null || Array.isArray(raw.items))) {
+    throw new PricesError('Unexpected response from BoardGamePrices', 'format');
   }
-  const items: PriceItem[] = (raw.items ?? [])
-    .filter((it) => it && (it.external_id == null || String(it.external_id) === bggId))
-    .map((it) => ({
-      id: it.id,
-      name: it.name ?? '',
-      url: it.url ?? raw.url,
-      thumbnail: it.thumbnail ?? '',
+  const siteUrl = isHttpUrl(raw.url) ? raw.url : 'https://boardgameprices.com';
+  const seenLinks = new Set<string>();
+  const items: PriceItem[] = [];
+  ((raw.items as unknown[] | null) ?? []).forEach((it, i) => {
+    if (!isRecord(it)) return;
+    if (it.external_id != null && String(it.external_id) !== bggId) return;
+    const offers = (Array.isArray(it.prices) ? it.prices : [])
+      .map(parseOffer)
+      .filter((o): o is PriceOffer => o !== null)
+      // The same link twice would be two rows with one React key.
+      .filter((o) => !seenLinks.has(o.link) && !!seenLinks.add(o.link))
+      .slice(0, MAX_OFFERS_PER_ITEM);
+    const id = typeof it.id === 'number' && Number.isFinite(it.id) ? it.id : -(i + 1);
+    items.push({
+      id,
+      name: typeof it.name === 'string' ? it.name : '',
+      url: isHttpUrl(it.url) ? it.url : siteUrl,
+      thumbnail: typeof it.thumbnail === 'string' ? it.thumbnail : '',
       languages: itemLanguages(it.versions),
-      offers: (it.prices ?? [])
-        .map(parseOffer)
-        .filter((o): o is PriceOffer => o !== null)
-        .slice(0, MAX_OFFERS_PER_ITEM),
-    }));
+      offers,
+    });
+  });
+  const currency = typeof raw.currency === 'string' && /^[A-Za-z]{3}$/.test(raw.currency) ? raw.currency.toUpperCase() : fallbackCurrency;
   return {
     bggId,
-    currency: raw.currency,
-    sitename: raw.sitename || 'BoardGamePrices',
-    siteUrl: raw.url || 'https://boardgameprices.com',
-    logo: raw.logo ?? '',
+    currency,
+    sitename: typeof raw.sitename === 'string' && raw.sitename.trim() ? raw.sitename.trim() : 'BoardGamePrices',
+    siteUrl,
+    logo: isHttpUrl(raw.logo) ? raw.logo : '',
     items,
   };
+}
+
+/** True when a value read back from the device cache has the shape the UI relies on. */
+export function isPriceInfo(v: unknown): v is PriceInfo {
+  if (!isRecord(v) || typeof v.currency !== 'string' || typeof v.sitename !== 'string' || typeof v.siteUrl !== 'string') {
+    return false;
+  }
+  return (
+    Array.isArray(v.items) &&
+    v.items.every(
+      (it) =>
+        isRecord(it) &&
+        typeof it.url === 'string' &&
+        Array.isArray(it.languages) &&
+        Array.isArray(it.offers) &&
+        it.offers.every(
+          (o) => isRecord(o) && typeof o.total === 'number' && typeof o.link === 'string' && typeof o.stock === 'string'
+        )
+    )
+  );
+}
+
+export function offerCount(info: PriceInfo): number {
+  return info.items.reduce((n, it) => n + it.offers.length, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -297,33 +397,64 @@ export function priceUrl(bggIds: string[], region: Region): string {
   return `${API_URL}?${params.join('&')}`;
 }
 
-export async function fetchPrices(bggId: string, region: Region): Promise<PriceInfo> {
+/** GET and parse JSON with a hard deadline that also covers reading the body. */
+async function getJson(url: string, timeoutMs: number): Promise<unknown> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new PricesError('BoardGamePrices timed out', 'timeout'));
+    }, timeoutMs);
+  });
+  const request = (async () => {
+    let res: Response;
+    try {
+      res = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal });
+    } catch (err) {
+      if (err instanceof PricesError) throw err;
+      throw new PricesError(err instanceof Error ? err.message : 'Network error', controller.signal.aborted ? 'timeout' : 'network');
+    }
+    if (!res.ok) throw new PricesError(`BoardGamePrices request failed (${res.status})`, 'http', res.status);
+    try {
+      return (await res.json()) as unknown;
+    } catch {
+      // An HTML error page or captive portal in place of JSON.
+      throw new PricesError('BoardGamePrices did not return JSON', controller.signal.aborted ? 'timeout' : 'format');
+    }
+  })();
+  // If the deadline wins, the request's later failure (from the abort) is expected.
+  request.catch(() => undefined);
   try {
-    const res = await fetch(priceUrl([bggId], region), {
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-    if (!res.ok) throw new Error(`BoardGamePrices request failed (${res.status})`);
-    const raw = (await res.json()) as RawPriceResponse;
-    return parsePriceResponse(raw, bggId);
+    return await Promise.race([request, deadline]);
   } finally {
     clearTimeout(timer);
   }
 }
 
+export async function fetchPrices(bggId: string, region: Region, timeoutMs = TIMEOUT_MS): Promise<PriceInfo> {
+  const raw = await getJson(priceUrl([bggId], region), timeoutMs);
+  return parsePriceResponse(raw, bggId, region.currency);
+}
+
 const priceCache = createDeviceCache<PriceInfo>('prices/v1', {
   ttlMs: PRICES_TTL_MS,
   maxEntries: MAX_CACHED_GAMES,
+  validate: isPriceInfo,
 });
 
 /**
  * Prices for one game, from the device cache when under PRICES_TTL_MS old.
  * There is deliberately no "force refresh": their terms ask for an hour of
- * caching. A failed fetch falls back to older cached prices (stale: true).
+ * caching. A failed or malformed response is never cached; it falls back to
+ * older cached prices (stale: true), or throws a PricesError when there are
+ * none. A response with no offers is cached for a shorter time.
  */
-export function getPrices(bggId: string, region: Region = deviceRegion()): Promise<Fetched<PriceInfo>> {
+export async function getPrices(bggId: string, region: Region = deviceRegion()): Promise<Fetched<PriceInfo>> {
+  // BGG ids are plain integers; anything else could be a mangled deep link.
+  if (!/^\d{1,9}$/.test(bggId)) throw new PricesError(`Not a BGG game id: ${bggId}`, 'invalid');
   const key = `${bggId}/${region.currency}/${region.destination}`;
-  return cachedFetch(priceCache, key, () => fetchPrices(bggId, region));
+  return cachedFetch(priceCache, key, () => fetchPrices(bggId, region), {
+    ttlFor: (info) => (offerCount(info) === 0 ? PRICES_EMPTY_TTL_MS : undefined),
+  });
 }

@@ -13,6 +13,11 @@ import {
   fetchPrices,
   getPrices,
   PRICES_TTL_MS,
+  PRICES_EMPTY_TTL_MS,
+  TIMEOUT_MS,
+  PricesError,
+  isPriceInfo,
+  regionLabel,
   type RawPriceResponse,
 } from '@/services/prices';
 import { rawPrices } from './helpers/pricesFixture';
@@ -112,9 +117,9 @@ describe('parsePriceResponse', () => {
           versions: [],
           external_id: '7',
           prices: [
-            { link: 'l', price: '12.50', product: null, shipping: null, stock: null, shipping_known: true, country: null },
+            { link: 'https://x.test/l', price: '12.50', product: null, shipping: null, stock: null, shipping_known: true, country: null },
             { link: '', price: 3, product: 3, shipping: 0, stock: 'Y', shipping_known: true, country: 'GB' },
-            { link: 'l2', price: 'n/a', product: 3, shipping: 0, stock: 'Y', shipping_known: true, country: 'GB' },
+            { link: 'https://x.test/l2', price: 'n/a', product: 3, shipping: 0, stock: 'Y', shipping_known: true, country: 'GB' },
           ],
         },
         { id: 2, name: 'Y', url: 'u2', external_id: null, prices: null },
@@ -126,7 +131,7 @@ describe('parsePriceResponse', () => {
     expect(parsed.items).toHaveLength(2);
     expect(parsed.items[0].languages).toEqual([]);
     expect(parsed.items[0].offers).toEqual([
-      { total: 12.5, product: 12.5, shipping: null, stock: 'unknown', country: '', link: 'l' },
+      { total: 12.5, product: 12.5, shipping: null, stock: 'unknown', country: '', link: 'https://x.test/l' },
     ]);
     expect(parsed.items[1].offers).toEqual([]);
   });
@@ -139,6 +144,222 @@ describe('parsePriceResponse', () => {
 
   it('rejects responses that are not price data', () => {
     expect(() => parsePriceResponse({ error: 'x' } as unknown as RawPriceResponse, '13')).toThrow();
+  });
+});
+
+describe('parsePriceResponse with bad data', () => {
+  const offer = (over: Record<string, unknown> = {}) => ({
+    link: 'https://boardgameprices.com/item/go?source=A&storeitemid=1',
+    price: 20,
+    product: 15,
+    shipping: '5.00',
+    stock: 'Y',
+    shipping_known: true,
+    country: 'US',
+    ...over,
+  });
+  const response = (items: unknown, extra: Record<string, unknown> = {}) =>
+    ({ currency: 'USD', sitename: 'BGP', url: 'https://boardgameprices.com', logo: '', items, ...extra }) as unknown;
+  const item = (prices: unknown, extra: Record<string, unknown> = {}) => ({
+    id: 1,
+    name: 'Catan',
+    url: 'https://boardgameprices.com/item/show/1',
+    external_id: '13',
+    versions: { lang: ['GB'] },
+    prices,
+    ...extra,
+  });
+  const offersOf = (raw: unknown) => parsePriceResponse(raw, '13').items[0]?.offers ?? [];
+
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['a string', '<html>Maintenance</html>'],
+    ['a number', 42],
+    ['an array', []],
+    ['an error object', { error: 'rate limited' }],
+    ['items missing', { currency: 'USD', sitename: 'x' }],
+    ['items an object', { items: { a: 1 } }],
+    ['items a string', { items: 'none' }],
+  ])('rejects %s as a format error', (_n, raw) => {
+    expect(() => parsePriceResponse(raw, '13')).toThrow(PricesError);
+    try {
+      parsePriceResponse(raw, '13');
+    } catch (e) {
+      expect((e as PricesError).kind).toBe('format');
+    }
+  });
+
+  it('treats null and empty items as a valid, empty result', () => {
+    expect(parsePriceResponse(response(null), '13').items).toEqual([]);
+    expect(parsePriceResponse(response([]), '13').items).toEqual([]);
+  });
+
+  it('keeps an item with no prices, null prices, or prices that are not a list', () => {
+    const parsed = parsePriceResponse(response([item([]), item(null, { id: 2 }), item({ a: 1 }, { id: 3 })]), '13');
+    expect(parsed.items.map((i) => i.offers)).toEqual([[], [], []]);
+  });
+
+  it('skips items that are not objects', () => {
+    const parsed = parsePriceResponse(response([null, 5, 'x', [], item([offer()])]), '13');
+    expect(parsed.items).toHaveLength(1);
+  });
+
+  it('reads prices sent as strings', () => {
+    const [a, b, c, d] = offersOf(
+      response([
+        item([
+          offer({ price: '44.99', product: '39.99' }),
+          offer({ link: 'https://x.test/2', price: '12,50', product: '12,50', shipping: '0,00' }),
+          offer({ link: 'https://x.test/3', price: '1,234.50', product: '1,234.50' }),
+          offer({ link: 'https://x.test/4', price: '$9.99', product: '$9.99' }),
+        ]),
+      ])
+    );
+    expect(a).toMatchObject({ total: 44.99, product: 39.99, shipping: 5 });
+    expect(b).toMatchObject({ total: 12.5, shipping: 0 });
+    expect(c.total).toBe(1234.5);
+    expect(d.total).toBe(9.99);
+  });
+
+  it('drops offers with a missing, zero, negative, NaN or non-numeric price', () => {
+    const bad = [undefined, null, '', 'n/a', 'free', 0, '0.00', -5, NaN, Infinity, {}, [], true];
+    const prices = bad.map((price, i) => offer({ link: `https://x.test/${i}`, price }));
+    expect(offersOf(response([item([...prices, offer()])]))).toHaveLength(1);
+  });
+
+  it('drops offers with a missing, empty or unsafe link', () => {
+    const links = [undefined, null, '', 42, 'l', '/relative', 'javascript:alert(1)', 'intent://x', 'ftp://x.test/a', 'https://'];
+    const prices = links.map((link) => offer({ link }));
+    expect(offersOf(response([item(prices)]))).toEqual([]);
+    expect(offersOf(response([item([offer({ link: 'http://x.test/a' })])]))).toHaveLength(1);
+  });
+
+  it('drops offers that are not objects', () => {
+    expect(offersOf(response([item([null, 3, 'x', [], offer()])]))).toHaveLength(1);
+  });
+
+  it('treats shipping "5.00" as 5 and numeric 0 as free only when known', () => {
+    const [str, free, unknown, flagMissingZero, flagMissingCharge, garbage, negative] = offersOf(
+      response([
+        item([
+          offer({ link: 'https://x.test/1', shipping: '5.00' }),
+          offer({ link: 'https://x.test/2', shipping: 0, shipping_known: true }),
+          offer({ link: 'https://x.test/3', shipping: 0, shipping_known: false }),
+          offer({ link: 'https://x.test/4', shipping: 0, shipping_known: undefined }),
+          offer({ link: 'https://x.test/5', shipping: '4.50', shipping_known: undefined }),
+          offer({ link: 'https://x.test/6', shipping: 'abc', shipping_known: true }),
+          offer({ link: 'https://x.test/7', shipping: -3, shipping_known: true }),
+        ]),
+      ])
+    );
+    expect(str.shipping).toBe(5);
+    expect(free.shipping).toBe(0);
+    expect(unknown.shipping).toBeNull();
+    expect(flagMissingZero.shipping).toBeNull();
+    expect(flagMissingCharge.shipping).toBe(4.5);
+    expect(garbage.shipping).toBeNull();
+    expect(negative.shipping).toBeNull();
+  });
+
+  it('reads shipping_known sent as a string or number', () => {
+    const [no, yes] = offersOf(
+      response([
+        item([
+          offer({ link: 'https://x.test/1', shipping: 0, shipping_known: 'false' }),
+          offer({ link: 'https://x.test/2', shipping: 0, shipping_known: 1 }),
+        ]),
+      ])
+    );
+    expect(no.shipping).toBeNull();
+    expect(yes.shipping).toBe(0);
+  });
+
+  it('maps unknown stock values to unknown', () => {
+    const stocks = ['Y', 'y', ' N ', 'P', '?', '', null, undefined, 5, 'maybe'];
+    const offers = offersOf(response([item(stocks.map((stock, i) => offer({ link: `https://x.test/${i}`, stock })))]));
+    expect(offers.map((o) => o.stock)).toEqual([
+      'in_stock',
+      'in_stock',
+      'out_of_stock',
+      'preorder',
+      'unknown',
+      'unknown',
+      'unknown',
+      'unknown',
+      'unknown',
+      'unknown',
+    ]);
+  });
+
+  it('tolerates a non-string country, name, thumbnail and versions', () => {
+    const parsed = parsePriceResponse(
+      response([
+        item([offer({ country: 5 })], {
+          name: 7,
+          thumbnail: { x: 1 },
+          versions: { lang: ['gb', 5, null] },
+          url: 'not a url',
+        }),
+      ]),
+      '13'
+    );
+    const it0 = parsed.items[0];
+    expect(it0.offers[0].country).toBe('');
+    expect(it0.name).toBe('');
+    expect(it0.thumbnail).toBe('');
+    expect(it0.languages).toEqual(['GB']);
+    expect(it0.url).toBe('https://boardgameprices.com');
+  });
+
+  it('gives items without a usable id distinct ids', () => {
+    const parsed = parsePriceResponse(response([item([], { id: 'x' }), item([], { id: null })]), '13');
+    expect(new Set(parsed.items.map((i) => i.id)).size).toBe(2);
+  });
+
+  it('drops the same link repeated across items, so list keys stay unique', () => {
+    const parsed = parsePriceResponse(response([item([offer(), offer()]), item([offer()], { id: 2 })]), '13');
+    expect(parsed.items.flatMap((i) => i.offers)).toHaveLength(1);
+  });
+
+  it('falls back on site details and the requested currency', () => {
+    const parsed = parsePriceResponse(
+      { items: [], currency: 5, sitename: ' ', url: 'javascript:x', logo: 'data:image/png;base64,AAAA' },
+      '13',
+      'GBP'
+    );
+    expect(parsed).toMatchObject({
+      currency: 'GBP',
+      sitename: 'BoardGamePrices',
+      siteUrl: 'https://boardgameprices.com',
+      logo: '',
+    });
+  });
+
+  it('limits offers per item', () => {
+    const many = Array.from({ length: 40 }, (_, i) => offer({ link: `https://x.test/${i}` }));
+    expect(offersOf(response([item(many)]))).toHaveLength(15);
+  });
+});
+
+describe('isPriceInfo', () => {
+  const good = parsePriceResponse(rawPrices, '13');
+  it('accepts parsed responses and rejects other shapes', () => {
+    expect(isPriceInfo(good)).toBe(true);
+    expect(isPriceInfo(JSON.parse(JSON.stringify(good)))).toBe(true);
+    for (const bad of [null, 'x', [], {}, { ...good, items: null }, { ...good, items: [{ url: 'u' }] }, { ...good, currency: 5 }]) {
+      expect(isPriceInfo(bad)).toBe(false);
+    }
+  });
+});
+
+describe('regionLabel', () => {
+  it('names the region for messages', () => {
+    expect(regionLabel(regionForCountry('US'))).toBe('the US');
+    expect(regionLabel(regionForCountry('GB'))).toBe('the UK');
+    expect(regionLabel(regionForCountry('FR'))).toBe('Europe');
+    expect(regionLabel(regionForCountry('DK'))).toBe('Denmark');
+    expect(regionLabel(regionForCountry('SE'))).toBe('Sweden');
   });
 });
 
@@ -255,5 +476,182 @@ describe('fetching', () => {
     expect(offline.value.items).toHaveLength(3);
 
     await expect(getPrices('174430', region)).rejects.toThrow('Network request failed');
+  });
+
+  const asResponse = (over: Record<string, unknown>) => ({ ok: true, status: 200, json: async () => rawPrices, ...over });
+  const kindOf = async (p: Promise<unknown>) => {
+    try {
+      await p;
+    } catch (e) {
+      return (e as PricesError).kind;
+    }
+    return 'resolved';
+  };
+  const cacheKeys = async () => (await AsyncStorage.getAllKeys()).filter((k) => k.includes('prices'));
+
+  it.each([404, 429, 500, 503])('fails with an http error for status %s and caches nothing', async (status) => {
+    fetchMock.mockResolvedValue(asResponse({ ok: false, status }));
+    expect(await kindOf(getPrices('13', region))).toBe('http');
+    expect(await cacheKeys()).toEqual([]);
+  });
+
+  it('fails with a format error on HTML or empty bodies with status 200, and caches nothing', async () => {
+    fetchMock.mockResolvedValue(
+      asResponse({
+        json: async () => {
+          throw new SyntaxError('JSON Parse error: Unexpected character: <');
+        },
+      })
+    );
+    expect(await kindOf(getPrices('13', region))).toBe('format');
+    expect(await cacheKeys()).toEqual([]);
+  });
+
+  it.each([
+    ['null', null],
+    ['an error object', { error: 'nope' }],
+    ['items as an object', { items: {} }],
+    ['an array', []],
+  ])('rejects 200 with %s, and caches nothing', async (_n, body) => {
+    fetchMock.mockResolvedValue(asResponse({ json: async () => body }));
+    expect(await kindOf(getPrices('13', region))).toBe('format');
+    expect(await cacheKeys()).toEqual([]);
+  });
+
+  it('reports network failures as network errors', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+    expect(await kindOf(getPrices('13', region))).toBe('network');
+    expect(await cacheKeys()).toEqual([]);
+  });
+
+  it('times out a request that never answers, aborting it', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick'] });
+    let signal: AbortSignal | undefined;
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+      signal = init.signal as AbortSignal;
+      return new Promise(() => undefined);
+    });
+    const result = kindOf(getPrices('13', region));
+    await jest.advanceTimersByTimeAsync(TIMEOUT_MS + 1);
+    expect(await result).toBe('timeout');
+    expect(signal?.aborted).toBe(true);
+    expect(TIMEOUT_MS).toBeLessThanOrEqual(10000);
+    expect(await cacheKeys()).toEqual([]);
+  });
+
+  it('times out when the headers arrive but the body stalls', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick'] });
+    fetchMock.mockResolvedValue(asResponse({ json: () => new Promise(() => undefined) }));
+    const result = kindOf(getPrices('13', region));
+    await jest.advanceTimersByTimeAsync(TIMEOUT_MS + 1);
+    expect(await result).toBe('timeout');
+  });
+
+  it('clears its timer after a normal response', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick'] });
+    await getPrices('13', region);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('serves stale prices when a refresh gets an error, HTML or garbage, and keeps them', async () => {
+    jest.useFakeTimers({ now: 1_000_000, doNotFake: ['setTimeout', 'clearTimeout'] });
+    await getPrices('13', region);
+    jest.setSystemTime(1_000_000 + PRICES_TTL_MS + 1);
+    const failures = [
+      asResponse({ ok: false, status: 500 }),
+      asResponse({
+        json: async () => {
+          throw new SyntaxError('bad');
+        },
+      }),
+      asResponse({ json: async () => ({ error: 'x' }) }),
+    ];
+    for (const f of failures) {
+      fetchMock.mockResolvedValueOnce(f);
+      const res = await getPrices('13', region);
+      expect(res).toMatchObject({ stale: true, savedAt: 1_000_000 });
+      expect(res.value.items).toHaveLength(3);
+    }
+    // And a good response afterwards replaces them.
+    const fresh = await getPrices('13', region);
+    expect(fresh.stale).toBe(false);
+  });
+
+  it('does not let a malformed refresh overwrite good cached prices', async () => {
+    jest.useFakeTimers({ now: 1_000_000, doNotFake: ['setTimeout', 'clearTimeout'] });
+    await getPrices('13', region);
+    jest.setSystemTime(1_000_000 + PRICES_TTL_MS + 1);
+    fetchMock.mockResolvedValueOnce(asResponse({ json: async () => ({ items: 'oops' }) }));
+    await getPrices('13', region);
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+    const res = await getPrices('13', region);
+    expect(res.stale).toBe(true);
+    expect(res.value.items.length).toBe(3);
+  });
+
+  it('ignores cached entries that are corrupt', async () => {
+    await AsyncStorage.setItem(
+      '@rfg/cache/prices/v1/13/USD/US',
+      JSON.stringify({ savedAt: Date.now(), value: { items: 'garbage' } })
+    );
+    const res = await getPrices('13', region);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(res.value.items).toHaveLength(3);
+    await AsyncStorage.setItem('@rfg/cache/prices/v1/13/USD/US', '{not json');
+    fetchMock.mockRejectedValue(new TypeError('offline'));
+    await expect(getPrices('13', region)).rejects.toThrow();
+  });
+
+  describe('empty results', () => {
+    const emptyBody = { currency: 'USD', sitename: 'BGP', url: 'https://boardgameprices.com', logo: '', items: [] };
+
+    it('caches a valid empty result, but only for a shorter time', async () => {
+      jest.useFakeTimers({ now: 1_000_000, doNotFake: ['setTimeout', 'clearTimeout'] });
+      fetchMock.mockResolvedValue(asResponse({ json: async () => emptyBody }));
+      const first = await getPrices('13', region);
+      expect(first.value.items).toEqual([]);
+      jest.setSystemTime(1_000_000 + PRICES_EMPTY_TTL_MS - 1000);
+      await getPrices('13', region);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      jest.setSystemTime(1_000_000 + PRICES_EMPTY_TTL_MS + 1000);
+      await getPrices('13', region);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(PRICES_EMPTY_TTL_MS).toBeLessThan(PRICES_TTL_MS);
+      expect(PRICES_EMPTY_TTL_MS).toBeGreaterThanOrEqual(60 * 60 * 1000);
+    });
+
+    it('treats items that have no offers the same way', async () => {
+      jest.useFakeTimers({ now: 1_000_000, doNotFake: ['setTimeout', 'clearTimeout'] });
+      fetchMock.mockResolvedValue(
+        asResponse({ json: async () => ({ ...emptyBody, items: [{ id: 1, name: 'X', url: 'https://boardgameprices.com/x', external_id: '13', prices: [] }] }) })
+      );
+      await getPrices('13', region);
+      jest.setSystemTime(1_000_000 + PRICES_EMPTY_TTL_MS + 1000);
+      await getPrices('13', region);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('replaces older offers when a successful refresh says there are none', async () => {
+      jest.useFakeTimers({ now: 1_000_000, doNotFake: ['setTimeout', 'clearTimeout'] });
+      await getPrices('13', region);
+      jest.setSystemTime(1_000_000 + PRICES_TTL_MS + 1);
+      fetchMock.mockResolvedValueOnce(asResponse({ json: async () => emptyBody }));
+      const res = await getPrices('13', region);
+      expect(res.stale).toBe(false);
+      expect(res.value.items).toEqual([]);
+    });
+  });
+
+  it('rejects ids that are not BGG ids without calling the API', async () => {
+    for (const id of ['', 'abc', '13&eid=1', '13,14', '../x', '1.5']) {
+      expect(await kindOf(getPrices(id, region))).toBe('invalid');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the requested currency when the response has none', async () => {
+    fetchMock.mockResolvedValue(asResponse({ json: async () => ({ items: [] }) }));
+    const res = await getPrices('13', regionForCountry('GB'));
+    expect(res.value.currency).toBe('GBP');
   });
 });
