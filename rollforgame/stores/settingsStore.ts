@@ -8,7 +8,7 @@ type SettingsState = {
   cacheMaxAgeHours: number;
   /** Whether deal prices are headlined with or without shipping (see services/prices.ts). */
   dealPriceMode: DealPriceMode;
-  /** Deals list only stores in the user's country (see localDeals in services/prices.ts). */
+  /** Deals list only stores in the user's country (see bestDeals in services/prices.ts). */
   dealsLocalOnly: boolean;
   setBggUsername: (username: string) => void;
   setNotRecommendedThreshold: (value: number) => void;
