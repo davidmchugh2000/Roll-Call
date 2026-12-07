@@ -52,6 +52,15 @@ function pressByText(tree: ReactTestRenderer, label: string) {
   hits[hits.length - 1].props.onPress();
 }
 
+/** Accessibility labels of the deal rows, in order: "store, main, detail, stock". */
+function dealLabels(tree: ReactTestRenderer): string[] {
+  // One row shows up as a few nested nodes with the same props.
+  const rows = tree.root.findAll(
+    (n) => n.props.accessibilityRole === 'link' && typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Store')
+  );
+  return [...new Set(rows.map((n) => n.props.accessibilityLabel as string))];
+}
+
 async function render(): Promise<ReactTestRenderer> {
   let tree!: ReactTestRenderer;
   await act(async () => {
@@ -133,12 +142,12 @@ describe('DealsSection price mode', () => {
   });
   afterEach(() => useSettingsStore.setState({ dealPriceMode: 'withShipping' }));
 
-  /** The deal rows, in order, as "<big number><second line>...". */
+  /** The deal rows, in order, as "<big number><second line>" (from their "store, main, detail, stock" labels). */
   const rows = (tree: ReactTestRenderer) =>
-    textOf(tree)
-      .split('Shop →')
-      .slice(0, -1)
-      .map((r) => r.replace(/^Deals/, '').replace(/ · .*$/, ''));
+    dealLabels(tree).map((label) => {
+      const [, main, detail] = label.split(', ');
+      return `${main}${detail}`;
+    });
 
   // Fixture, US stores in stock: $39.99 + $5.00 = $44.99; $43.99 + $6.90 = $50.89;
   // $39.99 with unknown shipping. Then a CA store and a stock-unknown one.
@@ -214,7 +223,7 @@ describe('DealsSection stores abroad', () => {
   it('hides stores abroad and offers one small link to show them', async () => {
     ready(info); // 5 US stores and one in CA
     const text = textOf(await render());
-    expect(text).not.toContain('Store in CA');
+    expect(text).not.toContain('Store in Canada');
     expect(text).toContain('Show 1 store abroad');
     expect(text.match(/Show \d+ stores? abroad/g)).toHaveLength(1);
   });
@@ -223,12 +232,12 @@ describe('DealsSection stores abroad', () => {
     ready(info);
     const tree = await render();
     await act(async () => pressByText(tree, 'Show 1 store abroad'));
-    expect(textOf(tree)).toContain('Store in CA');
+    expect(textOf(tree)).toContain('Store in Canada');
     expect(textOf(tree)).not.toContain('stores abroad');
     expect(textOf(tree)).not.toContain('store abroad');
     expect(useSettingsStore.getState().dealsLocalOnly).toBe(true);
     // A fresh view starts local again.
-    expect(textOf(await render())).not.toContain('Store in CA');
+    expect(textOf(await render())).not.toContain('Store in Canada');
   });
 
   it('counts several stores abroad in the plural', async () => {
@@ -245,7 +254,7 @@ describe('DealsSection stores abroad', () => {
     useSettingsStore.setState({ dealsLocalOnly: false });
     ready(withOffers(offer('US', 40, 1), offer('CA', 30, 2)));
     const text = textOf(await render());
-    expect(text).toContain('Store in CA');
+    expect(text).toContain('Store in Canada');
     expect(text).not.toContain('abroad');
   });
 
@@ -254,11 +263,11 @@ describe('DealsSection stores abroad', () => {
     const tree = await render();
     expect(textOf(tree)).toContain('No stores in the US have this game');
     expect(textOf(tree)).not.toContain('No deals found');
-    expect(textOf(tree)).not.toContain('Shop →');
+    expect(dealLabels(tree)).toEqual([]);
     await act(async () => pressByText(tree, 'Show 2 stores abroad'));
     expect(textOf(tree)).not.toContain('No stores in');
-    expect(textOf(tree)).toContain('Store in GB');
-    expect(textOf(tree)).toContain('Store in CA');
+    expect(textOf(tree)).toContain('Store in the UK');
+    expect(textOf(tree)).toContain('Store in Canada');
   });
 
   it('keeps "No deals found" without a link when no store anywhere has the game', async () => {
@@ -272,8 +281,8 @@ describe('DealsSection stores abroad', () => {
     deviceRegionMock.mockReturnValue(regionForCountry('FR'));
     ready(withOffers(offer('DE', 40, 1), offer('NL', 41, 2), offer('US', 30, 3)));
     const text = textOf(await render());
-    expect(text).toContain('Store in NL');
-    expect(text).not.toContain('Store in US');
+    expect(text).toContain('Store in the Netherlands');
+    expect(text).not.toContain('Store in the US');
     expect(text).toContain('Show 1 store abroad');
   });
 
@@ -286,9 +295,42 @@ describe('DealsSection stores abroad', () => {
   it('follows the setting live', async () => {
     ready(info);
     const tree = await render();
-    expect(textOf(tree)).not.toContain('Store in CA');
+    expect(textOf(tree)).not.toContain('Store in Canada');
     await act(async () => useSettingsStore.setState({ dealsLocalOnly: false }));
-    expect(textOf(tree)).toContain('Store in CA');
+    expect(textOf(tree)).toContain('Store in Canada');
     expect(textOf(tree)).not.toContain('abroad');
+  });
+});
+
+describe('DealsSection store names', () => {
+  beforeEach(async () => {
+    getPricesMock.mockReset();
+    deviceRegionMock.mockReturnValue(regionForCountry('US'));
+    // Trees from earlier tests are still mounted and listen to the store.
+    await act(async () => useSettingsStore.setState({ dealsLocalOnly: true, dealPriceMode: 'withShipping' }));
+  });
+  afterEach(() => deviceRegionMock.mockImplementation(jest.requireActual('@/services/prices').deviceRegion));
+
+  it('labels each deal with its store country, as BoardGamePrices sends no store names', async () => {
+    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    const tree = await render();
+    const labels = dealLabels(tree);
+    expect(labels.length).toBeGreaterThan(0);
+    labels.forEach((l) => expect(l.startsWith('Store in the US, ')).toBe(true));
+    expect(textOf(tree)).toContain('names the store when you tap a price');
+  });
+
+  it('shows the store name when there is one, and drops the tap hint', async () => {
+    const named: PriceInfo = {
+      ...info,
+      items: [{ ...info.items[0], offers: info.items[0].offers.slice(0, 2).map((o, i) => ({ ...o, store: `Shop ${i + 1}` })) }],
+    };
+    getPricesMock.mockResolvedValue({ value: named, savedAt: Date.now(), stale: false });
+    const tree = await render();
+    const text = textOf(tree);
+    expect(text).toContain('Shop 1');
+    expect(text).toContain('Shop 2');
+    expect(text).not.toContain('Store in');
+    expect(text).not.toContain('names the store');
   });
 });

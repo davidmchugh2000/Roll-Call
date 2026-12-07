@@ -24,6 +24,8 @@ import {
   PricesError,
   isPriceInfo,
   regionLabel,
+  storeLabel,
+  countryName,
   type PriceInfo,
   type RawPriceResponse,
 } from '@/services/prices';
@@ -357,6 +359,51 @@ describe('isPriceInfo', () => {
     for (const bad of [null, 'x', [], {}, { ...good, items: null }, { ...good, items: [{ url: 'u' }] }, { ...good, currency: 5 }]) {
       expect(isPriceInfo(bad)).toBe(false);
     }
+  });
+});
+
+describe('store names', () => {
+  const offerWith = (extra: Record<string, unknown>) => ({
+    ...rawPrices,
+    items: [{ ...rawPrices.items![0], prices: [{ ...rawPrices.items![0].prices![0], ...extra }] }],
+  });
+
+  it('has none in a real response (their API does not send store names)', () => {
+    const info = parsePriceResponse(rawPrices, '13');
+    info.items.forEach((it) => it.offers.forEach((o) => expect(o.store).toBeUndefined()));
+  });
+
+  it('reads a store name if one ever arrives, trimmed', () => {
+    expect(parsePriceResponse(offerWith({ store: '  Game  Nerdz ' }), '13').items[0].offers[0].store).toBe('Game Nerdz');
+    expect(parsePriceResponse(offerWith({ storename: 'Board Haven' }), '13').items[0].offers[0].store).toBe('Board Haven');
+    expect(parsePriceResponse(offerWith({ store: { name: 'Asmodee' } }), '13').items[0].offers[0].store).toBe('Asmodee');
+  });
+
+  it('ignores empty or odd store values', () => {
+    for (const store of ['', '   ', 42, null, ['x'], {}]) {
+      expect(parsePriceResponse(offerWith({ store }), '13').items[0].offers[0].store).toBeUndefined();
+    }
+  });
+
+  it('keeps store names through the device cache check', () => {
+    const named = parsePriceResponse(offerWith({ store: 'Game Nerdz' }), '13');
+    expect(isPriceInfo(JSON.parse(JSON.stringify(named)))).toBe(true);
+    const broken = JSON.parse(JSON.stringify(named));
+    broken.items[0].offers[0].store = 5;
+    expect(isPriceInfo(broken)).toBe(false);
+  });
+
+  it('labels a deal by store name, else store country, else just "Store"', () => {
+    expect(storeLabel({ store: 'Game Nerdz', country: 'US' })).toBe('Game Nerdz');
+    expect(storeLabel({ country: 'US' })).toBe('Store in the US');
+    expect(storeLabel({ country: 'DE' })).toBe('Store in Germany');
+    expect(storeLabel({ country: 'XQ' })).toBe('Store in XQ');
+    expect(storeLabel({ country: '' })).toBe('Store');
+  });
+
+  it('names countries', () => {
+    expect(countryName('gb')).toBe('the UK');
+    expect(countryName(' CA ')).toBe('Canada');
   });
 });
 

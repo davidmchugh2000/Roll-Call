@@ -11,6 +11,7 @@ import {
   isSvgUrl,
   mainItemUrl,
   regionLabel,
+  storeLabel,
   PricesError,
   type Deal,
   type DealPriceMode,
@@ -184,7 +185,9 @@ export function DealsSection({ bggId }: { bggId: string }) {
             </Text>
           </TouchableOpacity>
           <Text className="text-textMuted text-xs">
-            {`Prices in ${state.info.currency}, shipping to ${region.destination}, from ${state.info.sitename}. Stores may charge differently at checkout.`}
+            {`Prices in ${state.info.currency}, shipping to ${region.destination}, from ${state.info.sitename}.`}
+            {deals.some((d) => !d.store) ? ` ${state.info.sitename} names the store when you tap a price.` : ''}
+            {' Stores may charge differently at checkout.'}
           </Text>
         </>
       )}
@@ -209,20 +212,21 @@ function DealRow({
   const stock = STOCK_LABEL[deal.stock];
   const { main, detail } = dealPriceText(deal, mode, currency, locale);
   const flag = countryFlag(deal.country);
+  const store = storeLabel(deal);
 
   return (
     <TouchableOpacity
       onPress={() => open(deal.link)}
       accessibilityRole="link"
-      accessibilityLabel={`${main}, ${detail}, ${stock.text}`}
+      accessibilityLabel={`${store}, ${main}, ${detail}, ${stock.text}`}
       className="flex-row items-center bg-surface px-4 py-3 mb-2 border-border" style={cardShape(theme)}
     >
       <View className="flex-1 pr-3">
-        <Text className="text-textPrimary text-base font-bold">{main}</Text>
-        <Text className="text-textMuted text-xs mt-0.5">
-          {detail}
-          {deal.country ? ` · ${flag ? `${flag} ` : ''}Store in ${deal.country}` : ''}
+        <Text className="text-textPrimary text-sm font-semibold" numberOfLines={1}>
+          {flag ? `${flag} ` : ''}
+          {store}
         </Text>
+        <Text className="text-textMuted text-xs mt-0.5">{detail}</Text>
         {showEdition && (
           <Text className="text-textMuted text-xs mt-0.5" numberOfLines={1}>
             {deal.itemName}
@@ -230,10 +234,10 @@ function DealRow({
         )}
       </View>
       <View className="items-end">
-        <Text className="text-xs font-semibold" style={{ color: stock.color(theme.colors) }}>
+        <Text className="text-textPrimary text-base font-bold">{main}</Text>
+        <Text className="text-xs font-semibold mt-0.5" style={{ color: stock.color(theme.colors) }}>
           {stock.text}
         </Text>
-        <Text className="text-link text-xs mt-1">Shop →</Text>
       </View>
     </TouchableOpacity>
   );

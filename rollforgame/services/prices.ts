@@ -8,8 +8,14 @@
  *     [&sort=SMART|CHEAP1|CHEAP2|STOCK][&preferred_language=GB|DE|DK|SE...]
  *
  * One BGG id can return several items (editions and languages), each with
- * its own list of offers. Offers don't name the store: users must follow the
- * offer `link`, which goes through BoardGamePrices.com.
+ * its own list of offers. Offers don't name the store: their docs say "Store
+ * names are not included", users must follow the offer `link`, which goes
+ * through BoardGamePrices.com. Checked Dec 2026: /api/info offers only have
+ * link, price, product, shipping, discount, fee, stock, shipping_known and
+ * country (extra params change nothing), /api/search has no offers, and there
+ * is no stores endpoint. Their website shows store names; the API does not.
+ * So deal rows say "Store in <country>" (storeLabel). If they ever add a name
+ * field, parseOffer picks it up (see STORE_NAME_KEYS).
  *
  * Their terms: cache responses for at least an hour, link back wherever the
  * data is shown, and present it with the returned `logo` and `sitename`.
@@ -72,6 +78,8 @@ export type RawOffer = {
   shipping_known: boolean;
   /** Country of the store. */
   country: string | null;
+  /** Not sent today (Dec 2026); read in case they add one. See STORE_NAME_KEYS. */
+  store?: unknown;
 };
 
 export type RawItem = {
@@ -109,6 +117,8 @@ export type PriceOffer = {
   stock: StockStatus;
   /** Store country, e.g. "US". */
   country: string;
+  /** Store name, when BoardGamePrices sends one (they don't today; see storeLabel). */
+  store?: string;
   /** Go through this link: it is BoardGamePrices.com's redirect to the store. */
   link: string;
 };
@@ -241,6 +251,22 @@ export function stockStatus(code: unknown): StockStatus {
 const isHttpUrl = (v: unknown): v is string => typeof v === 'string' && /^https?:\/\/\S+$/i.test(v);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/**
+ * Field names a store name might arrive under if BoardGamePrices adds one.
+ * None of them is sent today (Dec 2026).
+ */
+const STORE_NAME_KEYS = ['store', 'storename', 'store_name', 'shop', 'shopname', 'shop_name', 'seller'];
+
+function storeName(raw: Record<string, unknown>): string | undefined {
+  for (const key of STORE_NAME_KEYS) {
+    const v = raw[key];
+    const name = typeof v === 'string' ? v : isRecord(v) && typeof v.name === 'string' ? v.name : '';
+    const t = name.replace(/\s+/g, ' ').trim();
+    if (t) return t.slice(0, 60);
+  }
+  return undefined;
+}
+
 /** One offer, or null when it can't be shown honestly (no price, no safe link). */
 function parseOffer(raw: unknown): PriceOffer | null {
   if (!isRecord(raw)) return null;
@@ -253,12 +279,14 @@ function parseOffer(raw: unknown): PriceOffer | null {
   // Their API sends 0 with shipping_known false for "unknown"; if the flag is
   // missing, a 0 can't be told apart from free, so it counts as unknown.
   const shippingKnown = known === true || (known === undefined && ship > 0);
+  const store = storeName(raw);
   return {
     total,
     product: product > 0 ? product : total,
     shipping: shippingKnown && Number.isFinite(ship) && ship >= 0 ? ship : null,
     stock: stockStatus(raw.stock),
     country: typeof raw.country === 'string' ? raw.country.trim().toUpperCase() : '',
+    ...(store ? { store } : null),
     link: raw.link,
   };
 }
@@ -325,7 +353,12 @@ export function isPriceInfo(v: unknown): v is PriceInfo {
         Array.isArray(it.languages) &&
         Array.isArray(it.offers) &&
         it.offers.every(
-          (o) => isRecord(o) && typeof o.total === 'number' && typeof o.link === 'string' && typeof o.stock === 'string'
+          (o) =>
+            isRecord(o) &&
+            typeof o.total === 'number' &&
+            typeof o.link === 'string' &&
+            typeof o.stock === 'string' &&
+            (o.store === undefined || typeof o.store === 'string')
         )
     )
   );
@@ -459,6 +492,32 @@ export function isSvgUrl(url: string): boolean {
 /** The item page to send people to for "see all prices". */
 export function mainItemUrl(info: PriceInfo, deals: Deal[]): string {
   return deals[0]?.itemUrl ?? info.items.find((i) => i.offers.length)?.url ?? info.items[0]?.url ?? info.siteUrl;
+}
+
+// Names for the store countries BoardGamePrices lists (and a few neighbours).
+// A plain map: Intl.DisplayNames is not reliably there in Hermes.
+const COUNTRY_NAMES: Record<string, string> = {
+  US: 'the US', CA: 'Canada', GB: 'the UK', IE: 'Ireland', DE: 'Germany', AT: 'Austria', CH: 'Switzerland',
+  FR: 'France', BE: 'Belgium', NL: 'the Netherlands', LU: 'Luxembourg', ES: 'Spain', PT: 'Portugal', IT: 'Italy',
+  DK: 'Denmark', SE: 'Sweden', NO: 'Norway', FI: 'Finland', PL: 'Poland', CZ: 'Czechia', SK: 'Slovakia',
+  SI: 'Slovenia', HR: 'Croatia', HU: 'Hungary', GR: 'Greece', EE: 'Estonia', LV: 'Latvia', LT: 'Lithuania',
+  BG: 'Bulgaria', RO: 'Romania', MT: 'Malta', CY: 'Cyprus', AU: 'Australia', NZ: 'New Zealand', JP: 'Japan',
+};
+
+/** "US" -> "the US", "DE" -> "Germany"; the code itself when unknown. */
+export function countryName(code: string): string {
+  const up = code.trim().toUpperCase();
+  return COUNTRY_NAMES[up] ?? up;
+}
+
+/**
+ * What a deal row calls the store: its name when BoardGamePrices sends one,
+ * else "Store in <country>" (their API has no store names, Dec 2026), else
+ * just "Store".
+ */
+export function storeLabel(offer: Pick<PriceOffer, 'country' | 'store'>): string {
+  if (offer.store) return offer.store;
+  return offer.country ? `Store in ${countryName(offer.country)}` : 'Store';
 }
 
 /** "US" -> the US flag emoji; '' for anything that is not a 2-letter code. */
