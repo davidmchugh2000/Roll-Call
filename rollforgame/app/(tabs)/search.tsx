@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -17,6 +17,15 @@ import { SearchResultRow } from '@/components/SearchResultRow';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, controlShape } from '@/components/Themed';
+import { useCollectionStore } from '@/stores/collectionStore';
+import { useFriendsStore } from '@/stores/friendsStore';
+import {
+  addRecent,
+  loadRecentSearches,
+  ownersIndex,
+  ownershipBadge,
+  saveRecentSearches,
+} from '@/services/recentSearches';
 
 const DEBOUNCE_MS = 120;
 const MAX_QUERY_LENGTH = 100;
@@ -46,6 +55,28 @@ export default function SearchScreen() {
   const onlineRequest = useRef(0);
   const [online, setOnline] = useState<Online>({ status: 'idle' });
   const inputRef = useRef<TextInput>(null);
+  const [recent, setRecent] = useState<string[]>([]);
+  const games = useCollectionStore((s) => s.games);
+  const friends = useFriendsStore((s) => s.friends);
+  const ownedIds = useMemo(() => new Set(games.map((g) => g.bggId)), [games]);
+  const owners = useMemo(() => ownersIndex(friends), [friends]);
+  const badgeFor = (id: string) => ownershipBadge(id, ownedIds, owners);
+
+  useEffect(() => {
+    let alive = true;
+    loadRecentSearches().then((list) => {
+      // A search opened before loading finished is kept in front.
+      if (alive) setRecent((now) => now.reduceRight((acc, q) => addRecent(acc, q), list));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const updateRecent = (next: string[]) => {
+    setRecent(next);
+    saveRecentSearches(next);
+  };
 
   // Build the index once the tab has rendered, so the first keystroke is fast.
   useEffect(() => {
@@ -86,6 +117,8 @@ export default function SearchScreen() {
 
   const openGame = (id: string, name: string, year: number | string) => {
     Keyboard.dismiss();
+    // A search counts as recent once it led to a game.
+    if (trimmed) updateRecent(addRecent(recent, trimmed));
     router.push({ pathname: '/game/[id]', params: { id, name, year: String(year || '') } });
   };
 
@@ -150,6 +183,7 @@ export default function SearchScreen() {
             name={item.name}
             year={item.year}
             rank={item.rank}
+            badge={badgeFor(item.id)}
             onPress={() => openGame(item.id, item.name, item.year)}
           />
         )}
@@ -170,6 +204,35 @@ export default function SearchScreen() {
                 No ranked games match “{trimmed}”.
               </Text>
             ) : null
+          ) : recent.length > 0 ? (
+            <View className="mt-1">
+              <View className="flex-row items-center justify-between mb-1">
+                <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest" accessibilityRole="header">
+                  Recent searches
+                </Text>
+                <TouchableOpacity
+                  onPress={() => updateRecent([])}
+                  hitSlop={12}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear recent searches"
+                >
+                  <Text className="text-link text-xs font-semibold">Clear</Text>
+                </TouchableOpacity>
+              </View>
+              {recent.map((q) => (
+                <TouchableOpacity
+                  key={q}
+                  onPress={() => setQuery(q)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Search again for ${q}`}
+                  className="flex-row items-center py-3 border-border"
+                  style={{ borderBottomWidth: theme.shape.borderWidth, minHeight: 44 }}
+                >
+                  <Text className="text-textMuted text-sm mr-3">↺</Text>
+                  <Text className="text-textPrimary text-base flex-1" numberOfLines={1}>{q}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           ) : (
             <View className="items-center mt-10 px-6">
               <Text className="text-4xl mb-3">🔎</Text>
@@ -188,6 +251,7 @@ export default function SearchScreen() {
                     key={`online-${r.id}`}
                     name={r.name}
                     year={parseInt(r.year, 10) || 0}
+                    badge={badgeFor(r.id)}
                     onPress={() => openGame(r.id, r.name, r.year)}
                   />
                 ))}

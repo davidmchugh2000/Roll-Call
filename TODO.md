@@ -29,3 +29,18 @@ Based on PR #2 (claude/project-thread-2m5tjl), which is based on PR #1.
 - Decide whether the game page should stay a modal now that Search opens it too
 - Settings "Powered by BGG" logo low contrast on dark background
 - Phase 1: CI, delete proxy/
+
+## Findings and suggestions
+- Shared links use the custom scheme (rollforgame://game/13, rollforgame://friend/sam). Many apps (WhatsApp, Gmail, Slack) don't make custom schemes tappable, so the share text also carries the BGG link / plain username. Real tap-to-open needs universal links / app links on a domain (a static page is enough, no backend logic). services/share.ts, services/friendLink.ts
+- Cold-start deep links had no screen under them, so the game page's "← Back" (router.back()) did nothing. Fixed with `unstable_settings.initialRouteName = '(tabs)'` in rollforgame/app/_layout.tsx; worth a device check (docs/device-checklist.md) for both links, cold and warm.
+- The root layout renders null until fonts, theme and saved data load, and expo-splash-screen is not used, so a slow start shows a blank screen after the native splash hides. rollforgame/app/_layout.tsx
+- Dead code: `toggleFriend`, `getAllFriendGames` and the saved per-friend `enabled` flag are unused since Who's playing replaced them. rollforgame/stores/friendsStore.ts
+- Store actions typed `=> void` are async (`removeFriend`, `toggleFriend`, `removeFriendGame`...), so a failed AsyncStorage write becomes an unhandled rejection no caller can see. rollforgame/stores/friendsStore.ts
+- `loadFriends` does `JSON.parse` on the saved list with no try; a corrupt value leaves Friends empty, and the next add overwrites the old list. rollforgame/stores/friendsStore.ts
+- Several text buttons have no `accessibilityRole` (Search's "Search all of BGG", both Retry links and the ✕ clear; the game page's "← Back" pill, also under 44 pt tall). rollforgame/app/(tabs)/search.tsx, rollforgame/app/game/[id].tsx
+- The Roll screen file is ~800 lines (filters, mechanism modal, result card, Roll 3 wiring). Moving ResultCard and the mechanism modal into components/ would make it easier to change. rollforgame/app/(tabs)/index.tsx
+- Friend-link usernames are checked against a guess at BGG's rules (letters, digits, space, _ - ., up to 50). If BGG allows other characters, such links are refused as "doesn't work". rollforgame/services/friendLink.ts
+- Roll 3 shares the Roll session, so the three it draws count as seen and "Seen everything, starting over" comes sooner. Intended (no repeats), but worth a look on a small collection. rollforgame/services/vote.ts
+- Roll 3 tie rule: a hearts tie goes to the game with fewer vetoes before chance decides (the spec only said "random"). Easy to drop in tallyVotes if unwanted. rollforgame/services/vote.ts
+- Search "Owned" counts any game in your collection, including expansions, disabled games and hand-added ones; friends' badges skip games you removed from their list. rollforgame/services/recentSearches.ts
+- Idea: "Roll 3 and vote" could pre-fill each friend's turn with a hint ("sam owns this") or skip a friend who doesn't own any of the three; and the winner could become a "We played this" entry once B3 lands.

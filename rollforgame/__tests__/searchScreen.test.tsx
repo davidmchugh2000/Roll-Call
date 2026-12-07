@@ -2,11 +2,17 @@ import React from 'react';
 import SearchScreen from '@/app/(tabs)/search';
 import { searchGames } from '@/services/bggApi';
 import * as search from '@/services/search';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useCollectionStore } from '@/stores/collectionStore';
+import { useFriendsStore } from '@/stores/friendsStore';
+import { RECENT_SEARCHES_KEY } from '@/services/recentSearches';
+import { game } from './helpers/fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -49,6 +55,10 @@ async function render(): Promise<ReactTestRenderer> {
   let tree!: ReactTestRenderer;
   await act(async () => {
     tree = create(<SearchScreen />);
+  });
+  // Let the saved recent searches load inside act.
+  await act(async () => {
+    for (let i = 0; i < 5; i++) await new Promise((r) => process.nextTick(r));
   });
   return tree;
 }
@@ -159,5 +169,75 @@ describe('Search tab states', () => {
     });
     expect(textOf(tree)).toContain('Catan');
     spy.mockRestore();
+  });
+});
+
+describe('Search badges and recent searches', () => {
+  const friend = (username: string, ids: string[]) => ({
+    username, enabled: true, games: ids.map((id) => game(id)), lastUpdated: null, fetchStatus: 'idle' as const,
+  });
+  beforeEach(async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick'] });
+    await AsyncStorage.clear();
+    mockPush.mockReset();
+    await act(async () => { useCollectionStore.setState({ games: [] }); });
+    await act(async () => { useFriendsStore.setState({ friends: [] }); });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const rowText = (tree: ReactTestRenderer, name: string) => {
+    const text = (n: ReactTestInstance | string): string => (typeof n === 'string' ? n : n.children.map(text).join(''));
+    const rows = tree.root.findAll((n) => typeof n.props.onPress === 'function' && text(n).startsWith(name));
+    return rows.length ? text(rows[0]) : '';
+  };
+
+  it('marks games you own', async () => {
+    await act(async () => { useCollectionStore.setState({ games: [game('13', { title: 'Catan' })] }); });
+    const tree = await render();
+    await type(tree, 'catan');
+    expect(rowText(tree, 'Catan1995')).toContain('Owned');
+  });
+
+  it("names the first friend who has it and counts the rest", async () => {
+    await act(async () => { useFriendsStore.setState({ friends: [friend('sam', ['13']), friend('alex', ['13']), friend('priya', ['13', '1'])] }); });
+    const tree = await render();
+    await type(tree, 'catan');
+    expect(rowText(tree, 'Catan1995')).toContain('sam +2 have it');
+  });
+
+  it('remembers a search once a result is opened, and offers it again', async () => {
+    let tree = await render();
+    await type(tree, 'catan');
+    await type(tree, '');
+    // Typing alone does not count.
+    expect(textOf(tree)).not.toContain('Recent searches');
+    await type(tree, 'catan');
+    await act(async () => pressByText(tree, 'Catan1995'));
+    expect(mockPush).toHaveBeenCalled();
+    await type(tree, '');
+    expect(textOf(tree)).toContain('Recent searches');
+    expect(JSON.parse((await AsyncStorage.getItem(RECENT_SEARCHES_KEY)) ?? '[]')).toEqual(['catan']);
+
+    // Saved for next time; tapping one searches it again.
+    await act(async () => tree.unmount());
+    tree = await render();
+    expect(textOf(tree)).toContain('catan');
+    const again = tree.root.findAll((n) => n.props.accessibilityLabel === 'Search again for catan' && n.props.onPress)[0];
+    await act(async () => again.props.onPress());
+    await act(async () => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(textOf(tree)).toContain('Catan1995');
+  });
+
+  it('Clear empties the list', async () => {
+    await AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['azul', 'catan']));
+    const tree = await render();
+    expect(textOf(tree)).toContain('azul');
+    const clear = tree.root.findAll((n) => n.props.accessibilityLabel === 'Clear recent searches' && n.props.onPress)[0];
+    await act(async () => clear.props.onPress());
+    expect(textOf(tree)).not.toContain('Recent searches');
+    expect(textOf(tree)).toContain('Start typing a game name');
+    expect(await AsyncStorage.getItem(RECENT_SEARCHES_KEY)).toBeNull();
   });
 });
