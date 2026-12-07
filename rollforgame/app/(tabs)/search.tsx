@@ -86,7 +86,7 @@ export default function SearchScreen() {
 
   const openGame = (id: string, name: string, year: number | string) => {
     Keyboard.dismiss();
-    router.push({ pathname: '/catalog/[id]', params: { id, name, year: String(year || '') } });
+    router.push({ pathname: '/game/[id]', params: { id, name, year: String(year || '') } });
   };
 
   const searchOnline = async () => {
