@@ -13,6 +13,7 @@ Based on PR #2 (claude/project-thread-2m5tjl), which is based on PR #1.
 - Deals header shows the site name as text when BoardGamePrices' logo is an SVG (RN Image cannot draw it)
 - Deals order: in stock, then stores in the user's destination country, then cheapest (a product guess, see docs/untested-on-phone.md)
 - Deals prices with or without shipping: Settings > Deals > "Prices include shipping" (`dealPriceMode`, default with shipping). The big number and the cheapest-first order follow it; the other price is always shown underneath
+- Deals only from stores in the user's country by default: Settings > Deals > "Only stores in my country" (`dealsLocalOnly`, default on). The catalog page shows one small "Show N stores abroad" link to widen the list for that visit; with no local store it says "No stores in <country> have this game". Euro users count any euro-area store as local (a guess)
 
 ## Left
 - Rebase onto David's real 1.1 code once it is committed (do NOT re-implement 1.1; a discarded draft is in project files roadmap-thread/phase0-reimpl-draft.bundle)
@@ -21,3 +22,6 @@ Based on PR #2 (claude/project-thread-2m5tjl), which is based on PR #1.
 - "Add to collection" button on the catalog page
 - Settings "Powered by BGG" logo low contrast on dark background
 - Phase 1: CI, delete proxy/
+
+## Future ideas (not now)
+- Game page chart of the game's BGG complexity against the player's other games, as a distribution curve (owner idea, Dec 7). Keep the app uncluttered.

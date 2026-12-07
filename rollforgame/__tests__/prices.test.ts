@@ -6,6 +6,8 @@ import {
   stockStatus,
   parsePriceResponse,
   bestDeals,
+  abroadCount,
+  isLocalStore,
   dealPrice,
   dealPriceText,
   toDealPriceMode,
@@ -452,6 +454,87 @@ describe('bestDeals with a destination country', () => {
     const before = JSON.stringify(i);
     bestDeals(i, ['GB'], 5, 'US');
     expect(JSON.stringify(i)).toBe(before);
+  });
+});
+
+describe('stores in the user\'s country only', () => {
+  const offer = (country: string, total: number, n: number) => ({
+    link: `https://boardgameprices.com/item/go?id=${n}`,
+    price: total,
+    product: total,
+    shipping: 0,
+    stock: 'Y',
+    shipping_known: true,
+    country,
+  });
+  const info = (prices: ReturnType<typeof offer>[]) =>
+    parsePriceResponse(
+      {
+        currency: 'USD',
+        sitename: 'BGP',
+        url: 'https://boardgameprices.com',
+        logo: '',
+        items: [{ id: 1, name: 'Catan', url: 'https://boardgameprices.com/item/show/1/catan', external_id: '13', versions: { lang: ['GB'] }, prices }],
+      },
+      '13'
+    );
+  const countries = (i: PriceInfo, dest: string, localOnly: boolean) =>
+    bestDeals(i, ['GB'], 10, dest, 'withShipping', localOnly).map((d) => `${d.country}${d.total}`);
+
+  it('keeps only US stores for a US user', () => {
+    const i = info([offer('GB', 20, 1), offer('US', 45, 2), offer('CA', 30, 3), offer('US', 50, 4)]);
+    expect(countries(i, 'US', true)).toEqual(['US45', 'US50']);
+    expect(abroadCount(i, ['GB'], 'US')).toBe(2);
+  });
+
+  it('keeps any euro-area store for a euro user (destination DE), and drops DK, GB, US', () => {
+    const i = info([offer('FR', 40, 1), offer('DE', 45, 2), offer('NL', 30, 3), offer('DK', 20, 4), offer('GB', 22, 5), offer('US', 25, 6)]);
+    // Germany still sorts first, as for the non-filtered list.
+    expect(countries(i, 'DE', true)).toEqual(['DE45', 'NL30', 'FR40']);
+    expect(abroadCount(i, ['GB'], 'DE')).toBe(3);
+  });
+
+  it('keeps only the exact country elsewhere (GB, DK, SE)', () => {
+    const i = info([offer('GB', 20, 1), offer('IE', 18, 2), offer('DK', 25, 3), offer('SE', 28, 4)]);
+    expect(countries(i, 'GB', true)).toEqual(['GB20']);
+    expect(countries(i, 'DK', true)).toEqual(['DK25']);
+    expect(countries(i, 'SE', true)).toEqual(['SE28']);
+  });
+
+  it('returns nothing when no store is local, and says how many are abroad', () => {
+    const i = info([offer('GB', 20, 1), offer('CA', 30, 2), offer('DE', 25, 3)]);
+    expect(countries(i, 'US', true)).toEqual([]);
+    expect(abroadCount(i, ['GB'], 'US')).toBe(3);
+  });
+
+  it('keeps every store, home ones first then cheapest, when the setting is off (or not given)', () => {
+    const i = info([offer('GB', 20, 1), offer('US', 45, 2), offer('CA', 30, 3)]);
+    expect(countries(i, 'US', false)).toEqual(['US45', 'GB20', 'CA30']);
+    expect(bestDeals(i, ['GB'], 10, 'US').map((d) => d.country)).toEqual(['US', 'GB', 'CA']);
+  });
+
+  it('does not filter without a destination', () => {
+    const i = info([offer('GB', 20, 1), offer('US', 45, 2)]);
+    expect(bestDeals(i, ['GB'], 10, undefined, 'withShipping', true)).toHaveLength(2);
+  });
+
+  it('applies the limit after filtering', () => {
+    const i = info([offer('GB', 1, 1), offer('GB', 2, 2), offer('US', 45, 3), offer('US', 46, 4)]);
+    expect(countries(i, 'US', true)).toEqual(['US45', 'US46']);
+    expect(bestDeals(i, ['GB'], 1, 'US', 'withShipping', true)).toHaveLength(1);
+  });
+
+  it('treats a store with no country as abroad', () => {
+    const i = info([offer('', 10, 1), offer('US', 45, 2)]);
+    expect(countries(i, 'US', true)).toEqual(['US45']);
+    expect(abroadCount(i, ['GB'], 'US')).toBe(1);
+  });
+
+  it('ignores case and spaces', () => {
+    expect(isLocalStore(' us ', 'US')).toBe(true);
+    expect(isLocalStore('fr', 'de')).toBe(true);
+    expect(isLocalStore('US', '')).toBe(false);
+    expect(isLocalStore('', 'US')).toBe(false);
   });
 });
 

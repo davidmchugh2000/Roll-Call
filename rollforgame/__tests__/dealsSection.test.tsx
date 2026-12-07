@@ -1,17 +1,18 @@
 import React from 'react';
 import { DealsSection } from '@/components/DealsSection';
-import { getPrices, parsePriceResponse, PricesError, type PriceInfo } from '@/services/prices';
+import { deviceRegion, getPrices, parsePriceResponse, PricesError, regionForCountry, type PriceInfo } from '@/services/prices';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { rawPrices } from './helpers/pricesFixture';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
-jest.mock('@/services/prices', () => ({
-  ...jest.requireActual('@/services/prices'),
-  getPrices: jest.fn(),
-}));
+jest.mock('@/services/prices', () => {
+  const actual = jest.requireActual('@/services/prices');
+  return { ...actual, getPrices: jest.fn(), deviceRegion: jest.fn(actual.deviceRegion) };
+});
 const getPricesMock = getPrices as jest.MockedFunction<typeof getPrices>;
+const deviceRegionMock = deviceRegion as jest.MockedFunction<typeof deviceRegion>;
 
 // react-test-renderer comes with jest-expo and has no bundled types.
 type ReactTestInstance = { props: Record<string, any>; children: (ReactTestInstance | string)[] };
@@ -185,5 +186,109 @@ describe('DealsSection price mode', () => {
     await act(async () => useSettingsStore.setState({ dealPriceMode: 'withoutShipping' }));
     expect(textOf(tree)).toContain('$44.99 incl. shipping');
     expect(textOf(tree)).not.toContain('$39.99 + $5.00 shipping');
+  });
+});
+
+describe('DealsSection stores abroad', () => {
+  const offer = (country: string, total: number, n: number) => ({
+    ...info.items[0].offers[0],
+    country,
+    total,
+    product: total,
+    shipping: 0,
+    link: `https://boardgameprices.com/item/go?n=${n}`,
+  });
+  const withOffers = (...offers: ReturnType<typeof offer>[]): PriceInfo => ({ ...info, items: [{ ...info.items[0], offers }] });
+  const ready = (value: PriceInfo) => getPricesMock.mockResolvedValue({ value, savedAt: Date.now(), stale: false });
+
+  beforeEach(() => {
+    getPricesMock.mockReset();
+    deviceRegionMock.mockReturnValue(regionForCountry('US'));
+    useSettingsStore.setState({ dealsLocalOnly: true, dealPriceMode: 'withShipping' });
+  });
+  afterEach(() => {
+    deviceRegionMock.mockImplementation(jest.requireActual('@/services/prices').deviceRegion);
+    useSettingsStore.setState({ dealsLocalOnly: true });
+  });
+
+  it('hides stores abroad and offers one small link to show them', async () => {
+    ready(info); // 5 US stores and one in CA
+    const text = textOf(await render());
+    expect(text).not.toContain('Store in CA');
+    expect(text).toContain('Show 1 store abroad');
+    expect(text.match(/Show \d+ stores? abroad/g)).toHaveLength(1);
+  });
+
+  it('shows them for this view only when the link is pressed, leaving the setting alone', async () => {
+    ready(info);
+    const tree = await render();
+    await act(async () => pressByText(tree, 'Show 1 store abroad'));
+    expect(textOf(tree)).toContain('Store in CA');
+    expect(textOf(tree)).not.toContain('stores abroad');
+    expect(textOf(tree)).not.toContain('store abroad');
+    expect(useSettingsStore.getState().dealsLocalOnly).toBe(true);
+    // A fresh view starts local again.
+    expect(textOf(await render())).not.toContain('Store in CA');
+  });
+
+  it('counts several stores abroad in the plural', async () => {
+    ready(withOffers(offer('US', 40, 1), offer('GB', 30, 2), offer('CA', 35, 3)));
+    expect(textOf(await render())).toContain('Show 2 stores abroad');
+  });
+
+  it('shows no link when nothing is hidden', async () => {
+    ready(withOffers(offer('US', 40, 1), offer('US', 41, 2)));
+    expect(textOf(await render())).not.toContain('abroad');
+  });
+
+  it('shows stores abroad (after home ones) and no link when the setting is off', async () => {
+    useSettingsStore.setState({ dealsLocalOnly: false });
+    ready(withOffers(offer('US', 40, 1), offer('CA', 30, 2)));
+    const text = textOf(await render());
+    expect(text).toContain('Store in CA');
+    expect(text).not.toContain('abroad');
+  });
+
+  it('with no store in the country, says so and offers the link', async () => {
+    ready(withOffers(offer('GB', 30, 1), offer('CA', 35, 2)));
+    const tree = await render();
+    expect(textOf(tree)).toContain('No stores in the US have this game');
+    expect(textOf(tree)).not.toContain('No deals found');
+    expect(textOf(tree)).not.toContain('Shop →');
+    await act(async () => pressByText(tree, 'Show 2 stores abroad'));
+    expect(textOf(tree)).not.toContain('No stores in');
+    expect(textOf(tree)).toContain('Store in GB');
+    expect(textOf(tree)).toContain('Store in CA');
+  });
+
+  it('keeps "No deals found" without a link when no store anywhere has the game', async () => {
+    ready(empty);
+    const text = textOf(await render());
+    expect(text).toMatch(/No deals found in the US\./);
+    expect(text).not.toContain('abroad');
+  });
+
+  it('treats other euro countries as local for a euro user', async () => {
+    deviceRegionMock.mockReturnValue(regionForCountry('FR'));
+    ready(withOffers(offer('DE', 40, 1), offer('NL', 41, 2), offer('US', 30, 3)));
+    const text = textOf(await render());
+    expect(text).toContain('Store in NL');
+    expect(text).not.toContain('Store in US');
+    expect(text).toContain('Show 1 store abroad');
+  });
+
+  it('says Europe for a euro user with no euro store', async () => {
+    deviceRegionMock.mockReturnValue(regionForCountry('FR'));
+    ready(withOffers(offer('US', 30, 1)));
+    expect(textOf(await render())).toContain('No stores in Europe have this game');
+  });
+
+  it('follows the setting live', async () => {
+    ready(info);
+    const tree = await render();
+    expect(textOf(tree)).not.toContain('Store in CA');
+    await act(async () => useSettingsStore.setState({ dealsLocalOnly: false }));
+    expect(textOf(tree)).toContain('Store in CA');
+    expect(textOf(tree)).not.toContain('abroad');
   });
 });

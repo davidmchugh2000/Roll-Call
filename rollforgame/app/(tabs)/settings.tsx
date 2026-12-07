@@ -27,6 +27,8 @@ export default function SettingsScreen() {
   const setNotRecommendedThreshold = useSettingsStore((s) => s.setNotRecommendedThreshold);
   const dealPriceMode = useSettingsStore((s) => s.dealPriceMode);
   const setDealPriceMode = useSettingsStore((s) => s.setDealPriceMode);
+  const dealsLocalOnly = useSettingsStore((s) => s.dealsLocalOnly);
+  const setDealsLocalOnly = useSettingsStore((s) => s.setDealsLocalOnly);
 
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
@@ -158,6 +160,23 @@ export default function SettingsScreen() {
                 trackColor={{ false: theme.colors.surfaceAlt, true: theme.colors.primary }}
                 thumbColor={theme.colors.knob}
                 accessibilityLabel="Prices include shipping"
+              />
+            </View>
+            <View className="flex-row items-center justify-between mt-4 pt-4 border-t border-border">
+              <View className="flex-1 pr-3">
+                <Text className="text-textPrimary font-semibold">Only stores in my country</Text>
+                <Text className="text-textMuted text-xs mt-0.5">
+                  {dealsLocalOnly
+                    ? 'Deals skip stores abroad. A link on the game page can show them.'
+                    : 'Deals include stores abroad, after the ones in your country.'}
+                </Text>
+              </View>
+              <Switch
+                value={dealsLocalOnly}
+                onValueChange={setDealsLocalOnly}
+                trackColor={{ false: theme.colors.surfaceAlt, true: theme.colors.primary }}
+                thumbColor={theme.colors.knob}
+                accessibilityLabel="Only stores in my country"
               />
             </View>
           </View>

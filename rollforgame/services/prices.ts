@@ -138,7 +138,7 @@ export type Deal = PriceOffer & { itemId: number; itemName: string; itemUrl: str
 // ---------------------------------------------------------------------------
 
 const EURO_COUNTRIES = new Set([
-  'AT', 'BE', 'CY', 'DE', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PT', 'SI', 'SK',
+  'AT', 'BE', 'BG', 'CY', 'DE', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PT', 'SI', 'SK',
 ]);
 
 /** Country code from a BCP 47 locale ("en-GB", "en_GB", "zh-Hans-CN"), if any. */
@@ -385,12 +385,40 @@ export function dealPriceText(
 }
 
 /**
+ * True when a store in `storeCountry` counts as local for a shopper whose
+ * prices are for `destination` (a Region.destination). Euro-region users all
+ * have destination DE (see regionForCountry), so there any euro-area store
+ * counts as local: a guess, since we do not know which euro country the user
+ * lives in. Elsewhere the store must be in the destination country itself.
+ * A store with no country is never local.
+ */
+export function isLocalStore(storeCountry: string, destination: string): boolean {
+  const store = storeCountry.trim().toUpperCase();
+  const dest = destination.trim().toUpperCase();
+  if (!store || !dest) return false;
+  return dest === 'DE' ? EURO_COUNTRIES.has(store) : store === dest;
+}
+
+/** Offers across all editions: the editions in the user's languages (or with none listed) when there are any, else every edition. */
+function dealPool(info: PriceInfo, languages: string[]): Deal[] {
+  const all: Deal[] = info.items.flatMap((item) =>
+    item.offers.map((o) => ({ ...o, itemId: item.id, itemName: item.name, itemUrl: item.url, languages: item.languages }))
+  );
+  const wanted = new Set(languages.map((l) => l.toUpperCase()));
+  const inLanguage = all.filter((d) => d.languages.length === 0 || d.languages.some((l) => wanted.has(l)));
+  return inLanguage.length ? inLanguage : all;
+}
+
+/**
  * The best few offers across all editions: editions in the user's languages
  * (or with no language listed) when there are any, then in-stock first, then
  * (when `destination` is given) stores in that country before foreign ones,
  * then cheapest price in `mode` (the total by default, or the product price
  * alone). Out-of-stock offers only fill up the list when nothing
  * else is left.
+ *
+ * With `localOnly` (and a destination) stores abroad are left out entirely
+ * (see isLocalStore); `abroadCount` says how many that hides.
  *
  * Product guess: a cheaper foreign store can have worse real-world terms
  * (customs, returns, slower shipping), so a home store wins even when it
@@ -401,20 +429,21 @@ export function bestDeals(
   languages: string[],
   limit = 5,
   destination?: string,
-  mode: DealPriceMode = DEFAULT_DEAL_PRICE_MODE
+  mode: DealPriceMode = DEFAULT_DEAL_PRICE_MODE,
+  localOnly = false
 ): Deal[] {
-  const all: Deal[] = info.items.flatMap((item) =>
-    item.offers.map((o) => ({ ...o, itemId: item.id, itemName: item.name, itemUrl: item.url, languages: item.languages }))
-  );
-  const wanted = new Set(languages.map((l) => l.toUpperCase()));
-  const inLanguage = all.filter((d) => d.languages.length === 0 || d.languages.some((l) => wanted.has(l)));
-  const pool = inLanguage.length ? inLanguage : all;
   const home = destination?.trim().toUpperCase() ?? '';
+  const pool = dealPool(info, languages).filter((d) => !(localOnly && home) || isLocalStore(d.country, home));
   const foreign = (d: Deal) => (home && d.country !== home ? 1 : 0);
   return pool
     .slice()
     .sort((a, b) => STOCK_ORDER[a.stock] - STOCK_ORDER[b.stock] || foreign(a) - foreign(b) || dealPrice(a, mode) - dealPrice(b, mode))
     .slice(0, limit);
+}
+
+/** How many of the offers bestDeals would consider are from stores abroad (what `localOnly` hides). */
+export function abroadCount(info: PriceInfo, languages: string[], destination: string): number {
+  return dealPool(info, languages).filter((d) => !isLocalStore(d.country, destination)).length;
 }
 
 /**
