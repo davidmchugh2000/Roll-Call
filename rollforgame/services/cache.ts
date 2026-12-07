@@ -97,6 +97,18 @@ export async function loadBlacklistInfo(): Promise<BlacklistInfo> {
   return JSON.parse(raw) as BlacklistInfo;
 }
 
+const CUSTOM_GAMES_KEY = '@rfg/customGames';
+
+export async function saveCustomGames(games: GameEntry[]): Promise<void> {
+  await AsyncStorage.setItem(CUSTOM_GAMES_KEY, JSON.stringify(games));
+}
+
+export async function loadCustomGames(): Promise<GameEntry[]> {
+  const raw = await AsyncStorage.getItem(CUSTOM_GAMES_KEY);
+  if (!raw) return [];
+  return JSON.parse(raw) as GameEntry[];
+}
+
 export async function clearUserData(username: string): Promise<void> {
   await AsyncStorage.multiRemove([
     KEYS.collection(username),

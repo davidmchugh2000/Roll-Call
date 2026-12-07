@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
+import { useFriendsStore } from '@/stores/friendsStore';
 
 export default function SettingsScreen() {
   const bggUsername = useSettingsStore((s) => s.bggUsername);
@@ -28,7 +29,16 @@ export default function SettingsScreen() {
   const blacklistedGames = useCollectionStore((s) => s.blacklistedGames);
   const unblacklistGame = useCollectionStore((s) => s.unblacklistGame);
 
+  const removedFriendGames = useFriendsStore((s) => s.removedFriendGames);
+  const restoreFriendGame = useFriendsStore((s) => s.restoreFriendGame);
+
+  const allRemovedFriendEntries = Object.entries(removedFriendGames).flatMap(
+    ([username, games]) => games.map((g) => ({ username, game: g }))
+  );
+
   const [usernameInput, setUsernameInput] = useState(bggUsername);
+  const [excludedExpanded, setExcludedExpanded] = useState(false);
+  const [excludedFriendExpanded, setExcludedFriendExpanded] = useState(false);
 
   const handleSaveAccount = () => {
     const trimmedUser = usernameInput.trim();
@@ -133,7 +143,16 @@ export default function SettingsScreen() {
           {/* Excluded Games section */}
           {blacklistedIds.length > 0 && (
             <>
-              <SectionHeader title="Excluded Games" />
+              <TouchableOpacity
+                onPress={() => setExcludedExpanded((v) => !v)}
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
+              >
+                <Text style={{ color: '#737373', fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
+                  Excluded Games ({blacklistedIds.length})
+                </Text>
+                <Text style={{ color: '#737373', fontSize: 11 }}>{excludedExpanded ? '▲' : '▼'}</Text>
+              </TouchableOpacity>
+              {excludedExpanded && (
               <View className="bg-surface rounded-xl p-4 border border-border mb-6">
                 <Text className="text-textSecondary text-sm mb-3">
                   These games are permanently excluded and won't return on sync.
@@ -189,6 +208,61 @@ export default function SettingsScreen() {
                   <Text className="text-danger text-sm font-semibold">Clear All Exclusions</Text>
                 </TouchableOpacity>
               </View>
+              )}
+            </>
+          )}
+
+          {/* Excluded Friend Games section */}
+          {allRemovedFriendEntries.length > 0 && (
+            <>
+              <TouchableOpacity
+                onPress={() => setExcludedFriendExpanded((v) => !v)}
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
+              >
+                <Text style={{ color: '#737373', fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
+                  Excluded Friend Games ({allRemovedFriendEntries.length})
+                </Text>
+                <Text style={{ color: '#737373', fontSize: 11 }}>{excludedFriendExpanded ? '▲' : '▼'}</Text>
+              </TouchableOpacity>
+              {excludedFriendExpanded && (
+              <View className="bg-surface rounded-xl p-4 border border-border mb-6">
+                <Text className="text-textSecondary text-sm mb-3">
+                  These games are hidden from friends' collections and won't return on sync.
+                </Text>
+                {allRemovedFriendEntries.map(({ username, game }) => {
+                  const uri = game.thumbnail?.startsWith('//')
+                    ? `https:${game.thumbnail}`
+                    : game.thumbnail ?? '';
+                  return (
+                    <View
+                      key={`${username}-${game.bggId}`}
+                      style={{
+                        flexDirection: 'row', alignItems: 'center',
+                        paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#2A2A2A',
+                      }}
+                    >
+                      {uri ? (
+                        <Image source={{ uri }} style={{ width: 40, height: 40, borderRadius: 6, marginRight: 10 }} resizeMode="cover" />
+                      ) : (
+                        <View style={{ width: 40, height: 40, borderRadius: 6, backgroundColor: '#262626', marginRight: 10, alignItems: 'center', justifyContent: 'center' }}>
+                          <Text style={{ fontSize: 18 }}>🎲</Text>
+                        </View>
+                      )}
+                      <View style={{ flex: 1 }}>
+                        <Text className="text-textSecondary text-sm" numberOfLines={1}>{game.title}</Text>
+                        <Text className="text-textMuted text-xs">{username}</Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => restoreFriendGame(username, game.bggId)}
+                        style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#2A2A2A', marginLeft: 8 }}
+                      >
+                        <Text className="text-primary text-xs font-semibold">Restore</Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+              </View>
+              )}
             </>
           )}
 

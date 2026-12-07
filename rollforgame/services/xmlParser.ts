@@ -14,6 +14,18 @@ const parser = new XMLParser({
     ['item', 'name', 'link', 'poll', 'result', 'results'].includes(name),
 });
 
+export function decodeHtml(str: string): string {
+  return str
+    .replace(/&amp;apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/gi, (_, code) => String.fromCharCode(parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)));
+}
+
 export function complexityLabel(weight: number): ComplexityLabel {
   if (weight < 2.0) return 'Light';
   if (weight < 2.5) return 'Medium Light';
@@ -32,7 +44,7 @@ export function parseCollection(xml: string): BGGCollectionItem[] {
     return {
     objectid: String(item._objectid ?? ''),
     subtype: String(item._subtype ?? 'boardgame'),
-    name: String(nameEl?.['#text'] ?? nameEl ?? ''),
+    name: decodeHtml(String(nameEl?.['#text'] ?? nameEl ?? '')),
     yearpublished: String(item.yearpublished ?? '0'),
     thumbnail: String(item.thumbnail ?? ''),
     image: String(item.image ?? ''),
@@ -68,10 +80,11 @@ export function parseThings(xml: string): BGGThingItem[] {
     const names: string[] = (item.name ?? []).map((n: any) =>
       String(n._value ?? n ?? '')
     );
-    const primaryName =
+    const primaryName = decodeHtml(
       (item.name ?? []).find((n: any) => n._type === 'primary')?._value ??
       names[0] ??
-      '';
+      ''
+    );
 
     return {
       id: String(item._id ?? ''),

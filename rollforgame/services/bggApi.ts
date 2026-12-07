@@ -27,6 +27,10 @@ async function fetchBGG(url: string): Promise<string> {
   if (response.status === 401) {
     throw new Error('BGG authentication failed — check your BGG token');
   }
+  if (/<errors>/i.test(text)) {
+    const match = text.match(/<message>([^<]+)<\/message>/i);
+    throw new Error(match ? match[1] : 'BGG returned an error');
+  }
   return text;
 }
 
@@ -150,6 +154,7 @@ export function mergeCollectionWithDetails(
       parentGameId: parentLink?.id,
       parentGameTitle: parentLink?.value,
       expansionIds: expansionLinks,
+      mechanisms: thing?.links.filter((l) => l.type === 'boardgamemechanic').map((l) => l.value) ?? [],
       enabled: existing?.enabled ?? true,
       source,
       friendUsername,

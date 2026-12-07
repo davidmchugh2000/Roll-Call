@@ -23,10 +23,14 @@ type FriendEntry = {
 
 type FriendsStore = {
   friends: FriendEntry[];
+  removedFriendGames: Record<string, GameEntry[]>;
   addFriend: (username: string) => Promise<void>;
   removeFriend: (username: string) => void;
   toggleFriend: (username: string) => void;
   toggleFriendGame: (username: string, bggId: string) => void;
+  removeFriendGame: (username: string, bggId: string) => void;
+  restoreFriendGame: (username: string, bggId: string) => Promise<void>;
+  setAllFriendGamesEnabled: (username: string, enabled: boolean) => Promise<void>;
   syncFriend: (username: string, force?: boolean) => Promise<void>;
   syncAllFriends: () => Promise<void>;
   getAllFriendGames: () => GameEntry[];
@@ -34,15 +38,21 @@ type FriendsStore = {
 };
 
 const FRIENDS_KEY = '@rfg/friends';
+const REMOVED_FRIEND_GAMES_KEY = '@rfg/removedFriendGames';
 
 export const useFriendsStore = create<FriendsStore>((set, get) => ({
   friends: [],
+  removedFriendGames: {},
 
   loadFriends: async () => {
-    const raw = await AsyncStorage.getItem(FRIENDS_KEY);
+    const [raw, removedRaw] = await Promise.all([
+      AsyncStorage.getItem(FRIENDS_KEY),
+      AsyncStorage.getItem(REMOVED_FRIEND_GAMES_KEY),
+    ]);
     if (!raw) return;
 
     const saved: { username: string; enabled: boolean }[] = JSON.parse(raw);
+    const removedFriendGames: Record<string, GameEntry[]> = removedRaw ? JSON.parse(removedRaw) : {};
     const friends: FriendEntry[] = [];
 
     for (const { username, enabled } of saved) {
@@ -56,7 +66,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
       });
     }
 
-    set({ friends });
+    set({ friends, removedFriendGames });
   },
 
   addFriend: async (username) => {
@@ -73,7 +83,15 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     };
     set({ friends: [...get().friends, newFriend] });
     await persistFriendsList(get().friends);
-    await get().syncFriend(username, true);
+    try {
+      await get().syncFriend(username, true);
+    } catch (err) {
+      // Username invalid or network failed — roll back
+      const friends = get().friends.filter((f) => f.username !== username);
+      set({ friends });
+      await persistFriendsList(friends);
+      throw err;
+    }
   },
 
   removeFriend: async (username) => {
@@ -88,6 +106,47 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     );
     set({ friends });
     await persistFriendsList(friends);
+  },
+
+  removeFriendGame: async (username, bggId) => {
+    const friend = get().friends.find((f) => f.username === username);
+    const game = friend?.games.find((g) => g.bggId === bggId);
+    const prevRemoved = get().removedFriendGames[username] ?? [];
+    const removedFriendGames = {
+      ...get().removedFriendGames,
+      [username]: game ? [...prevRemoved.filter((g) => g.bggId !== bggId), game] : prevRemoved,
+    };
+    const friends = get().friends.map((f) => {
+      if (f.username !== username) return f;
+      return { ...f, games: f.games.filter((g) => g.bggId !== bggId) };
+    });
+    set({ friends, removedFriendGames });
+    const updated = friends.find((f) => f.username === username);
+    await Promise.all([
+      updated ? saveFriendCollection(username, updated.games) : Promise.resolve(),
+      AsyncStorage.setItem(REMOVED_FRIEND_GAMES_KEY, JSON.stringify(removedFriendGames)),
+    ]);
+  },
+
+  restoreFriendGame: async (username, bggId) => {
+    const removed = get().removedFriendGames[username] ?? [];
+    const removedFriendGames = {
+      ...get().removedFriendGames,
+      [username]: removed.filter((g) => g.bggId !== bggId),
+    };
+    set({ removedFriendGames });
+    await AsyncStorage.setItem(REMOVED_FRIEND_GAMES_KEY, JSON.stringify(removedFriendGames));
+    await get().syncFriend(username, true);
+  },
+
+  setAllFriendGamesEnabled: async (username, enabled) => {
+    const friends = get().friends.map((f) => {
+      if (f.username !== username) return f;
+      return { ...f, games: f.games.map((g) => ({ ...g, enabled })) };
+    });
+    set({ friends });
+    const friend = friends.find((f) => f.username === username);
+    if (friend) await saveFriendCollection(username, friend.games);
   },
 
   toggleFriendGame: async (username, bggId) => {
@@ -120,7 +179,9 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
       ]);
       const allItems = [...baseItems, ...expansionItems];
       const thingDetails = await fetchThingDetails(allItems.map((i) => i.objectid));
-      const games = mergeCollectionWithDetails(allItems, thingDetails, 'friend', username);
+      const removedIds = new Set((get().removedFriendGames[username] ?? []).map((g) => g.bggId));
+      const games = mergeCollectionWithDetails(allItems, thingDetails, 'friend', username)
+        .filter((g) => !removedIds.has(g.bggId));
 
       await saveFriendCollection(username, games);
       set({
@@ -130,12 +191,13 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
             : f
         ),
       });
-    } catch {
+    } catch (err) {
       set({
         friends: get().friends.map((f) =>
           f.username === username ? { ...f, fetchStatus: 'error' } : f
         ),
       });
+      throw err;
     }
   },
 
@@ -146,9 +208,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   },
 
   getAllFriendGames: () => {
-    return get()
-      .friends.filter((f) => f.enabled)
-      .flatMap((f) => f.games);
+    return get().friends.filter((f) => f.enabled).flatMap((f) => f.games);
   },
 }));
 

@@ -5,7 +5,6 @@ import {
   FlatList,
   TextInput,
   TouchableOpacity,
-  Switch,
   Alert,
   ActivityIndicator,
   Image,
@@ -24,8 +23,9 @@ export default function FriendsScreen() {
   const friends = useFriendsStore((s) => s.friends);
   const addFriend = useFriendsStore((s) => s.addFriend);
   const removeFriend = useFriendsStore((s) => s.removeFriend);
-  const toggleFriend = useFriendsStore((s) => s.toggleFriend);
   const toggleFriendGame = useFriendsStore((s) => s.toggleFriendGame);
+  const setAllFriendGamesEnabled = useFriendsStore((s) => s.setAllFriendGamesEnabled);
+  const removeFriendGame = useFriendsStore((s) => s.removeFriendGame);
   const syncFriend = useFriendsStore((s) => s.syncFriend);
 
   const [input, setInput] = useState('');
@@ -153,14 +153,6 @@ export default function FriendsScreen() {
                   )}
                 </TouchableOpacity>
 
-                {/* Include in roll toggle */}
-                <Switch
-                  value={item.enabled}
-                  onValueChange={() => toggleFriend(item.username)}
-                  trackColor={{ false: '#262626', true: '#06B6D4' }}
-                  thumbColor="#fff"
-                />
-
                 {/* Remove */}
                 <TouchableOpacity onPress={() => handleRemove(item.username)} className="ml-3">
                   <Text className="text-danger text-lg">✕</Text>
@@ -171,7 +163,8 @@ export default function FriendsScreen() {
               {baseGames.length > 0 && (
                 <TouchableOpacity
                   onPress={() => toggleExpanded(item.username)}
-                  className="flex-row items-center justify-center py-2"
+                  className="flex-row items-center justify-center"
+                  style={{ paddingVertical: 12 }}
                 >
                   <Text className="text-primary text-xs font-semibold mr-1">
                     {isExpanded ? 'Hide games' : `View ${baseGames.length} games`}
@@ -183,6 +176,12 @@ export default function FriendsScreen() {
               {/* Expanded game list */}
               {isExpanded && (
                 <View className="mt-1">
+                  <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 6 }}>
+                    <ToggleSwitch
+                      value={item.games.length > 0 && item.games.every((g) => g.enabled)}
+                      onValueChange={() => setAllFriendGamesEnabled(item.username, !item.games.every((g) => g.enabled))}
+                    />
+                  </View>
                   {baseGames.length > 6 && (
                     <TextInput
                       className="bg-surface text-textPrimary rounded-xl px-4 py-2 mb-2 border border-border text-sm"
@@ -198,7 +197,9 @@ export default function FriendsScreen() {
                     <FriendGameRow
                       key={game.bggId}
                       game={game}
+                      username={item.username}
                       onToggle={() => toggleFriendGame(item.username, game.bggId)}
+                      onRemove={() => removeFriendGame(item.username, game.bggId)}
                     />
                   ))}
                   {filtered.length === 0 && (
@@ -214,9 +215,21 @@ export default function FriendsScreen() {
   );
 }
 
-function FriendGameRow({ game, onToggle }: { game: GameEntry; onToggle: () => void }) {
+function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry; username: string; onToggle: () => void; onRemove: () => void }) {
   const uri = thumbUri(game.thumbnail);
   const router = useRouter();
+
+  const handleRemove = () => {
+    Alert.alert(
+      'Remove Game',
+      `Remove "${game.title}" from ${username}'s games?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: onRemove },
+      ]
+    );
+  };
+
   return (
     <View
       style={{
@@ -228,7 +241,7 @@ function FriendGameRow({ game, onToggle }: { game: GameEntry; onToggle: () => vo
         borderWidth: 1,
         borderColor: '#2A2A2A',
         overflow: 'hidden',
-        opacity: game.enabled ? 1 : 0.5,
+        opacity: game.enabled ? 1 : 0.45,
       }}
     >
       <TouchableOpacity
@@ -252,14 +265,35 @@ function FriendGameRow({ game, onToggle }: { game: GameEntry; onToggle: () => vo
           </Text>
         </View>
       </TouchableOpacity>
-      <View style={{ justifyContent: 'center', alignSelf: 'center', paddingRight: 8 }}>
-        <Switch
-          value={game.enabled}
-          onValueChange={onToggle}
-          trackColor={{ false: '#262626', true: '#06B6D4' }}
-          thumbColor="#fff"
-        />
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 10, gap: 10 }}>
+        <ToggleSwitch value={game.enabled} onValueChange={onToggle} />
+        <TouchableOpacity onPress={handleRemove} style={{ padding: 6 }}>
+          <Text style={{ color: '#EF4444', fontSize: 14 }}>✕</Text>
+        </TouchableOpacity>
       </View>
     </View>
+  );
+}
+
+function ToggleSwitch({ value, onValueChange }: { value: boolean; onValueChange: () => void }) {
+  return (
+    <TouchableOpacity
+      onPress={onValueChange}
+      activeOpacity={0.8}
+      style={{
+        width: 42, height: 24, borderRadius: 12,
+        backgroundColor: value ? '#06B6D4' : '#2A2A2A',
+        justifyContent: 'center',
+        paddingHorizontal: 2,
+      }}
+    >
+      <View
+        style={{
+          width: 20, height: 20, borderRadius: 10,
+          backgroundColor: '#fff',
+          alignSelf: value ? 'flex-end' : 'flex-start',
+        }}
+      />
+    </TouchableOpacity>
   );
 }
