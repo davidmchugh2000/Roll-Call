@@ -15,6 +15,7 @@ import { getCatalogGame } from '@/services/search';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { DealsSection } from '@/components/DealsSection';
+import { ShareGameButton } from '@/components/ShareGameButton';
 import { InfoChip } from '@/components/InfoChip';
 import { PlayerCountCard } from '@/components/PlayerCountCard';
 import { ComplexityChip } from '@/components/ComplexityChip';
@@ -179,9 +180,12 @@ export default function GameScreen() {
         )}
 
         <View className="px-4 py-5">
-          <TouchableOpacity onPress={() => router.back()} className="bg-surfaceAlt rounded-full px-4 py-2 self-start mb-4">
-            <Text className="text-textSecondary font-semibold">← Back</Text>
-          </TouchableOpacity>
+          <View className="flex-row items-center justify-between mb-4">
+            <TouchableOpacity onPress={() => router.back()} className="bg-surfaceAlt rounded-full px-4 py-2">
+              <Text className="text-textSecondary font-semibold">← Back</Text>
+            </TouchableOpacity>
+            <ShareGameButton name={name} id={id} size={22} />
+          </View>
 
           <Heading className="text-textPrimary text-2xl mb-0.5">{name}</Heading>
           <View className="flex-row flex-wrap items-center mb-4" style={{ gap: 8 }}>

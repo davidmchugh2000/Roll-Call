@@ -41,6 +41,7 @@ import { IconButton } from '@/components/IconButton';
 import { TimeRangeSlider } from '@/components/TimeRangeSlider';
 import { FirstSyncProgress, InlineSetup } from '@/components/Onboarding';
 import { Roll3Sheet } from '@/components/Roll3Sheet';
+import { ShareGameButton } from '@/components/ShareGameButton';
 
 const ALL_COMPLEXITY_LABELS: ComplexityLabel[] = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
@@ -669,12 +670,16 @@ export default function RollScreen() {
                 transform: [{ scale: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }) }],
               }}
             >
-              <ResultCard
-                game={result}
-                playerCount={playerCount}
-                addOn={addOn}
-                onPress={() => router.push(`/game/${result.bggId}`)}
-              />
+              <View>
+                <ResultCard
+                  game={result}
+                  playerCount={playerCount}
+                  addOn={addOn}
+                  onPress={() => router.push(`/game/${result.bggId}`)}
+                />
+                {/* A sibling, not inside the card, so a screen reader reaches it. */}
+                <ShareGameButton name={result.title} id={result.bggId} style={{ position: 'absolute', top: 6, right: 6 }} />
+              </View>
               {pool.length > 1 && (
                 <TouchableOpacity
                   onPress={() => handleRoll(true)}
@@ -729,7 +734,7 @@ function ResultCard({
       {/* Info */}
       <View style={{ flex: 1, padding: 12, justifyContent: 'space-between' }}>
         <View>
-          <Heading style={{ color: c.textPrimary, fontSize: 15, marginBottom: 2 }} numberOfLines={2}>
+          <Heading style={{ color: c.textPrimary, fontSize: 15, marginBottom: 2, paddingRight: 28 }} numberOfLines={2}>
             {game.title}
           </Heading>
           {game.yearPublished > 0 && (

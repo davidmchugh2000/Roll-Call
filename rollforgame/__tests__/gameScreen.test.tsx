@@ -125,6 +125,17 @@ afterEach(async () => {
 });
 
 describe('game page for a searched game', () => {
+  it('shares the game from the header', async () => {
+    const { Share } = jest.requireActual('react-native');
+    const spy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    const tree = await render();
+    await act(async () => {
+      tree.root.findAll((n) => n.props.accessibilityLabel === 'Share Catan' && typeof n.props.onPress === 'function')[0].props.onPress();
+    });
+    expect(spy).toHaveBeenCalledWith({ message: expect.stringContaining('Tonight: Catan\nhttps://boardgamegeek.com/boardgame/13') });
+    spy.mockRestore();
+  });
+
   it('shows player counts, BGG best count, time, complexity and deals', async () => {
     const text = textOf(await render());
     expect(text).toContain('Catan');

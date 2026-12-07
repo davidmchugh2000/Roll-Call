@@ -250,6 +250,18 @@ describe('Roll screen', () => {
       expect(textOf(tree!)).toContain('Catan');
     });
 
+    it('the result card has a share button', async () => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+      const { Share } = jest.requireActual('react-native');
+      const spy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+      await render();
+      await act(() => pressable(tree!, (l) => /Roll 🎲/.test(l)).props.onPress());
+      const share = tree!.root.findAll((n) => /^Share Game [12]$/.test(n.props.accessibilityLabel ?? '') && n.props.onPress)[0];
+      await act(() => share.props.onPress());
+      expect(spy).toHaveBeenCalledWith({ message: expect.stringMatching(/^Tonight: Game [12]\n/) });
+      spy.mockRestore();
+    });
+
     it('is hidden with fewer than two games to pick from', async () => {
       useCollectionStore.setState({ games: [game('1')] });
       await render();
