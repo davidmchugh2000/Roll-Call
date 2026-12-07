@@ -23,6 +23,13 @@ export default function TabLayout() {
       }}
     >
       <Tabs.Screen
+        name="search"
+        options={{
+          title: 'Search',
+          tabBarIcon: ({ focused }) => <TabIcon emoji="🔎" focused={focused} />,
+        }}
+      />
+      <Tabs.Screen
         name="index"
         options={{
           title: 'Roll',
