@@ -29,6 +29,16 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] Flipping the switch and going back to a catalog page changes the numbers and can reorder the list (cheapest by the shown price, after in-stock and home-country stores)
 - [ ] The choice is still there after force-quitting and reopening the app
 
+## Deals: stores in my country
+- [ ] Settings > Deals has an "Only stores in my country" switch under "Prices include shipping", on by default
+- [ ] On: a popular game shows only stores in your country (the "Store in XX" line), plus a small grey "Show N stores abroad" under the list (no link if nothing is hidden)
+- [ ] Tapping "Show N stores abroad" adds the foreign stores to the list; leaving the page and coming back hides them again, and the Settings switch is still on
+- [ ] A game that only foreign stores sell says "No stores in <your country> have this game" with the same link, and the link shows them
+- [ ] Off: stores abroad are listed (after the ones in your country) and there is no link
+- [ ] The switch keeps its position after force-quitting and reopening the app
+- [ ] Euro phone: stores in other euro countries count as yours (a guess)
+- [ ] The Deals section still looks uncluttered: no extra buttons or chips besides the one grey link
+
 ## Offline and cache
 - [ ] Airplane mode: a game you viewed before still opens with cached details
 - [ ] Airplane mode: a game you never viewed shows the error message and Retry, not an endless spinner
