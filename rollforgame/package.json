@@ -47,7 +47,8 @@
     "testPathIgnorePatterns": [
       "/node_modules/",
       "/ios/",
-      "/android/"
+      "/android/",
+      "/__tests__/helpers/"
     ]
   }
 }

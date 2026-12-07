@@ -5,6 +5,7 @@ import {
   fetchExpansions,
   fetchThingDetails,
   mergeCollectionWithDetails,
+  hasAllDetails,
 } from '@/services/bggApi';
 import { filterGames } from '@/services/rollFilter';
 import {
@@ -107,6 +108,13 @@ export const useCollectionStore = create<CollectionStore>((set, get) => ({
       const ids = allItems.map((i) => i.objectid);
       const thingDetails = await fetchThingDetails(ids);
 
+      // Never replace a good collection with an empty one: BGG sometimes
+      // answers with an empty list while it is having problems.
+      if (allItems.length === 0 && existingMap.size > 0) {
+        throw new Error('BGG returned an empty collection. Keeping your saved games.');
+      }
+      const detailsComplete = hasAllDetails(ids, thingDetails, existingMap);
+
       const blacklistSet = new Set(get().blacklistedIds);
       const games = mergeCollectionWithDetails(
         allItems,
@@ -121,7 +129,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => ({
           enabled: enabledStates[g.bggId] ?? g.enabled,
         }));
 
-      await saveCollection(username, games);
+      await saveCollection(username, games, detailsComplete);
       set({ games, fetchStatus: 'success', lastUpdated: Date.now() });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';

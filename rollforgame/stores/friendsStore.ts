@@ -6,6 +6,7 @@ import {
   fetchExpansions,
   fetchThingDetails,
   mergeCollectionWithDetails,
+  hasAllDetails,
 } from '@/services/bggApi';
 import {
   saveFriendCollection,
@@ -119,10 +120,16 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
         fetchExpansions(username),
       ]);
       const allItems = [...baseItems, ...expansionItems];
-      const thingDetails = await fetchThingDetails(allItems.map((i) => i.objectid));
-      const games = mergeCollectionWithDetails(allItems, thingDetails, 'friend', username);
+      const existing = get().friends.find((f) => f.username === username)?.games ?? [];
+      const existingMap = new Map(existing.map((g) => [g.bggId, g]));
+      if (allItems.length === 0 && existingMap.size > 0) {
+        throw new Error('BGG returned an empty collection. Keeping saved games.');
+      }
+      const ids = allItems.map((i) => i.objectid);
+      const thingDetails = await fetchThingDetails(ids);
+      const games = mergeCollectionWithDetails(allItems, thingDetails, 'friend', username, existingMap);
 
-      await saveFriendCollection(username, games);
+      await saveFriendCollection(username, games, hasAllDetails(ids, thingDetails, existingMap));
       set({
         friends: get().friends.map((f) =>
           f.username === username

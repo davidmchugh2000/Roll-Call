@@ -14,9 +14,22 @@ const KEYS = {
 
 const STALE_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-export async function saveCollection(username: string, games: GameEntry[]): Promise<void> {
+/**
+ * Saves the collection. Pass markFresh=false when the data is incomplete
+ * (e.g. some /thing batches failed) so the next launch syncs again instead of
+ * keeping half-filled entries for 24h.
+ */
+export async function saveCollection(
+  username: string,
+  games: GameEntry[],
+  markFresh = true
+): Promise<void> {
   await AsyncStorage.setItem(KEYS.collection(username), JSON.stringify(games));
-  await AsyncStorage.setItem(KEYS.collectionTimestamp(username), Date.now().toString());
+  if (markFresh) {
+    await AsyncStorage.setItem(KEYS.collectionTimestamp(username), Date.now().toString());
+  } else {
+    await AsyncStorage.removeItem(KEYS.collectionTimestamp(username));
+  }
 }
 
 export async function loadCollection(username: string): Promise<GameEntry[] | null> {
@@ -37,9 +50,17 @@ export async function getCollectionAge(username: string): Promise<number | null>
   return Date.now() - parseInt(ts, 10);
 }
 
-export async function saveFriendCollection(username: string, games: GameEntry[]): Promise<void> {
+export async function saveFriendCollection(
+  username: string,
+  games: GameEntry[],
+  markFresh = true
+): Promise<void> {
   await AsyncStorage.setItem(KEYS.friendCollection(username), JSON.stringify(games));
-  await AsyncStorage.setItem(KEYS.friendTimestamp(username), Date.now().toString());
+  if (markFresh) {
+    await AsyncStorage.setItem(KEYS.friendTimestamp(username), Date.now().toString());
+  } else {
+    await AsyncStorage.removeItem(KEYS.friendTimestamp(username));
+  }
 }
 
 export async function loadFriendCollection(username: string): Promise<GameEntry[] | null> {
