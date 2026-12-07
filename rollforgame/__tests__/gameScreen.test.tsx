@@ -194,6 +194,13 @@ describe('game page for a searched game', () => {
     expect(card.props.accessibilityLabel).toBe('2 to 6 players. Best with 4. Recommended with 3 to 5.');
   });
 
+  it('shows placeholder blocks, not a spinner, while details load (P6)', async () => {
+    detailsMock.mockReturnValue(new Promise(() => undefined));
+    const tree = await render();
+    expect(tree.root.findAll((n) => n.props.testID === 'game-details-skeleton' && n.props.accessibilityLabel === 'Loading game details').length).toBeGreaterThan(0);
+    expect(tree.root.findAll((n) => (n as { type?: unknown }).type === 'ActivityIndicator')).toHaveLength(0);
+  });
+
   it('offers Retry when BGG fails and nothing is saved', async () => {
     detailsMock.mockRejectedValue(new CatalogDetailsError('x', 'failed'));
     const tree = await render();

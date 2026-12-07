@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Linking, ScrollView, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Image, Linking, ScrollView, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -14,6 +14,7 @@ import { formatAge } from '@/services/deviceCache';
 import { getCatalogGame } from '@/services/search';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
+import { GameDetailsSkeleton } from '@/components/Skeleton';
 import { DealsSection } from '@/components/DealsSection';
 import { ShareGameButton } from '@/components/ShareGameButton';
 import { InfoChip } from '@/components/InfoChip';
@@ -180,7 +181,7 @@ export default function GameScreen() {
           <Image source={{ uri: image }} className="w-full h-56" resizeMode="cover" />
         ) : (
           <View className="w-full h-56 bg-surface items-center justify-center">
-            {load.status === 'loading' && !local ? <ActivityIndicator color={theme.colors.primary} /> : <Text className="text-5xl">🎲</Text>}
+            {load.status === 'loading' && !local ? null : <Text className="text-5xl">🎲</Text>}
           </View>
         )}
 
@@ -226,6 +227,8 @@ export default function GameScreen() {
               </Text>
             </TouchableOpacity>
           )}
+
+          {!hasFacts && load.status === 'loading' && <GameDetailsSkeleton />}
 
           {hasFacts && (
             <View className="mb-5">

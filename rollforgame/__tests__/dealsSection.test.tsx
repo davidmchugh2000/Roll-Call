@@ -74,11 +74,15 @@ async function render(): Promise<ReactTestRenderer> {
 describe('DealsSection states', () => {
   beforeEach(() => getPricesMock.mockReset());
 
-  it('shows a spinner while loading', async () => {
+  it('shows placeholder rows while loading (P6)', async () => {
     getPricesMock.mockReturnValue(new Promise(() => undefined));
-    const text = textOf(await render());
+    const tree = await render();
+    const text = textOf(tree);
     expect(text).toContain('Deals');
     expect(text).not.toContain('Retry');
+    const skeleton = tree.root.findAll((n) => n.props.testID === 'deals-skeleton' && n.props.accessibilityLabel)[0];
+    expect(skeleton.props.accessibilityLabel).toBe('Loading prices');
+    expect(tree.root.findAll((n) => (n as { type?: unknown }).type === 'ActivityIndicator')).toHaveLength(0);
   });
 
   it('shows prices when loaded', async () => {

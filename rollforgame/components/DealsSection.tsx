@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Linking, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Linking, Text, TouchableOpacity, View } from 'react-native';
 import {
   dealPrice,
   abroadCount,
@@ -26,6 +26,7 @@ import { useAppTheme } from '@/theme/useAppTheme';
 import type { ThemeColors } from '@/theme/themes';
 import { cardShape } from '@/components/Themed';
 import { EmptyState } from '@/components/EmptyState';
+import { DealsSkeleton } from '@/components/Skeleton';
 
 const STOCK_LABEL: Record<StockStatus, { text: string; color: (c: ThemeColors) => string }> = {
   in_stock: { text: 'In stock', color: (c) => c.success },
@@ -153,11 +154,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
         ) : null}
       </View>
 
-      {state.status === 'loading' && (
-        <View className="bg-surface border-border py-6 items-center" style={cardShape(theme)}>
-          <ActivityIndicator color={theme.colors.primary} />
-        </View>
-      )}
+      {state.status === 'loading' && <DealsSkeleton />}
 
       {state.status === 'error' && (
         <View className="bg-surface border-border p-4 items-center" style={cardShape(theme)}>
