@@ -7,6 +7,7 @@ import {
   deviceRegion,
   formatPrice,
   getPrices,
+  isSvgUrl,
   mainItemUrl,
   regionLabel,
   PricesError,
@@ -86,7 +87,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
             className="rounded-lg px-2 py-1"
             style={{ backgroundColor: '#F5F5F5' }}
           >
-            {state.info.logo && !logoFailed ? (
+            {state.info.logo && !isSvgUrl(state.info.logo) && !logoFailed ? (
               <Image
                 source={{ uri: state.info.logo }}
                 style={{ width: 120, height: 24 }}

@@ -360,6 +360,16 @@ export function bestDeals(info: PriceInfo, languages: string[], limit = 5): Deal
     .slice(0, limit);
 }
 
+/**
+ * True when a logo URL is an SVG (path ends in .svg, query string and fragment
+ * ignored). React Native's Image cannot draw SVG and does not call onError for
+ * it, so the Deals header shows the site name as text instead.
+ */
+export function isSvgUrl(url: string): boolean {
+  const path = url.split(/[?#]/, 1)[0];
+  return /\.svg$/i.test(path);
+}
+
 /** The item page to send people to for "see all prices". */
 export function mainItemUrl(info: PriceInfo, deals: Deal[]): string {
   return deals[0]?.itemUrl ?? info.items.find((i) => i.offers.length)?.url ?? info.items[0]?.url ?? info.siteUrl;

@@ -10,6 +10,7 @@ Based on PR #2 (claude/project-thread-2m5tjl), which is based on PR #1.
 - Search tab's online BGG fallback fails fast (8 s, no retries; searchGames options)
 - Manual device checklist (docs/device-checklist.md)
 - Search ranking: a title within a typo of the whole query ("catann" -> Catan) outranks longer titles that contain it
+- Deals header shows the site name as text when BoardGamePrices' logo is an SVG (RN Image cannot draw it)
 
 ## Left
 - Rebase onto David's real 1.1 code once it is committed (do NOT re-implement 1.1; a discarded draft is in project files roadmap-thread/phase0-reimpl-draft.bundle)

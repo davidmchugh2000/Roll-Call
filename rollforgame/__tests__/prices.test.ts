@@ -6,6 +6,7 @@ import {
   stockStatus,
   parsePriceResponse,
   bestDeals,
+  isSvgUrl,
   mainItemUrl,
   formatPrice,
   countryFlag,
@@ -394,6 +395,23 @@ describe('bestDeals', () => {
     expect(mainItemUrl(info, deals)).toContain('/item/show/949/catan');
     expect(mainItemUrl({ ...info, items: [] }, [])).toBe('https://boardgameprices.com');
   });
+});
+
+describe('isSvgUrl', () => {
+  it.each([
+    'https://boardgameprices.com/img/logo.svg',
+    'https://boardgameprices.com/img/logo.SVG',
+    'https://boardgameprices.com/img/logo.svg?v=3',
+    'https://boardgameprices.com/img/logo.svg#top',
+  ])('detects %s', (url) => expect(isSvgUrl(url)).toBe(true));
+
+  it.each([
+    'https://boardgameprices.com/img/meeple-logo-US.png',
+    'https://boardgameprices.com/img/logo.jpg?format=svg',
+    'https://boardgameprices.com/svg/logo.png',
+    'https://boardgameprices.com/img/logo.svgz',
+    '',
+  ])('does not flag %s', (url) => expect(isSvgUrl(url)).toBe(false));
 });
 
 describe('countryFlag', () => {

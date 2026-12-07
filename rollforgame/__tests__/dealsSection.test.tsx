@@ -103,3 +103,23 @@ describe('DealsSection states', () => {
     expect(text).toContain('$44.99');
   });
 });
+
+describe('DealsSection logo', () => {
+  beforeEach(() => getPricesMock.mockReset());
+  const logoImages = (tree: ReactTestRenderer) =>
+    tree.root.findAll((n) => typeof n.props.source?.uri === 'string' && n.props.source.uri.includes('logo'));
+
+  it('shows a png logo as an image', async () => {
+    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    const tree = await render();
+    expect(logoImages(tree).length).toBeGreaterThan(0);
+  });
+
+  it('shows the site name as text for an svg logo, which Image cannot draw', async () => {
+    const svg = { ...info, logo: 'https://boardgameprices.com/img/logo.svg?v=2', sitename: 'BoardGamePrices' };
+    getPricesMock.mockResolvedValue({ value: svg, savedAt: Date.now(), stale: false });
+    const tree = await render();
+    expect(logoImages(tree)).toHaveLength(0);
+    expect(textOf(tree)).toContain('BoardGamePrices');
+  });
+});
