@@ -1,6 +1,7 @@
 import React from 'react';
 import { DealsSection } from '@/components/DealsSection';
 import { getPrices, parsePriceResponse, PricesError, type PriceInfo } from '@/services/prices';
+import { useSettingsStore } from '@/stores/settingsStore';
 import { rawPrices } from './helpers/pricesFixture';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -121,5 +122,68 @@ describe('DealsSection logo', () => {
     const tree = await render();
     expect(logoImages(tree)).toHaveLength(0);
     expect(textOf(tree)).toContain('BoardGamePrices');
+  });
+});
+
+describe('DealsSection price mode', () => {
+  beforeEach(() => {
+    getPricesMock.mockReset();
+    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+  });
+  afterEach(() => useSettingsStore.setState({ dealPriceMode: 'withShipping' }));
+
+  /** The deal rows, in order, as "<big number><second line>...". */
+  const rows = (tree: ReactTestRenderer) =>
+    textOf(tree)
+      .split('Shop →')
+      .slice(0, -1)
+      .map((r) => r.replace(/^Deals/, '').replace(/ · .*$/, ''));
+
+  // Fixture, US stores in stock: $39.99 + $5.00 = $44.99; $43.99 + $6.90 = $50.89;
+  // $39.99 with unknown shipping. Then a CA store and a stock-unknown one.
+  it('headlines the total with the product + shipping breakdown underneath', async () => {
+    useSettingsStore.setState({ dealPriceMode: 'withShipping' });
+    expect(rows(await render()).slice(0, 3)).toEqual([
+      '$39.99+ shipping',
+      '$44.99$39.99 + $5.00 shipping',
+      '$50.89$43.99 + $6.90 shipping',
+    ]);
+  });
+
+  it('headlines the product price with the total underneath', async () => {
+    useSettingsStore.setState({ dealPriceMode: 'withoutShipping' });
+    expect(rows(await render()).slice(0, 3)).toEqual([
+      '$39.99$44.99 incl. shipping',
+      '$39.99shipping unknown',
+      '$43.99$50.89 incl. shipping',
+    ]);
+  });
+
+  it('ranks by the chosen price: a cheaper product with dear shipping moves up when shipping is left out', async () => {
+    const dear = {
+      ...info,
+      items: [
+        {
+          ...info.items[0],
+          offers: [
+            { ...info.items[0].offers[0], total: 40, product: 30, shipping: 10, link: 'https://boardgameprices.com/item/go?a=1' },
+            { ...info.items[0].offers[0], total: 36, product: 35, shipping: 1, link: 'https://boardgameprices.com/item/go?a=2' },
+          ],
+        },
+      ],
+    };
+    getPricesMock.mockResolvedValue({ value: dear, savedAt: Date.now(), stale: false });
+    useSettingsStore.setState({ dealPriceMode: 'withShipping' });
+    expect(rows(await render()).map((r) => r.slice(0, 3))).toEqual(['$36', '$40']);
+    useSettingsStore.setState({ dealPriceMode: 'withoutShipping' });
+    expect(rows(await render()).map((r) => r.slice(0, 3))).toEqual(['$30', '$35']);
+  });
+
+  it('switches when the setting changes', async () => {
+    const tree = await render();
+    expect(textOf(tree)).toContain('$39.99 + $5.00 shipping');
+    await act(async () => useSettingsStore.setState({ dealPriceMode: 'withoutShipping' }));
+    expect(textOf(tree)).toContain('$44.99 incl. shipping');
+    expect(textOf(tree)).not.toContain('$39.99 + $5.00 shipping');
   });
 });

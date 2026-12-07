@@ -3,19 +3,21 @@ import { ActivityIndicator, Image, Linking, Text, TouchableOpacity, View } from 
 import {
   bestDeals,
   countryFlag,
+  dealPriceText,
   deviceLocale,
   deviceRegion,
-  formatPrice,
   getPrices,
   isSvgUrl,
   mainItemUrl,
   regionLabel,
   PricesError,
   type Deal,
+  type DealPriceMode,
   type PriceInfo,
   type StockStatus,
 } from '@/services/prices';
 import { formatAge } from '@/services/deviceCache';
+import { useSettingsStore } from '@/stores/settingsStore';
 
 const STOCK_LABEL: Record<StockStatus, { text: string; color: string }> = {
   in_stock: { text: 'In stock', color: '#10B981' },
@@ -51,6 +53,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
   const locale = useMemo(() => deviceLocale(), []);
   const [state, setState] = useState<State>({ status: 'loading' });
   const [logoFailed, setLogoFailed] = useState(false);
+  const mode = useSettingsStore((s) => s.dealPriceMode);
 
   const load = useCallback(() => {
     let cancelled = false;
@@ -70,8 +73,8 @@ export function DealsSection({ bggId }: { bggId: string }) {
   useEffect(() => load(), [load]);
 
   const deals = useMemo(
-    () => (state.status === 'ready' ? bestDeals(state.info, region.languages, 5, region.destination) : []),
-    [state, region]
+    () => (state.status === 'ready' ? bestDeals(state.info, region.languages, 5, region.destination, mode) : []),
+    [state, region, mode]
   );
 
   return (
@@ -139,6 +142,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
                 deal={deal}
                 currency={state.info.currency}
                 locale={locale}
+                mode={mode}
                 showEdition={deals.some((d) => d.itemId !== deal.itemId)}
               />
             ))
@@ -166,33 +170,30 @@ function DealRow({
   deal,
   currency,
   locale,
+  mode,
   showEdition,
 }: {
   deal: Deal;
   currency: string;
   locale: string;
+  mode: DealPriceMode;
   showEdition: boolean;
 }) {
   const stock = STOCK_LABEL[deal.stock];
-  const shipping =
-    deal.shipping === null
-      ? '+ shipping'
-      : deal.shipping === 0
-        ? 'Free shipping'
-        : `incl. ${formatPrice(deal.shipping, currency, locale)} shipping`;
+  const { main, detail } = dealPriceText(deal, mode, currency, locale);
   const flag = countryFlag(deal.country);
 
   return (
     <TouchableOpacity
       onPress={() => open(deal.link)}
       accessibilityRole="link"
-      accessibilityLabel={`${formatPrice(deal.total, currency, locale)}, ${shipping}, ${stock.text}`}
+      accessibilityLabel={`${main}, ${detail}, ${stock.text}`}
       className="flex-row items-center bg-surface rounded-xl px-4 py-3 mb-2 border border-border"
     >
       <View className="flex-1 pr-3">
-        <Text className="text-textPrimary text-base font-bold">{formatPrice(deal.total, currency, locale)}</Text>
+        <Text className="text-textPrimary text-base font-bold">{main}</Text>
         <Text className="text-textMuted text-xs mt-0.5">
-          {shipping}
+          {detail}
           {deal.country ? ` · ${flag ? `${flag} ` : ''}Store in ${deal.country}` : ''}
         </Text>
         {showEdition && (
