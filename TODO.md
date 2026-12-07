@@ -6,12 +6,14 @@ Based on PR #2 (claude/project-thread-2m5tjl), which is based on PR #1.
 - Bundled search index (top 20k ranked BGG games, scripts/build-search-index.js, source: recommend.games mirror of BGG ranks dump)
 - Fuzzy as-you-type search (services/search.ts) + Search tab
 - Catalog game page (app/catalog/[id].tsx) with cached BGG details (7 days) and BoardGamePrices deals (cached 3 h)
+- Catalog page shows "In your collection" with a link to /game/[id] for owned games
+- Search tab's online BGG fallback fails fast (8 s, no retries; searchGames options)
+- Manual device checklist (docs/device-checklist.md)
 
 ## Left
 - Rebase onto David's real 1.1 code once it is committed (do NOT re-implement 1.1; a discarded draft is in project files roadmap-thread/phase0-reimpl-draft.bundle)
-- Check on a device: boardgameprices call, their logo, Intl region in Hermes
+- Run docs/device-checklist.md on a device. Includes: boardgameprices call, their logo, Intl region in Hermes
 - `sitename` param is "Roll For Game"; David may want a URL
-- Link catalog page to /game/[id] for games already owned; "Add to collection"
-- Online BGG fallback search is slow to fail offline (retry loop)
+- "Add to collection" button on the catalog page
 - Settings "Powered by BGG" logo low contrast on dark background
 - Phase 1: CI, delete proxy/
