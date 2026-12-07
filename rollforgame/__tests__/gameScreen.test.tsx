@@ -266,6 +266,26 @@ describe('game page for a custom game', () => {
     alert.mockRestore();
   });
 
+  it('leaves out unknown time and does not mention BGG numbers', async () => {
+    mockParams = { id: 'custom-1' };
+    const noTime = { ...custom, minPlaytime: 0, maxPlaytime: 0 };
+    await act(async () => useCollectionStore.setState({ games: [noTime], gamePrefs: {} }));
+    const text = textOf(await render());
+    expect(text).not.toContain('Unknown');
+    expect(text).not.toContain('Time');
+    expect(text).toContain('None set');
+    expect(text).not.toContain("BGG's numbers");
+  });
+
+  it('shows the preferred play time when the game has none', async () => {
+    mockParams = { id: 'custom-1' };
+    const noTime = { ...custom, minPlaytime: 0, maxPlaytime: 0 };
+    await act(async () =>
+      useCollectionStore.setState({ games: [noTime], gamePrefs: { 'custom-1': { preferredPlaytime: 45 } } })
+    );
+    expect(textOf(await render())).toContain('Time45 min');
+  });
+
   it('says so when the custom game is gone', async () => {
     mockParams = { id: 'custom-9' };
     expect(textOf(await render())).toContain("isn't in your collection anymore");

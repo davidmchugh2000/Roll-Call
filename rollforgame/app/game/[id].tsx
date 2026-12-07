@@ -161,6 +161,16 @@ export default function GameScreen() {
   }
 
   const summary = prefSummary(pref);
+  const isCustom = owned?.source === 'custom';
+  const playersText = formatPlayers(minPlayers, maxPlayers);
+  // Custom games have no BGG data: use the preferred play time if one is set,
+  // and leave out facts we don't know instead of showing "Unknown".
+  const timeText =
+    isCustom && !minPlaytime && !maxPlaytime && pref?.preferredPlaytime
+      ? formatPlaytime(pref.preferredPlaytime, pref.preferredPlaytime)
+      : formatPlaytime(minPlaytime, maxPlaytime);
+  const showPlayers = !(isCustom && playersText === 'Unknown');
+  const showTime = !(isCustom && timeText === 'Unknown');
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
@@ -183,7 +193,7 @@ export default function GameScreen() {
             {year !== 0 && <Text className="text-textMuted text-sm">{year < 0 ? `${-year} BC` : year}</Text>}
             {indexed && <Pill text={`BGG rank #${indexed.rank.toLocaleString()}`} />}
             {isExpansion && <Pill text="Expansion" />}
-            {owned?.source === 'custom' && <Pill text="Custom game" />}
+            {isCustom && <Pill text="Custom game" />}
             {!owned && friendGame?.friendUsername && <Pill text={`${friendGame.friendUsername}'s game`} />}
           </View>
 
@@ -197,10 +207,10 @@ export default function GameScreen() {
 
           {hasFacts && (
             <View className="flex-row flex-wrap mb-5" style={{ gap: 8 }}>
-              <InfoChip label="Players" value={formatPlayers(minPlayers, maxPlayers)} />
+              {showPlayers && <InfoChip label="Players" value={playersText} />}
               {best !== '' && <InfoChip label="Best with" value={best} />}
               {showRecommended && <InfoChip label="Recommended" value={recommended} />}
-              <InfoChip label="Time" value={formatPlaytime(minPlaytime, maxPlaytime)} />
+              {showTime && <InfoChip label="Time" value={timeText} />}
               {weight > 0 && (
                 <InfoChip
                   label="Complexity"
@@ -235,7 +245,7 @@ export default function GameScreen() {
                 <View className="flex-1 pr-3">
                   <Text className="text-textPrimary text-sm font-semibold">Your preferences</Text>
                   <Text className="text-textMuted text-xs mt-0.5" numberOfLines={2}>
-                    {summary || "None set, BGG's numbers are used"}
+                    {summary || (isCustom ? 'None set' : "None set, BGG's numbers are used")}
                   </Text>
                 </View>
                 <Text className="text-link text-sm font-semibold">Edit</Text>
