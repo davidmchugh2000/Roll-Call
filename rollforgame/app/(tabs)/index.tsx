@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -61,6 +61,12 @@ export default function RollScreen() {
   const [rolling, setRolling] = useState(false);
   const [showMechModal, setShowMechModal] = useState(false);
   const [mechSearch, setMechSearch] = useState('');
+  const [errorDismissed, setErrorDismissed] = useState(false);
+
+  // A new sync attempt brings the banner back if that one fails too.
+  useEffect(() => {
+    if (fetchStatus === 'loading') setErrorDismissed(false);
+  }, [fetchStatus]);
 
   const allMechanisms = useMemo(() => {
     const mechs = new Set<string>();
@@ -140,8 +146,8 @@ export default function RollScreen() {
     );
   }
 
-  // BGG fetch failed
-  if (fetchStatus === 'error') {
+  // BGG fetch failed and there is nothing saved to roll from
+  if (fetchStatus === 'error' && !hasAnyGames) {
     return (
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
         <Text className="text-textPrimary text-lg font-semibold mb-2">Could not load collection</Text>
@@ -181,6 +187,31 @@ export default function RollScreen() {
           <Text className="text-textSecondary text-xs mb-4">
             {fetchStatus === 'loading' ? 'Syncing collection…' : 'Pick a game for tonight'}
           </Text>
+
+          {/* Sync failed: keep rolling from saved games, say so quietly */}
+          {fetchStatus === 'error' && !errorDismissed && (
+            <View
+              style={{
+                flexDirection: 'row', alignItems: 'center', gap: 12,
+                backgroundColor: c.surface, ...cardShape(theme), borderColor: c.border,
+                paddingHorizontal: 12, paddingVertical: 8, marginBottom: 12,
+              }}
+            >
+              <Text style={{ flex: 1, color: c.textSecondary, fontSize: 12 }}>
+                Couldn't sync with BGG. Rolling from your saved games.
+              </Text>
+              <TouchableOpacity onPress={() => syncCollection(bggUsername, true)} hitSlop={8}>
+                <Text style={{ color: c.link, fontSize: 12, fontWeight: '600' }}>Retry</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setErrorDismissed(true)}
+                hitSlop={8}
+                accessibilityLabel="Dismiss"
+              >
+                <Text style={{ color: c.textMuted, fontSize: 14 }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Player count */}
           <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">

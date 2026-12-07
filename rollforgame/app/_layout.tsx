@@ -37,46 +37,59 @@ export default function RootLayout() {
     return unsub;
   }, [themeReady]);
 
-  // Resolves once saved friends are loaded, so a refresh never sees an empty list.
-  const friendsLoaded = useRef<Promise<void> | null>(null);
+  // Wait for saved settings, friends and the cached collection before showing
+  // any screen, so existing users never see Roll's "Go to Settings" first.
+  const [dataReady, setDataReady] = useState(false);
+  // The username whose cached collection is loaded (by init or the effect below).
+  const hydratedUser = useRef<string | null>(null);
 
   // Syncs whatever is stale (24 h), in the background: your collection
   // first, then friends one at a time. Both stores guard against overlap.
   async function backgroundRefresh() {
-    await friendsLoaded.current;
     const username = useSettingsStore.getState().bggUsername;
     if (username) await syncCollection(username);
     await useFriendsStore.getState().refreshStaleFriends();
   }
 
-  // On app start: load persisted settings and friends from AsyncStorage.
-  // bggUsername is '' until loadSettings() resolves, so collection hydration
-  // is handled by the [bggUsername] effect below once it becomes available.
+  // On app start: load persisted settings, friends and the cached collection.
   useEffect(() => {
-    friendsLoaded.current = loadFriends();
-    loadSettings().then(() => {
-      if (!useSettingsStore.getState().bggUsername) backgroundRefresh();
-    });
+    async function init() {
+      try {
+        const friendsLoaded = loadFriends();
+        await loadSettings();
+        const username = useSettingsStore.getState().bggUsername;
+        hydratedUser.current = username || null;
+        await Promise.all([friendsLoaded, username ? loadFromCache(username) : null]);
+      } catch {
+        // Unreadable saved data: start with what loaded rather than not at all.
+      } finally {
+        setDataReady(true);
+      }
+    }
+    init();
   }, []);
 
   // Coming back to the app: refresh anything that went stale meanwhile.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') backgroundRefresh();
+      if (state === 'active' && dataReady) backgroundRefresh();
     });
     return () => sub.remove();
-  }, []);
+  }, [dataReady]);
 
-  // Whenever the username becomes available (first load or change), hydrate
-  // the collection from cache then kick off a background sync if stale.
+  // Once ready, and whenever the username changes in Settings: load that
+  // user's cached collection if needed, then sync in the background.
   useEffect(() => {
-    if (bggUsername) {
+    if (!dataReady) return;
+    if (!bggUsername) hydratedUser.current = null;
+    else if (bggUsername !== hydratedUser.current) {
+      hydratedUser.current = bggUsername;
       loadFromCache(bggUsername);
-      backgroundRefresh(); // non-blocking background sync
     }
-  }, [bggUsername]);
+    backgroundRefresh(); // non-blocking background sync
+  }, [dataReady, bggUsername]);
 
-  if (!themeReady || (!fontsLoaded && !fontError)) return null;
+  if (!themeReady || !dataReady || (!fontsLoaded && !fontError)) return null;
 
   return (
     <ThemeRoot>

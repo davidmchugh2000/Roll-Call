@@ -1,0 +1,117 @@
+import React from 'react';
+import RollScreen from '@/app/(tabs)/index';
+import { useCollectionStore } from '@/stores/collectionStore';
+import { useFriendsStore } from '@/stores/friendsStore';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { useFilterStore } from '@/stores/filterStore';
+import { game } from './helpers/fixtures';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock('@miblanchard/react-native-slider', () => ({ Slider: () => null }));
+
+// react-test-renderer comes with jest-expo and has no bundled types.
+type ReactTestInstance = { props: Record<string, any>; children: (ReactTestInstance | string)[] };
+type ReactTestRenderer = {
+  root: { findAll(test: (n: ReactTestInstance) => boolean): ReactTestInstance[] };
+  toJSON(): unknown;
+  unmount(): void;
+};
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { act, create } = require('react-test-renderer') as {
+  act: (fn: () => Promise<void> | void) => Promise<void>;
+  create: (el: React.ReactElement) => ReactTestRenderer;
+};
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function textOf(tree: ReactTestRenderer): string {
+  const out: string[] = [];
+  const walk = (n: unknown) => {
+    if (typeof n === 'string') out.push(n);
+    else if (Array.isArray(n)) n.forEach(walk);
+    else if (n && typeof n === 'object' && 'children' in n) ((n as { children: unknown[] | null }).children ?? []).forEach(walk);
+  };
+  walk(tree.toJSON());
+  return out.join('').replace(/\s+/g, ' ');
+}
+
+const text = (n: ReactTestInstance | string): string => (typeof n === 'string' ? n : n.children.map(text).join(''));
+function pressable(tree: ReactTestRenderer, match: (label: string) => boolean) {
+  const hits = tree.root.findAll((n) => typeof n.props.onPress === 'function' && match(text(n)));
+  return hits[hits.length - 1];
+}
+
+let tree: ReactTestRenderer | null = null;
+async function render() {
+  await act(async () => {
+    tree = create(<RollScreen />);
+  });
+  return tree!;
+}
+
+const collection = useCollectionStore.getState();
+const friendsInitial = useFriendsStore.getState();
+
+beforeEach(() => {
+  useFilterStore.getState().resetFilters();
+  useSettingsStore.setState({ bggUsername: 'me' });
+  useCollectionStore.setState(collection, true);
+  useFriendsStore.setState(friendsInitial, true);
+  useCollectionStore.setState({
+    games: [game('1', { minPlayers: 2, maxPlayers: 4 }), game('2', { minPlayers: 1, maxPlayers: 1 })],
+    fetchStatus: 'success',
+  });
+});
+
+afterEach(async () => {
+  await act(() => tree?.unmount());
+  tree = null;
+});
+
+describe('Roll screen', () => {
+  it('shows the live pool size on the Roll button', async () => {
+    await render();
+    expect(textOf(tree!)).toContain('Roll 🎲 · 2 games');
+    await act(() => useFilterStore.getState().setPlayerCount(3));
+    expect(textOf(tree!)).toContain('Roll 🎲 · 1 game');
+  });
+
+  it('counts a game you and a friend own once', async () => {
+    useFriendsStore.setState({
+      friends: [{
+        username: 'bob', enabled: true, lastUpdated: null, fetchStatus: 'idle',
+        games: [game('1', { source: 'friend', friendUsername: 'bob' }), game('9', { source: 'friend', friendUsername: 'bob' })],
+      }],
+    });
+    await render();
+    expect(textOf(tree!)).toContain('Roll 🎲 · 3 games');
+  });
+
+  it('softens the button with a hint when nothing matches', async () => {
+    await render();
+    await act(() => useFilterStore.getState().setPlayerCount(6));
+    expect(textOf(tree!)).toContain('No matches. Loosen filters');
+    const button = pressable(tree!, (l) => l.includes('No matches'));
+    expect(button.props.disabled).toBe(true);
+  });
+
+  it('shows a dismissible banner over saved games when a sync fails', async () => {
+    useCollectionStore.setState({ fetchStatus: 'error', errorMessage: 'BGG down' });
+    await render();
+    expect(textOf(tree!)).toContain("Couldn't sync with BGG");
+    expect(textOf(tree!)).toContain('Roll 🎲 · 2 games');
+    await act(() => pressable(tree!, (l) => l === '✕').props.onPress());
+    expect(textOf(tree!)).not.toContain("Couldn't sync with BGG");
+  });
+
+  it('keeps the full error screen when nothing is saved', async () => {
+    useCollectionStore.setState({ games: [], fetchStatus: 'error', errorMessage: 'BGG down' });
+    await render();
+    expect(textOf(tree!)).toContain('Could not load collection');
+  });
+});
