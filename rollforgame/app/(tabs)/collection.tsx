@@ -23,6 +23,7 @@ import { byNotPlayedLately, daysAgoText, daysBetween, type PlayLog } from '@/ser
 import { usePlaysStore } from '@/stores/playsStore';
 import type { GameEntry, GamePref, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
+import { EmptyState } from '@/components/EmptyState';
 import { Heading, controlShape, primaryButtonShape } from '@/components/Themed';
 import { Chip } from '@/components/Chip';
 import { IconButton } from '@/components/IconButton';
@@ -203,17 +204,6 @@ export default function CollectionScreen() {
         </View>
       </View>
 
-      {/* Empty state */}
-      {grouped.length === 0 && fetchStatus !== 'loading' && (
-        <View className="flex-1 items-center justify-center px-6">
-          <Text className="text-textSecondary text-center">
-            {bggUsername
-              ? 'No games found. Try refreshing or adjusting your search.'
-              : 'Set your BGG username in Settings to load your collection.'}
-          </Text>
-        </View>
-      )}
-
       {/* Game list */}
       <FlatList
         data={grouped}
@@ -230,6 +220,27 @@ export default function CollectionScreen() {
               accessibilityLabel="Pull to sync your collection"
             />
           ) : undefined
+        }
+        ListEmptyComponent={
+          fetchStatus === 'loading' ? null : !bggUsername ? (
+            <EmptyState
+              icon="person-circle-outline"
+              message="Add your BGG username in Settings to load your collection."
+              action={{ label: 'Go to Settings', onPress: () => router.push('/settings') }}
+            />
+          ) : searching ? (
+            <EmptyState
+              icon="search-outline"
+              message={`No games match “${search.trim()}”.`}
+              action={{ label: 'Clear search', onPress: () => setSearch('') }}
+            />
+          ) : (
+            <EmptyState
+              icon="library-outline"
+              message="No games yet. Pull down to sync your BGG collection."
+              action={{ label: 'Sync now', onPress: handleRefresh, accessibilityLabel: 'Sync your collection now' }}
+            />
+          )
         }
         renderItem={({ item }) => (
           <GameGroup

@@ -22,6 +22,7 @@ import type { GameEntry } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
 import { IconButton } from '@/components/IconButton';
+import { EmptyState } from '@/components/EmptyState';
 import { Toggle } from '@/components/Toggle';
 import { formatAge } from '@/services/deviceCache';
 import { searchGames } from '@/services/search';
@@ -167,11 +168,11 @@ export default function FriendsScreen() {
           </View>
         }
         ListEmptyComponent={
-          <View className="items-center justify-center px-6 mt-16">
-            <Text className="text-textSecondary text-center">
-              No friends added yet. Enter a BGG username above to share their collection.
-            </Text>
-          </View>
+          <EmptyState
+            icon="people-outline"
+            message="No friends yet. Add a BGG username above to roll from their games too."
+            style={{ marginTop: 16 }}
+          />
         }
         renderItem={({ item }) => {
           const isExpanded = expandedFriends.has(item.username);

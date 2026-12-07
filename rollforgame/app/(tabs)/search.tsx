@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { getCatalogIndex, searchCatalog, type SearchResult } from '@/services/search';
 import { searchGames as searchBggOnline } from '@/services/bggApi';
+import { EmptyState } from '@/components/EmptyState';
 import { SearchResultRow } from '@/components/SearchResultRow';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
 import { useAppTheme } from '@/theme/useAppTheme';
@@ -193,22 +194,14 @@ export default function SearchScreen() {
         ListEmptyComponent={
           trimmed ? (
             local.failed && resultsReady ? (
-              <View className="items-center mt-6 mb-2">
-                <Text className="text-textSecondary text-sm text-center">Couldn't search the game list.</Text>
-                <TouchableOpacity
-                  onPress={() => setAttempt((n) => n + 1)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Retry searching the game list"
-                  hitSlop={8}
-                  className="mt-3 bg-surfaceAlt rounded-full px-4 py-2"
-                >
-                  <Text className="text-link font-semibold text-sm">Retry</Text>
-                </TouchableOpacity>
-              </View>
+              <EmptyState
+                icon="alert-circle-outline"
+                message="Couldn't search the game list."
+                action={{ label: 'Retry', onPress: () => setAttempt((n) => n + 1), accessibilityLabel: 'Retry searching the game list' }}
+                style={{ paddingVertical: 16 }}
+              />
             ) : resultsReady ? (
-              <Text className="text-textSecondary text-sm text-center mt-6 mb-2">
-                No ranked games match “{trimmed}”.
-              </Text>
+              <EmptyState icon="search-outline" message={`No ranked games match “${trimmed}”.`} style={{ paddingVertical: 16 }} />
             ) : null
           ) : recent.length > 0 ? (
             <View className="mt-1">
@@ -240,12 +233,7 @@ export default function SearchScreen() {
               ))}
             </View>
           ) : (
-            <View className="items-center mt-10 px-6">
-              <Text className="text-4xl mb-3">🔎</Text>
-              <Text className="text-textSecondary text-sm text-center">
-                Start typing a game name. Typos are fine.
-              </Text>
-            </View>
+            <EmptyState icon="search-outline" message="Start typing a game name. Typos are fine." style={{ marginTop: 16 }} />
           )
         }
         ListFooterComponent={

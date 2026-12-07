@@ -25,6 +25,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import type { ThemeColors } from '@/theme/themes';
 import { cardShape } from '@/components/Themed';
+import { EmptyState } from '@/components/EmptyState';
 
 const STOCK_LABEL: Record<StockStatus, { text: string; color: (c: ThemeColors) => string }> = {
   in_stock: { text: 'In stock', color: (c) => c.success },
@@ -185,10 +186,16 @@ export function DealsSection({ bggId }: { bggId: string }) {
           )}
           {deals.length === 0 ? (
             <View className="bg-surface border-border p-4" style={cardShape(theme)}>
-              <Text className="text-textSecondary text-sm">
-                {abroad > 0 ? `No stores in ${regionLabel(region)} have this game` : `No deals found in ${regionLabel(region)}.`}
-              </Text>
-              {abroadLink}
+              <EmptyState
+                compact
+                icon="pricetag-outline"
+                message={abroad > 0 ? `No stores in ${regionLabel(region)} have this game.` : `No deals found in ${regionLabel(region)}.`}
+                action={
+                  abroad > 0
+                    ? { label: `Show ${abroad} ${abroad === 1 ? 'store' : 'stores'} abroad`, onPress: () => setShowAbroad(true) }
+                    : null
+                }
+              />
             </View>
           ) : (
             deals.map((deal, i) => (
