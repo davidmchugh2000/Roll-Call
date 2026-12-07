@@ -96,7 +96,7 @@ describe('ComplexitySheet', () => {
     layout(tree, 340);
     const [first] = host(tree, (p) => p.testID === 'ramp-first');
     const [last] = host(tree, (p) => p.testID === 'ramp-last');
-    expect(styleOf(last).height).toBeGreaterThan(styleOf(first).height * 20);
+    expect(styleOf(last).height).toBeGreaterThan(styleOf(first).height * 10);
     const [ramp] = host(tree, (p) => p.testID === 'ramp');
     expect(ramp.props.children).toHaveLength(158);
     const text = textOf(tree);
@@ -137,7 +137,7 @@ describe('ComplexitySheet', () => {
     expect(textOf(tree)).toContain('Dots: your 5 most popular games.');
     // Dots sit on the ramp: a heavy game higher up than a light one.
     const top = (id: string) => styleOf(host(tree, (p) => p.testID === `shelf-dot-${id}`)[0]).top;
-    expect(top('224517')).toBeLessThan(top('178900') - 50);
+    expect(top('224517')).toBeLessThan(top('178900') - 25);
   });
 
   it('labels a game the player rated themselves', () => {

@@ -4,8 +4,9 @@
  * game marked on it, up to 5 of the player's own games as dots on it, and one
  * sentence comparing the game with its nearest neighbours on their shelf.
  *
- * The ramp is a formula, not data: effort = e^(STEEPNESS × (weight − 1)),
- * scaled to fit. Steepness and band words are guesses. Pure functions; the
+ * The ramp is a formula, not data: a steep exponential normalised to run
+ * from 0 at weight 1 to 1 at weight 5, f(w) = (e^(k(w−1)) − 1) / (e^(4k) − 1)
+ * with k = STEEPNESS. Steepness and band words are guesses. Pure functions; the
  * sheet is components/ComplexitySheet.tsx.
  */
 import { complexityLabel } from './xmlParser';
@@ -13,8 +14,18 @@ import type { GameEntry, GamePref } from '@/types/bgg';
 
 export const WEIGHT_MIN = 1;
 export const WEIGHT_MAX = 5;
-/** How fast effort grows per point of weight. A guess. */
-export const STEEPNESS = 0.55;
+/**
+ * How fast effort grows per point of weight (k in the ramp formula). A guess;
+ * at 1.3, 2 to 3 is a ~0.05 step of the ramp and 4 to 5 a ~0.73 one.
+ */
+export const STEEPNESS = 1.3;
+/**
+ * Light games sit near the floor of a steep ramp, so what is drawn is lifted
+ * by this share of the chart's height (the baseline to the top): dots stay
+ * clear of the axis and each other. Applied to every height, so the drawing
+ * stays strictly rising; the sentence uses the true ramp, not the lift.
+ */
+export const VISUAL_LIFT = 0.05;
 /** Own games drawn as dots on the ramp. */
 export const MAX_DOTS = 5;
 
@@ -27,7 +38,7 @@ export function weightToFraction(weight: number): number {
 
 const clampWeight = (w: number) => WEIGHT_MIN + weightToFraction(w) * (WEIGHT_MAX - WEIGHT_MIN);
 
-/** Effort to learn, 1 at weight 1, growing faster the heavier it gets. */
+/** Effort to learn before scaling: 1 at weight 1, growing faster the heavier it gets. */
 export function effort(weight: number, k = STEEPNESS): number {
   return Math.exp(k * (clampWeight(weight) - WEIGHT_MIN));
 }
@@ -37,10 +48,13 @@ export function rampHeight(weight: number, k = STEEPNESS): number {
   return (effort(weight, k) - 1) / (effort(WEIGHT_MAX, k) - 1);
 }
 
-/** Heights 0–1 of n thin columns filling the ramp, each taken at its middle. */
+/** A ramp height as drawn: lifted off the floor by VISUAL_LIFT, still 0–1 and strictly rising. */
+export const drawnHeight = (h: number) => VISUAL_LIFT + (1 - VISUAL_LIFT) * h;
+
+/** Drawn heights 0–1 of n thin columns filling the ramp, each taken at its middle. */
 export function rampColumns(n: number, k = STEEPNESS): number[] {
   const count = Math.max(0, Math.floor(n));
-  return Array.from({ length: count }, (_, i) => rampHeight(WEIGHT_MIN + ((i + 0.5) / count) * (WEIGHT_MAX - WEIGHT_MIN), k));
+  return Array.from({ length: count }, (_, i) => drawnHeight(rampHeight(WEIGHT_MIN + ((i + 0.5) / count) * (WEIGHT_MAX - WEIGHT_MIN), k)));
 }
 
 export type Band = { label: 'Light' | 'Medium' | 'Heavy'; words: string; from: number; to: number };
@@ -94,13 +108,21 @@ export function pickDots(shelf: ShelfGame[], currentId: string, rankOf: RankOf, 
 }
 
 /**
- * Step sizes, as a share of the whole ramp's climb: under SAME_STEP reads as
- * the same, under BIG_STEP as a small step. A climb at least MUCH_BIGGER
- * times the step up from the lighter game is "a much bigger climb". Guesses.
+ * Step sizes, as a share of the whole ramp's climb. With k = 1.3 the ramp
+ * climbs 0.05 from weight 2 to 3, 0.18 from 3 to 4 and 0.73 from 4 to 5;
+ * Catan 2.3 to Terraforming Mars 3.2 is 0.07, Terraforming Mars to
+ * Gloomhaven 3.9 is 0.15.
+ * - under SAME_STEP (0.005, about 0.1 of weight among light games): "about the same";
+ * - under BIG_STEP (0.12): "a small step"; at or over it, "a big step";
+ * - the heavier game is "a much bigger climb" when its climb is at least
+ *   MUCH_BIGGER (2) times the step up from the lighter one, and, for it to
+ *   count even when small, at least MUCH_MIN (0.05) of the ramp.
+ * Guesses, tuned to k = 1.3.
  */
-export const SAME_STEP = 0.01;
-export const BIG_STEP = 0.08;
+export const SAME_STEP = 0.005;
+export const BIG_STEP = 0.12;
 export const MUCH_BIGGER = 2;
+export const MUCH_MIN = 0.05;
 
 export type Neighbours = { lighter: ShelfGame | null; heavier: ShelfGame | null };
 
@@ -153,14 +175,15 @@ export function comparisonSentence(weight: number, nb: Neighbours): Part[] {
   if (heavier) {
     const up = climb(weight, heavier.weight);
     const s = size(up);
+    const much = !!lighter && up >= MUCH_BIGGER * down && (s === 'big' || up >= MUCH_MIN);
     const tail =
       s === 'same'
         ? ' is about the same.'
-        : s === 'small'
+        : s === 'small' && !much
           ? ' is a small step further.'
           : !lighter
             ? ' is a big climb up.'
-            : up >= MUCH_BIGGER * down
+            : much
               ? ' is a much bigger climb.'
               : size(down) === 'big'
                 ? ' is another big climb.'
@@ -182,7 +205,7 @@ export function sheetSubtitle(name: string, weight: number): string {
 /** The chart's summary for screen readers. */
 export function chartSummary(name: string, weight: number, dots: ShelfGame[]): string {
   const h = rampHeight(weight);
-  const where = h < 0.2 ? 'low on' : h < 0.55 ? 'partway up' : 'high on';
+  const where = h < 0.1 ? 'low on' : h < 0.3 ? 'partway up' : 'high on';
   const band = bandFor(weight);
   const yours = dots.length ? ` Your games: ${dots.map((d) => `${d.name} ${d.weight.toFixed(1)}`).join(', ')}.` : '';
   return `Effort to learn rises steeply with BGG complexity. ${name} sits at ${weight.toFixed(2)}, ${where} the curve: ${band.words}.${yours}`;
@@ -206,7 +229,7 @@ export type RampBox = {
 };
 
 export const rampX = (weight: number, box: RampBox) => box.pad + weightToFraction(weight) * (box.width - 2 * box.pad);
-export const rampY = (weight: number, box: RampBox) => box.base - rampHeight(weight) * (box.base - box.top);
+export const rampY = (weight: number, box: RampBox) => box.base - drawnHeight(rampHeight(weight)) * (box.base - box.top);
 
 /** The ramp's y at an x across the chart, flat beyond its ends. */
 function rampYAtX(x: number, box: RampBox): number {

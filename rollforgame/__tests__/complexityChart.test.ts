@@ -5,6 +5,9 @@ import {
   bandFor,
   chartSummary,
   climb,
+  drawnHeight,
+  STEEPNESS,
+  VISUAL_LIFT,
   comparisonSentence,
   crossesRamp,
   effort,
@@ -38,9 +41,14 @@ describe('the effort ramp', () => {
     expect(weightToFraction(NaN)).toBe(0);
   });
 
-  it('is e^(0.55 × (weight − 1)), scaled to run from 0 at weight 1 to 1 at weight 5', () => {
+  it('is (e^(k(w−1)) − 1) / (e^(4k) − 1) with k = 1.3, from 0 at weight 1 to 1 at weight 5', () => {
+    expect(STEEPNESS).toBe(1.3);
     expect(effort(1)).toBe(1);
-    expect(effort(3)).toBeCloseTo(Math.exp(1.1));
+    expect(effort(3)).toBeCloseTo(Math.exp(2.6));
+    for (const w of [1.5, 2.3, 3.2, 3.9, 4.6]) expect(rampHeight(w)).toBeCloseTo((Math.exp(1.3 * (w - 1)) - 1) / (Math.exp(5.2) - 1), 10);
+    expect(rampHeight(2.3)).toBeCloseTo(0.025, 2);
+    expect(rampHeight(3.2)).toBeCloseTo(0.09, 2);
+    expect(rampHeight(3.9)).toBeCloseTo(0.235, 2);
     expect(rampHeight(1)).toBe(0);
     expect(rampHeight(5)).toBeCloseTo(1);
     expect(rampHeight(9)).toBeCloseTo(1);
@@ -59,10 +67,12 @@ describe('the effort ramp', () => {
       }
       last = h;
     }
-    // 4 feels much further from 3 than 2 is from 1.
-    expect(climb(3, 4)).toBeGreaterThan(2 * climb(1, 2));
-    // Low at first: a medium-light game is still under a fifth of the way up.
-    expect(rampHeight(2.45)).toBeLessThan(0.2);
+    // 4 to 5 is a different world from 2 to 3.
+    expect(climb(2, 3)).toBeCloseTo(0.054, 2);
+    expect(climb(4, 5)).toBeCloseTo(0.73, 2);
+    expect(climb(4, 5)).toBeGreaterThanOrEqual(10 * climb(2, 3));
+    // Low at first: a medium-light game is still under a tenth of the way up.
+    expect(rampHeight(2.45)).toBeLessThan(0.1);
   });
 
   it('fills the ramp with rising columns', () => {
@@ -72,6 +82,17 @@ describe('the effort ramp', () => {
     expect(cols[0]).toBeGreaterThan(0);
     expect(cols[159]).toBeLessThan(1);
     expect(rampColumns(0)).toEqual([]);
+  });
+
+  it('draws a lift under light games without breaking order or the top', () => {
+    expect(drawnHeight(0)).toBe(VISUAL_LIFT);
+    expect(drawnHeight(1)).toBeCloseTo(1);
+    expect(drawnHeight(0.03)).toBeGreaterThan(drawnHeight(0));
+    const box: RampBox = { width: 340, pad: 12, top: 24, base: 170 };
+    expect(box.base - rampY(1, box)).toBeGreaterThanOrEqual(6);
+    // Catan and Codenames dots (13 across) don't sit on top of each other.
+    expect(rampY(1.27, box) - rampY(2.29, box)).toBeGreaterThan(0);
+    expect(rampY(1, box)).toBeGreaterThan(rampY(1.5, box));
   });
 });
 
@@ -138,11 +159,19 @@ describe('neighbours and the sentence', () => {
   ]);
   const say = (weight: number, s = mine, id = 'x') => sentenceText(comparisonSentence(weight, neighbours(weight, s, id)));
 
-  it("the mockup's Wingspan: a small step up from Catan, Terraforming Mars much bigger", () => {
+  it('Wingspan: a small step up from Catan, Terraforming Mars much bigger', () => {
     expect(neighbours(2.45, mine, '266192')).toMatchObject({ lighter: { name: 'Catan' }, heavier: { name: 'Terraforming Mars' } });
     const parts = comparisonSentence(2.45, neighbours(2.45, mine, '266192'));
     expect(sentenceText(parts)).toBe('A small step up from Catan. Terraforming Mars is a much bigger climb.');
     expect(parts.filter((p) => p.strong).map((p) => p.text)).toEqual(['Catan', 'Terraforming Mars']);
+  });
+
+  it('Terraforming Mars between Catan and Gloomhaven: a small step up, then a much bigger climb', () => {
+    const two = shelf([['13', 'Catan', 2.3], ['174430', 'Gloomhaven', 3.9]]);
+    // Catan to 3.2 is 0.07 of the ramp, 3.2 to Gloomhaven 0.15: over 2x, and over the 0.12 big line.
+    expect(climb(2.3, 3.2)).toBeLessThan(0.12);
+    expect(climb(3.2, 3.9)).toBeGreaterThanOrEqual(0.12);
+    expect(say(3.2, two)).toBe('A small step up from Catan. Gloomhaven is a much bigger climb.');
   });
 
   it('measures steps up the ramp, so the same weight gap is bigger among heavy games', () => {
@@ -153,23 +182,23 @@ describe('neighbours and the sentence', () => {
 
   it('heaviest and lightest on the shelf', () => {
     expect(say(4.5)).toBe('A big step up from Gloomhaven. Nothing on your shelf is heavier.');
-    expect(say(1.1)).toBe('Lighter than anything on your shelf. Codenames is a small step further.');
+    expect(say(1.1)).toBe('Lighter than anything on your shelf. Codenames is about the same.');
     expect(say(1.1, shelf([['1', 'Brass', 3.9]]))).toBe('Lighter than anything on your shelf. Brass is a big climb up.');
   });
 
   it('the same weight, the same climb, and another big climb', () => {
     expect(say(2.29, mine, 'x')).toBe('About the same to learn as Catan. Terraforming Mars is a much bigger climb.');
     expect(say(2.25)).toBe('A small step up from Azul. Catan is about the same.');
-    expect(say(2, shelf([['1', 'Low', 1.8], ['2', 'High', 2.3]]))).toBe('A small step up from Low. High is a small step further.');
-    expect(say(3.6)).toBe('A big step up from Terraforming Mars. Gloomhaven is another big climb.');
-    const near = shelf([
-      ['1', 'Low', 2.12],
-      ['2', 'High', 3.12],
-    ]);
-    // Up 0.07 of the ramp from Low, then 0.10 more: big, but not twice as big.
-    expect(climb(2.12, 2.6)).toBeCloseTo(0.07, 2);
-    expect(climb(2.6, 3.12)).toBeCloseTo(0.1, 2);
-    expect(say(2.6, near)).toBe('A small step up from Low. High is a bigger climb.');
+    expect(say(2, shelf([['1', 'Low', 1.8], ['2', 'High', 2.3]]))).toBe('About the same to learn as Low. High is a small step further.');
+    expect(say(3.6)).toBe('A small step up from Terraforming Mars. Gloomhaven is a small step further.');
+    // A big step up (0.13 of the ramp), then 0.22 more: big, but under twice as big.
+    const high = shelf([['1', 'Low', 3.3], ['2', 'High', 4.4]]);
+    expect(say(3.9, high)).toBe('A big step up from Low. High is another big climb.');
+    // Up 0.07 from Low, then 0.13 more: a big climb, but under twice as big.
+    const near = shelf([['1', 'Low', 3], ['2', 'High', 4]]);
+    expect(climb(3, 3.5)).toBeCloseTo(0.07, 2);
+    expect(climb(3.5, 4)).toBeCloseTo(0.13, 2);
+    expect(say(3.5, near)).toBe('A small step up from Low. High is a bigger climb.');
   });
 
   it('leaves the game itself out, and breaks ties by BGG rank', () => {
@@ -217,7 +246,8 @@ describe('placeRampLabels', () => {
   it('puts the ramp at the right place: low and flat at the left, high at the right', () => {
     expect(rampX(1, box)).toBe(12);
     expect(rampX(5, box)).toBe(328);
-    expect(rampY(1, box)).toBe(170);
+    expect(rampY(1, box)).toBeCloseTo(170 - VISUAL_LIFT * 146);
+    expect(rampY(1, box)).toBeLessThan(170);
     expect(rampY(5, box)).toBeCloseTo(24);
   });
 
@@ -245,7 +275,7 @@ describe('placeRampLabels', () => {
       for (const d of [dotAt(2.45), ...dots]) expect(overlap(a, d)).toBe(false);
     }
     // Catan sits right beside Wingspan's mast and the stacked Azul label: no room, so its label goes (the dot stays).
-    expect(placed.map((p) => p.key)).toEqual(['codenames', 'azul', 'tm', 'gloom']);
+    expect(placed.map((p) => p.key)).toEqual(['codenames', 'tm', 'gloom']);
   });
 
   it('tries the next side when one is taken, and drops a label with no free side', () => {
