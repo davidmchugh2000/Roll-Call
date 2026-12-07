@@ -53,6 +53,39 @@ describe('createDeviceCache', () => {
     expect(await cache.get('a')).toBeNull();
   });
 
+  it('lets one entry have its own freshness window', async () => {
+    const cache = createDeviceCache<string>('t', { ttlMs: 100, maxEntries: 5, now });
+    await cache.set('short', 'a', { ttlMs: 10 });
+    await cache.set('normal', 'b');
+    clock += 50;
+    expect((await cache.get('short'))?.fresh).toBe(false);
+    expect((await cache.get('normal'))?.fresh).toBe(true);
+  });
+
+  it('drops entries that fail validation', async () => {
+    const cache = createDeviceCache<{ n: number }>('t', {
+      ttlMs: 100,
+      maxEntries: 5,
+      now,
+      validate: (v) => typeof (v as { n?: unknown })?.n === 'number',
+    });
+    await AsyncStorage.setItem('@rfg/cache/t/a', JSON.stringify({ savedAt: 1000, value: { n: 'x' } }));
+    await AsyncStorage.setItem('@rfg/cache/t/b', JSON.stringify({ savedAt: 1000, value: null }));
+    await AsyncStorage.setItem('@rfg/cache/t/c', JSON.stringify({ savedAt: 1000, value: { n: 1 } }));
+    expect(await cache.get('a')).toBeNull();
+    expect(await cache.get('b')).toBeNull();
+    expect((await cache.get('c'))?.value).toEqual({ n: 1 });
+  });
+
+  it('never counts an entry saved in the future as fresh', async () => {
+    const cache = createDeviceCache<number>('t', { ttlMs: 100, maxEntries: 5, now });
+    await cache.set('a', 1);
+    clock = 500; // the clock went backwards
+    expect((await cache.get('a'))?.fresh).toBe(false);
+    await AsyncStorage.setItem('@rfg/cache/t/b', JSON.stringify({ savedAt: null, value: 1 }));
+    expect(await cache.get('b')).toBeNull();
+  });
+
   it('treats corrupt entries as missing', async () => {
     const cache = createDeviceCache<number>('t', { ttlMs: 100, maxEntries: 5, now });
     await AsyncStorage.setItem('@rfg/cache/t/a', '{not json');
@@ -89,6 +122,38 @@ describe('cachedFetch', () => {
       throw new Error('offline');
     });
     expect(res).toEqual({ value: 'old', savedAt: 1000, stale: true });
+  });
+
+  it('does not cache anything when the fetch fails', async () => {
+    const c = cache();
+    await expect(
+      cachedFetch(c, 'k', async () => {
+        throw new Error('bad');
+      })
+    ).rejects.toThrow('bad');
+    expect(await c.get('k')).toBeNull();
+    expect(await AsyncStorage.getAllKeys()).toEqual([]);
+  });
+
+  it('applies ttlFor to the value it caches', async () => {
+    const c = cache();
+    const fetcher = jest.fn(async () => 'empty');
+    await cachedFetch(c, 'k', fetcher, { ttlFor: () => 10 });
+    clock += 20;
+    await cachedFetch(c, 'k', fetcher, { ttlFor: () => 10 });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the last good value when a refresh fails after it expired', async () => {
+    const c = cache();
+    await cachedFetch(c, 'k', async () => 'good');
+    clock += 500;
+    const fail = async (): Promise<string> => {
+      throw new Error('offline');
+    };
+    expect((await cachedFetch(c, 'k', fail)).stale).toBe(true);
+    // still there for the next attempt
+    expect((await cachedFetch(c, 'k', fail)).value).toBe('good');
   });
 
   it('throws when the fetch fails and nothing is cached', async () => {

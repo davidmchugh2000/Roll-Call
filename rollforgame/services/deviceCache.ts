@@ -11,17 +11,30 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 export type CacheHit<T> = { value: T; savedAt: number; fresh: boolean };
 export type Fetched<T> = { value: T; savedAt: number; stale: boolean };
 
-type Stored<T> = { savedAt: number; value: T };
+/** `ttlMs` is only stored when an entry overrides the namespace's default. */
+type Stored<T> = { savedAt: number; value: T; ttlMs?: number };
 
 export type DeviceCache<T> = {
   get(key: string): Promise<CacheHit<T> | null>;
-  set(key: string, value: T): Promise<void>;
+  /** `ttlMs` overrides how long this one entry counts as fresh (e.g. a shorter life for empty results). */
+  set(key: string, value: T, opts?: { ttlMs?: number }): Promise<void>;
   remove(key: string): Promise<void>;
 };
 
 export function createDeviceCache<T>(
   namespace: string,
-  { ttlMs, maxEntries, now = () => Date.now() }: { ttlMs: number; maxEntries: number; now?: () => number }
+  {
+    ttlMs,
+    maxEntries,
+    now = () => Date.now(),
+    validate,
+  }: {
+    ttlMs: number;
+    maxEntries: number;
+    now?: () => number;
+    /** Entries whose value fails this check (corrupt or from an older app version) read as missing. */
+    validate?: (value: unknown) => boolean;
+  }
 ): DeviceCache<T> {
   const prefix = `@rfg/cache/${namespace}`;
   const indexKey = `${prefix}/index`;
@@ -42,16 +55,21 @@ export function createDeviceCache<T>(
         const raw = await AsyncStorage.getItem(entryKey(key));
         if (!raw) return null;
         const stored = JSON.parse(raw) as Stored<T>;
-        if (typeof stored?.savedAt !== 'number') return null;
-        return { value: stored.value, savedAt: stored.savedAt, fresh: now() - stored.savedAt < ttlMs };
+        if (typeof stored?.savedAt !== 'number' || !Number.isFinite(stored.savedAt)) return null;
+        if (validate && !validate(stored.value)) return null;
+        const ttl = typeof stored.ttlMs === 'number' ? stored.ttlMs : ttlMs;
+        const age = now() - stored.savedAt;
+        // A saved time in the future (the clock was changed) is never fresh.
+        return { value: stored.value, savedAt: stored.savedAt, fresh: age >= 0 && age < ttl };
       } catch {
         return null;
       }
     },
 
-    async set(key, value) {
+    async set(key, value, opts) {
       const savedAt = now();
       const stored: Stored<T> = { savedAt, value };
+      if (opts?.ttlMs !== undefined) stored.ttlMs = opts.ttlMs;
       await AsyncStorage.setItem(entryKey(key), JSON.stringify(stored));
       const index = await readIndex();
       index[key] = savedAt;
@@ -78,20 +96,22 @@ export function createDeviceCache<T>(
 /**
  * Returns the cached value while it is fresh; otherwise fetches and caches a
  * new one. If the fetch fails, falls back to a stale cached value (marked
- * stale), and only throws when there is nothing cached at all.
+ * stale), and only throws when there is nothing cached at all. A fetcher must
+ * throw for anything it does not trust: only what it returns is cached.
+ * `ttlFor` can give a particular value a different freshness window.
  */
 export async function cachedFetch<T>(
   cache: DeviceCache<T>,
   key: string,
   fetcher: () => Promise<T>,
-  { force = false }: { force?: boolean } = {}
+  { force = false, ttlFor }: { force?: boolean; ttlFor?: (value: T) => number | undefined } = {}
 ): Promise<Fetched<T>> {
   const hit = await cache.get(key);
   if (hit?.fresh && !force) return { value: hit.value, savedAt: hit.savedAt, stale: false };
   try {
     const value = await fetcher();
     // A failed write (e.g. storage full) must not hide fresh data.
-    await cache.set(key, value).catch(() => undefined);
+    await cache.set(key, value, { ttlMs: ttlFor?.(value) }).catch(() => undefined);
     return { value, savedAt: Date.now(), stale: false };
   } catch (err) {
     if (hit) return { value: hit.value, savedAt: hit.savedAt, stale: true };
