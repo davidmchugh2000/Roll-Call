@@ -14,6 +14,14 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
 }));
 jest.mock('@miblanchard/react-native-slider', () => ({ Slider: () => null }));
+jest.mock('expo-haptics', () => ({
+  impactAsync: jest.fn(() => Promise.resolve()),
+  ImpactFeedbackStyle: { Medium: 'medium' },
+}));
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const Haptics = require('expo-haptics') as { impactAsync: jest.Mock };
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { AccessibilityInfo } = require('react-native');
 
 // react-test-renderer comes with jest-expo and has no bundled types.
 type ReactTestInstance = { props: Record<string, any>; children: (ReactTestInstance | string)[] };
@@ -129,5 +137,57 @@ describe('Roll screen', () => {
     await act(() => pressable(tree!, (l) => l === 'Reset').props.onPress());
     expect(useFilterStore.getState().playerCount).toBeNull();
     expect(hasReset()).toBe(false);
+  });
+
+  describe('roll moment (I3)', () => {
+    const shown = () => ['Game 1', 'Game 2'].filter((t) => textOf(tree!).includes(t));
+
+    it('reveals a pick with a haptic, and "Not this one" rolls the other game', async () => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+      Haptics.impactAsync.mockClear();
+      await render();
+      await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+      expect(shown()).toHaveLength(1);
+      const first = shown()[0];
+      expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
+
+      await act(() => pressable(tree!, (l) => l === 'Not this one').props.onPress());
+      expect(shown()).toHaveLength(1);
+      expect(shown()[0]).not.toBe(first);
+      expect(Haptics.impactAsync).toHaveBeenCalledTimes(2);
+      expect(textOf(tree!)).not.toContain('Seen everything');
+
+      // Both seen (one vetoed): the session starts over, with a note.
+      await act(() => pressable(tree!, (l) => l.startsWith('Re-Roll')).props.onPress());
+      expect(textOf(tree!)).toContain('Seen everything, starting over');
+    });
+
+    it('a new pool starts a new session', async () => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+      await render();
+      const roll = () => act(() => pressable(tree!, (l) => /Roll 🎲/.test(l)).props.onPress());
+      await roll();
+      await roll();
+      await roll();
+      expect(textOf(tree!)).toContain('Seen everything, starting over');
+      await act(() => useFilterStore.getState().setPlayerCount(2));
+      expect(textOf(tree!)).not.toContain('Seen everything');
+    });
+
+    it('tumbles the dice for about 600 ms before the reveal', async () => {
+      jest.useFakeTimers();
+      try {
+        jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+        await render();
+        await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+        expect(shown()).toHaveLength(0);
+        await act(async () => {
+          jest.advanceTimersByTime(1000);
+        });
+        expect(shown()).toHaveLength(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 });

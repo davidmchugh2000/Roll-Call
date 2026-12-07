@@ -1,5 +1,9 @@
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Platform,
   View,
   Text,
   ScrollView,
@@ -11,12 +15,14 @@ import {
   FlatList,
 } from 'react-native';
 import { Slider } from '@miblanchard/react-native-slider';
+import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useFriendsStore } from '@/stores/friendsStore';
+import { EMPTY_SESSION, nextPick, type RollSession } from '@/services/rollPick';
 import { buildRollPool, gamesOfPlayers, playerCountFit, playerCountFitLabel } from '@/services/rollFilter';
 import type { GameEntry, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
@@ -30,9 +36,30 @@ const ALL_COMPLEXITY_LABELS: ComplexityLabel[] = ['Light', 'Medium Light', 'Medi
 const TIME_STEPS = [0, 30, 45, 60, 90, 120, 180, 240];
 const TIME_STEP_LABELS = ['', '30m', '45m', '1h', '90m', '2h', '3h', 'Any'];
 
-function pickRandom<T>(arr: T[]): T | null {
-  if (arr.length === 0) return null;
-  return arr[Math.floor(Math.random() * arr.length)];
+/** Dice spin before the reveal, then the card settles in (about 600 ms in all). */
+const DICE_MS = 450;
+const REVEAL_MS = 150;
+
+/** Is the phone's Reduce Motion setting on? Kept up to date while mounted. */
+function useReduceMotion(): boolean {
+  const [reduce, setReduce] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled?.()
+      .then((v) => alive && setReduce(!!v))
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (v) => setReduce(!!v));
+    return () => {
+      alive = false;
+      sub?.remove();
+    };
+  }, []);
+  return reduce;
+}
+
+function revealHaptic() {
+  if (Platform.OS === 'web') return;
+  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 }
 
 function formatTime(min: number, max: number): string {
@@ -58,6 +85,20 @@ export default function RollScreen() {
 
   const [result, setResult] = useState<GameEntry | null>(null);
   const [rolling, setRolling] = useState(false);
+  const [startedOver, setStartedOver] = useState(false);
+  const session = useRef<RollSession>(EMPTY_SESSION);
+  const reduceMotion = useReduceMotion();
+  const spin = useRef(new Animated.Value(0)).current;
+  const reveal = useRef(new Animated.Value(1)).current;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      spin.stopAnimation();
+      reveal.stopAnimation();
+    };
+  }, [spin, reveal]);
   const [showMechModal, setShowMechModal] = useState(false);
   const [mechSearch, setMechSearch] = useState('');
   const [errorDismissed, setErrorDismissed] = useState(false);
@@ -111,15 +152,55 @@ export default function RollScreen() {
   );
   const hasAnyGames = games.length > 0 || friends.some((f) => f.games.length > 0);
 
-  const handleRoll = useCallback(() => {
-    if (pool.length === 0) return;
-    setRolling(true);
+  // A new pool (filters, who's playing, a sync) starts a new roll session.
+  const poolKey = useMemo(() => pool.map((g) => g.bggId).join(','), [pool]);
+  useEffect(() => {
+    session.current = EMPTY_SESSION;
+    setStartedOver(false);
+  }, [poolKey]);
 
-    setTimeout(() => {
-      setResult(pickRandom(pool));
-      setRolling(false);
-    }, 400);
-  }, [pool]);
+  // Rolls a game not shown yet this session; veto passes on the one on screen.
+  const handleRoll = useCallback(
+    (veto = false) => {
+      if (pool.length === 0 || rolling) return;
+      const next = nextPick(pool, session.current, {
+        veto: veto ? result?.bggId : null,
+        current: result?.bggId,
+      });
+      session.current = next.session;
+      setStartedOver(next.restarted);
+
+      const land = () => {
+        setResult(next.pick);
+        setRolling(false);
+        revealHaptic();
+      };
+      if (reduceMotion) {
+        reveal.setValue(1);
+        land();
+        return;
+      }
+      setRolling(true);
+      spin.setValue(0);
+      Animated.timing(spin, {
+        toValue: 1,
+        duration: DICE_MS,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: Platform.OS !== 'web',
+      }).start(() => {
+        if (!mounted.current) return;
+        reveal.setValue(0);
+        land();
+        Animated.timing(reveal, {
+          toValue: 1,
+          duration: REVEAL_MS,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: Platform.OS !== 'web',
+        }).start();
+      });
+    },
+    [pool, rolling, result, reduceMotion, spin, reveal]
+  );
 
   // No username set — prompt user to go to settings
   if (!bggUsername) {
@@ -465,13 +546,11 @@ export default function RollScreen() {
                 ? [{ backgroundColor: c.primary }, primaryButtonShape(theme)]
                 : [controlShape(theme), { backgroundColor: c.surface, borderColor: c.border }]
             }
-            onPress={handleRoll}
+            onPress={() => handleRoll()}
             disabled={rolling || pool.length === 0}
             activeOpacity={0.8}
           >
-            {rolling ? (
-              <ActivityIndicator color={c.onPrimary} />
-            ) : pool.length > 0 ? (
+            {pool.length > 0 ? (
               <Text className="text-onPrimary text-xl font-bold">
                 {`${result ? 'Re-Roll' : 'Roll'} 🎲 · ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`}
               </Text>
@@ -482,13 +561,53 @@ export default function RollScreen() {
             )}
           </TouchableOpacity>
 
+          {startedOver && !rolling && (
+            <Text style={{ color: c.textMuted, fontSize: 11, textAlign: 'center', marginBottom: 8 }}>
+              Seen everything, starting over
+            </Text>
+          )}
+
+          {/* Dice tumble while rolling (skipped with Reduce Motion) */}
+          {rolling && (
+            <View style={{ height: 120, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="Rolling">
+              <Animated.Text
+                style={{
+                  fontSize: 48,
+                  transform: [
+                    { rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '720deg'] }) },
+                    { scale: spin.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.8, 1.2, 1] }) },
+                  ],
+                }}
+              >
+                🎲
+              </Animated.Text>
+            </View>
+          )}
+
           {/* Result card */}
           {result && !rolling && (
-            <ResultCard
-              game={result}
-              playerCount={filters.playerCount}
-              onPress={() => router.push(`/game/${result.bggId}`)}
-            />
+            <Animated.View
+              style={{
+                opacity: reveal,
+                transform: [{ scale: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }) }],
+              }}
+            >
+              <ResultCard
+                game={result}
+                playerCount={filters.playerCount}
+                onPress={() => router.push(`/game/${result.bggId}`)}
+              />
+              {pool.length > 1 && (
+                <TouchableOpacity
+                  onPress={() => handleRoll(true)}
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  style={{ alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 16, marginTop: 4 }}
+                >
+                  <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Not this one</Text>
+                </TouchableOpacity>
+              )}
+            </Animated.View>
           )}
         </View>
       </ScrollView>
