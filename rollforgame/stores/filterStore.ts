@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { safeAsyncStorage } from '@/services/safeStorage';
+import { reportHydrationErrors, safeAsyncStorage } from '@/services/safeStorage';
 import type { ComplexityLabel } from '@/types/bgg';
 import { playerCountForPeople } from '@/services/rollFilter';
 
@@ -177,6 +177,7 @@ export const useFilterStore = create<FilterStore>()(
       name: FILTERS_STORAGE_KEY,
       version: 1,
       storage: createJSONStorage(() => safeAsyncStorage),
+      onRehydrateStorage: reportHydrationErrors<FilterStore>(FILTERS_STORAGE_KEY),
       partialize: (s): SavedFilters => ({
         playerCount: s.playerCount,
         complexityLabels: s.complexityLabels,

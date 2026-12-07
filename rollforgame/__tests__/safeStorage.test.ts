@@ -1,5 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { corruptKey, keepCorruptCopy, parseSaved, readSaved, safeAsyncStorage } from '@/services/safeStorage';
+import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import {
+  corruptKey,
+  keepCorruptCopy,
+  parseSaved,
+  readSaved,
+  reportHydrationErrors,
+  safeAsyncStorage,
+  settleWithin,
+  whenHydrated,
+} from '@/services/safeStorage';
+import { useThemeStore } from '@/stores/themeStore';
+import { useFilterStore } from '@/stores/filterStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { FRIENDS_KEY, savedFriendNames, useFriendsStore } from '@/stores/friendsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
@@ -81,6 +94,56 @@ describe('safeStorage', () => {
     expect(await AsyncStorage.getItem('@rfg/theme.corrupt')).toBe('nope{');
     await AsyncStorage.setItem('@rfg/theme', '{"state":{}}');
     expect(await safeAsyncStorage.getItem('@rfg/theme')).toBe('{"state":{}}');
+  });
+});
+
+describe('startup gate never hangs (review H2)', () => {
+  it('safeAsyncStorage hands zustand null when the read fails', async () => {
+    await withFailing(['getItem'], async () => {
+      expect(await safeAsyncStorage.getItem('@rfg/theme')).toBeNull();
+    });
+  });
+
+  it.each([
+    ['theme', useThemeStore],
+    ['filters', useFilterStore],
+  ] as const)('the %s store finishes hydrating after a read error', async (_n, store) => {
+    await withFailing(['getItem'], async () => {
+      await store.persist.rehydrate();
+    });
+    expect(store.persist.hasHydrated()).toBe(true);
+  });
+
+  it('whenHydrated opens when zustand reports a hydration error', async () => {
+    await AsyncStorage.setItem('@rfg/test-gate', JSON.stringify({ state: { n: 1 }, version: 0 }));
+    const store = create<{ n: number }>()(
+      persist(() => ({ n: 0 }), {
+        name: '@rfg/test-gate',
+        version: 1,
+        storage: createJSONStorage(() => safeAsyncStorage),
+        migrate: () => {
+          throw new Error('bad migrate');
+        },
+        onRehydrateStorage: reportHydrationErrors<{ n: number }>('@rfg/test-gate'),
+      })
+    );
+    await Promise.resolve(store.persist.rehydrate()).catch(() => {});
+    expect(store.persist.hasHydrated()).toBe(false); // zustand's own flag stays false on error
+    const start = Date.now();
+    await whenHydrated(store.persist, '@rfg/test-gate', 60_000);
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(store.getState().n).toBe(0);
+  });
+
+  it('whenHydrated gives up after the timeout', async () => {
+    const never = { hasHydrated: () => false, onFinishHydration: () => () => {} };
+    await expect(whenHydrated(never, undefined, 10)).resolves.toBeUndefined();
+  });
+
+  it('settleWithin resolves on success, failure or timeout', async () => {
+    await expect(settleWithin(Promise.resolve(1), 1000)).resolves.toBeUndefined();
+    await expect(settleWithin(Promise.reject(new Error('x')), 1000)).resolves.toBeUndefined();
+    await expect(settleWithin(new Promise(() => {}), 10)).resolves.toBeUndefined();
   });
 });
 

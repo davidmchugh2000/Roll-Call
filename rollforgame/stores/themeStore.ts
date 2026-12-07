@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { safeAsyncStorage } from '@/services/safeStorage';
+import { reportHydrationErrors, safeAsyncStorage } from '@/services/safeStorage';
 import { DEFAULT_THEME_CHOICE, isThemeChoice, type ThemeChoice } from '@/theme/themes';
 
 type ThemeState = {
@@ -23,6 +23,7 @@ export const useThemeStore = create<ThemeState>()(
       name: THEME_STORAGE_KEY,
       version: 1,
       storage: createJSONStorage(() => safeAsyncStorage),
+      onRehydrateStorage: reportHydrationErrors<ThemeState>(THEME_STORAGE_KEY),
       partialize: (s) => ({ choice: s.choice }),
       // A stored value from a removed theme (or junk) falls back to the default.
       merge: (persisted, current) => {

@@ -61,11 +61,19 @@ export async function readSaved<T>(key: string, isValid?: Check): Promise<T | nu
 
 /**
  * AsyncStorage for zustand's persist (createJSONStorage): unreadable JSON
- * reads as nothing saved, with a copy kept, instead of an error.
+ * reads as nothing saved, with a copy kept, and a failed read as nothing saved,
+ * instead of an error. zustand's persist never finishes hydrating after an
+ * error, which left the startup gate waiting for good (review H2).
  */
 export const safeAsyncStorage: StateStorage = {
   getItem: async (name) => {
-    const raw = await AsyncStorage.getItem(name);
+    let raw: string | null;
+    try {
+      raw = await AsyncStorage.getItem(name);
+    } catch (err) {
+      console.warn(`[storage] ${name} could not be read; using defaults:`, err);
+      return null;
+    }
     if (raw == null) return null;
     try {
       JSON.parse(raw);
@@ -86,4 +94,78 @@ export async function logFailure(what: string, work: () => Promise<unknown>): Pr
   } catch (err) {
     console.warn(`[storage] ${what} failed:`, err);
   }
+}
+
+type PersistApi = {
+  hasHydrated: () => boolean;
+  onFinishHydration: (fn: () => void) => () => void;
+};
+
+// Stores whose hydration failed. zustand calls onRehydrateStorage's callback
+// with the error but never fires onFinishHydration, so whenHydrated listens here too.
+const failedHydrations = new Set<string>();
+const hydrationFailureListeners = new Set<(name: string) => void>();
+
+/**
+ * For persist's onRehydrateStorage: logs a failed hydration (the store keeps
+ * its defaults) and lets whenHydrated(…, name) open the startup gate at once.
+ */
+export function reportHydrationErrors<S>(name: string): (state: S) => (state?: S, error?: unknown) => void {
+  return () => (_state, error) => {
+    if (!error) {
+      failedHydrations.delete(name);
+      return;
+    }
+    console.warn(`[storage] ${name} could not be restored; using defaults:`, error);
+    failedHydrations.add(name);
+    hydrationFailureListeners.forEach((l) => l(name));
+  };
+}
+
+/** How long startup waits for a persisted store before going on with defaults. */
+export const HYDRATION_TIMEOUT_MS = 3000;
+
+/**
+ * Resolves once a persisted store has hydrated, or after `timeoutMs` (the
+ * store keeps its defaults). Never rejects and never hangs, so the startup
+ * gate always opens even if hydration fails in a way zustand doesn't report.
+ */
+export function whenHydrated(persistApi: PersistApi, name?: string, timeoutMs = HYDRATION_TIMEOUT_MS): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    let unsub = () => {};
+    const onFailure = (failed: string) => {
+      if (failed === name) finish();
+    };
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      unsub();
+      hydrationFailureListeners.delete(onFailure);
+      resolve();
+    };
+    hydrationFailureListeners.add(onFailure);
+    if (name && failedHydrations.has(name)) {
+      finish();
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (!done) console.warn('[storage] A saved setting took too long to load; using defaults.');
+      finish();
+    }, timeoutMs);
+    unsub = persistApi.onFinishHydration(finish);
+    if (persistApi.hasHydrated()) finish();
+  });
+}
+
+/** Resolves with `work`, or after `timeoutMs` with nothing; never rejects. */
+export function settleWithin(work: Promise<unknown>, timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    work.then(
+      () => { clearTimeout(timer); resolve(); },
+      () => { clearTimeout(timer); resolve(); }
+    );
+  });
 }

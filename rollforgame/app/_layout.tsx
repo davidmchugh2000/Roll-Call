@@ -10,26 +10,20 @@ import { Cinzel_700Bold } from '@expo-google-fonts/cinzel';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
-import { useThemeStore } from '@/stores/themeStore';
-import { useFilterStore } from '@/stores/filterStore';
+import { THEME_STORAGE_KEY, useThemeStore } from '@/stores/themeStore';
+import { FILTERS_STORAGE_KEY, useFilterStore } from '@/stores/filterStore';
 import { usePlaysStore } from '@/stores/playsStore';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { ThemeRoot } from '@/theme/ThemeRoot';
 import { StartupView } from '@/components/StartupView';
+import { settleWithin, whenHydrated } from '@/services/safeStorage';
 
-/** Resolves once the saved Roll filters are restored. */
-function filtersHydrated(): Promise<void> {
-  return new Promise((resolve) => {
-    const unsub = useFilterStore.persist.onFinishHydration(() => {
-      unsub();
-      resolve();
-    });
-    if (useFilterStore.persist.hasHydrated()) {
-      unsub();
-      resolve();
-    }
-  });
-}
+/**
+ * Longest the startup gate waits for saved data. Past it the app opens with
+ * whatever has loaded (the rest fills in when it arrives), so a stuck read can
+ * never leave a blank screen (review H2).
+ */
+const STARTUP_TIMEOUT_MS = 8000;
 
 // A deep link opened from cold (rollforgame://game/13, rollforgame://friend/sam)
 // still has the tabs underneath, so Back has somewhere to go.
@@ -51,12 +45,18 @@ export default function RootLayout() {
     Cinzel_700Bold,
   });
   // Wait for the saved theme so the app doesn't flash Midnight first.
+  // whenHydrated also opens on a failed hydration or after a timeout, so a
+  // damaged saved theme falls back to the default instead of a blank screen.
   const [themeReady, setThemeReady] = useState(() => useThemeStore.persist.hasHydrated());
   useEffect(() => {
     if (themeReady) return;
-    const unsub = useThemeStore.persist.onFinishHydration(() => setThemeReady(true));
-    if (useThemeStore.persist.hasHydrated()) setThemeReady(true);
-    return unsub;
+    let live = true;
+    whenHydrated(useThemeStore.persist, THEME_STORAGE_KEY).then(() => {
+      if (live) setThemeReady(true);
+    });
+    return () => {
+      live = false;
+    };
   }, [themeReady]);
 
   // Wait for saved settings, filters, friends and the cached collection before showing
@@ -76,7 +76,7 @@ export default function RootLayout() {
   // On app start: load persisted settings, friends and the cached collection.
   useEffect(() => {
     async function init() {
-      try {
+      const load = async () => {
         const friendsLoaded = loadFriends();
         await loadSettings();
         const username = useSettingsStore.getState().bggUsername;
@@ -86,13 +86,12 @@ export default function RootLayout() {
           usePlaysStore.getState().loadPlays(),
           useRollHistoryStore.getState().loadHistory(),
           username ? loadFromCache(username) : null,
-          filtersHydrated(),
+          whenHydrated(useFilterStore.persist, FILTERS_STORAGE_KEY),
         ]);
-      } catch {
-        // Unreadable saved data: start with what loaded rather than not at all.
-      } finally {
-        setDataReady(true);
-      }
+      };
+      // Unreadable or slow saved data: start with what loaded rather than not at all.
+      await settleWithin(load(), STARTUP_TIMEOUT_MS);
+      setDataReady(true);
     }
     init();
   }, []);
