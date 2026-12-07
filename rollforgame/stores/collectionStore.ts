@@ -30,6 +30,7 @@ import {
 } from '@/services/cache';
 import { buildCollection, checkSyncAnswer, enabledStatesOf } from '@/services/collectionMerge';
 import { logFailure } from '@/services/safeStorage';
+import { dataEpoch, isCurrentEpoch } from '@/services/dataEpoch';
 
 /**
  * Where a sync is, for friendly progress on first run: asking BGG, BGG
@@ -83,8 +84,9 @@ type CollectionStore = {
 // joins the first instead of running a full second download.
 // A forced sync (Force sync, pull to refresh) that finds a plain one running
 // waits for it and then downloads, rather than joining a run that may skip
-// the download because the cache looked fresh (review L3).
-const inFlight = new Map<string, { promise: Promise<void>; force: boolean }>();
+// the download because the cache looked fresh (review L3). A sync from
+// before "Delete all my data" (an older data epoch) is never joined.
+const inFlight = new Map<string, { promise: Promise<void>; force: boolean; epoch: number }>();
 // Bumped whenever a sync puts fresh games on screen, so a slower
 // loadFromCache that started earlier cannot replace them with older data.
 let syncGeneration = 0;
@@ -92,12 +94,18 @@ let syncGeneration = 0;
 const scopeOf = (activeUser: string | null) => normalizeUsername(activeUser);
 
 export const useCollectionStore = create<CollectionStore>((set, get) => {
-  async function runSync(username: string, force: boolean): Promise<void> {
+  async function runSync(username: string, force: boolean, epoch: number = dataEpoch()): Promise<void> {
+    // After "Delete all my data" this sync is stale: it neither saves nor
+    // shows anything (see services/dataEpoch.ts).
+    const current = () => isCurrentEpoch(epoch);
+    const setIfCurrent = (partial: Partial<CollectionStore>) => {
+      if (current()) set(partial);
+    };
     const stale = force || (await isCollectionStale(username));
-    if (!stale) return;
+    if (!stale || !current()) return;
 
-    set({ fetchStatus: 'loading', errorMessage: null, syncProgress: { step: 'collection' } });
-    const onQueued = () => set({ syncProgress: { step: 'queued' } });
+    setIfCurrent({ fetchStatus: 'loading', errorMessage: null, syncProgress: { step: 'collection' } });
+    const onQueued = () => setIfCurrent({ syncProgress: { step: 'queued' } });
 
     try {
       // Details we already have, including games the user has hidden.
@@ -119,10 +127,12 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const partial = checkSyncAnswer(`own:${username}`, saved, baseItems.length, expansionItems.length, force);
       if (partial) throw new Error(`${partial} Keeping your saved games.`);
       const ids = allItems.map((i) => i.objectid);
-      set({ syncProgress: { step: 'details', done: 0, total: ids.length } });
+      if (!current()) return;
+      setIfCurrent({ syncProgress: { step: 'details', done: 0, total: ids.length } });
       const thingDetails = await fetchThingDetails(ids, (done, total) =>
-        set({ syncProgress: { step: 'details', done, total } })
+        setIfCurrent({ syncProgress: { step: 'details', done, total } })
       );
+      if (!current()) return;
 
       const detailsComplete = hasAllDetails(ids, thingDetails, existingMap);
 
@@ -139,6 +149,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
         console.warn('[storage] Saving the collection failed:', err instanceof Error ? err.message : err);
         storageError = "Your phone's storage for this app is full, so the downloaded games couldn't be saved. They're shown until the app closes.";
       }
+      if (!current()) return;
 
       // Read the user's changes now, after the network calls, so toggles,
       // removals and adds made during the sync are kept.
@@ -146,17 +157,19 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
         set(storageError ? { fetchStatus: 'error', errorMessage: storageError } : { fetchStatus: 'success' });
         return;
       }
+      const loadedStates = await loadEnabledStates();
+      if (!current()) return;
       const { blacklistedIds, removedIds, manualAdds } = get();
-      const enabledStates = { ...(await loadEnabledStates()), ...enabledStatesOf(get().games) };
+      const enabledStates = { ...loadedStates, ...enabledStatesOf(get().games) };
       const games = buildCollection(synced, { enabledStates, blacklistedIds, removedIds, manualAdds });
       syncGeneration++;
       if (storageError) set({ games, activeUser: username, fetchStatus: 'error', errorMessage: storageError });
       else set({ games, activeUser: username, fetchStatus: 'success', lastUpdated: Date.now() });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';
-      set({ fetchStatus: 'error', errorMessage: message });
+      setIfCurrent({ fetchStatus: 'error', errorMessage: message });
     } finally {
-      set({ syncProgress: null });
+      setIfCurrent({ syncProgress: null });
     }
   }
 
@@ -213,6 +226,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
 
     loadFromCache: async (username) => {
       const generation = syncGeneration;
+      const epoch = dataEpoch();
       if (get().activeUser !== username) {
         // Switching user: don't leave the previous user's games on screen.
         set({ activeUser: username, games: [], lastUpdated: null });
@@ -233,6 +247,8 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
           username ? getCollectionAge(username) : null,
         ]);
 
+      // Deleted while loading: don't bring the old data back into memory.
+      if (!isCurrentEpoch(epoch)) return;
       // A change made while this load ran was already merged with the saved
       // lists and written (persistOverlays): keep it.
       const scope = scopeOf(username);
@@ -248,12 +264,16 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
 
     syncCollection: (username, force = false) => {
       if (!username) return Promise.resolve();
-      const running = inFlight.get(username);
+      const found = inFlight.get(username);
+      const running = found && isCurrentEpoch(found.epoch) ? found : undefined;
       if (running && (running.force || !force)) return running.promise;
+      // The epoch is taken now, so a forced sync still waiting for a plain one
+      // is dropped too if everything is deleted meanwhile.
+      const epoch = dataEpoch();
       const run = running
-        ? running.promise.catch(() => {}).then(() => runSync(username, true))
-        : runSync(username, force);
-      const entry = { promise: run, force };
+        ? running.promise.catch(() => {}).then(() => runSync(username, true, epoch))
+        : runSync(username, force, epoch);
+      const entry = { promise: run, force, epoch };
       entry.promise = run.finally(() => {
         if (inFlight.get(username) === entry) inFlight.delete(username);
       });

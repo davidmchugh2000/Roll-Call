@@ -7,6 +7,7 @@
  * known data when the device is offline.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { dataEpoch, isCurrentEpoch } from '@/services/dataEpoch';
 
 export type CacheHit<T> = { value: T; savedAt: number; fresh: boolean };
 export type Fetched<T> = { value: T; savedAt: number; stale: boolean };
@@ -143,12 +144,14 @@ export async function cachedFetch<T>(
   fetcher: () => Promise<T>,
   { force = false, ttlFor }: { force?: boolean; ttlFor?: (value: T) => number | undefined } = {}
 ): Promise<Fetched<T>> {
+  const epoch = dataEpoch();
   const hit = await cache.get(key);
   if (hit?.fresh && !force) return { value: hit.value, savedAt: hit.savedAt, stale: false };
   try {
     const value = await fetcher();
-    // A failed write (e.g. storage full) must not hide fresh data.
-    await cache.set(key, value, { ttlMs: ttlFor?.(value) }).catch(() => undefined);
+    // A failed write (e.g. storage full) must not hide fresh data. Nothing is
+    // saved when "Delete all my data" ran during the fetch.
+    if (isCurrentEpoch(epoch)) await cache.set(key, value, { ttlMs: ttlFor?.(value) }).catch(() => undefined);
     return { value, savedAt: Date.now(), stale: false };
   } catch (err) {
     if (hit) return { value: hit.value, savedAt: hit.savedAt, stale: true };

@@ -25,7 +25,7 @@ import { ROLL_STYLES } from '@/services/rollStyle';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
 import { PRIVACY_POLICY_URL } from '@/services/links';
-import { DELETE_ALL_MESSAGE, deleteAllMyData, isSyncRunning } from '@/stores/deleteAllData';
+import { DELETE_ALL_MESSAGE, deleteAllMyData } from '@/stores/deleteAllData';
 
 export default function SettingsScreen() {
   const theme = useAppTheme();
@@ -81,11 +81,9 @@ export default function SettingsScreen() {
     );
   };
 
+  // A sync running now (or starting while the Alert is open) is cancelled by
+  // the delete itself, so there is no need to wait for it.
   const handleDeleteAll = () => {
-    if (isSyncRunning()) {
-      Alert.alert('Syncing', 'Wait for the sync with BGG to finish, then try again.');
-      return;
-    }
     Alert.alert('Delete all my data?', DELETE_ALL_MESSAGE, [
       { text: 'Cancel', style: 'cancel' },
       {

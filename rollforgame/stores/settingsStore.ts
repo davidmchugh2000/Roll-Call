@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_DEAL_PRICE_MODE, toDealPriceMode, type DealPriceMode } from '@/services/prices';
 import { DEFAULT_ROLL_STYLE, toRollStyle, type RollStyle } from '@/services/rollStyle';
 import { isPlainObject, logFailure, readSaved } from '@/services/safeStorage';
+import { dataEpoch, isCurrentEpoch } from '@/services/dataEpoch';
 
 type SettingsState = {
   bggUsername: string;
@@ -56,9 +57,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   loadSettings: async () => {
+    const epoch = dataEpoch();
     // Unreadable settings load as defaults; the raw text is kept in @rfg/settings.corrupt.
     const saved = await readSaved<Record<string, unknown>>(STORAGE_KEY, isPlainObject);
-    if (!saved) return;
+    // Deleted while loading: keep the fresh start.
+    if (!saved || !isCurrentEpoch(epoch)) return;
     set({
       bggUsername: typeof saved.bggUsername === 'string' ? saved.bggUsername : '',
       notRecommendedThreshold:

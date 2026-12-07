@@ -21,6 +21,7 @@ import {
 import { logFailure, parseSaved } from '@/services/safeStorage';
 import { checkSyncAnswer } from '@/services/collectionMerge';
 import { useFilterStore } from '@/stores/filterStore';
+import { dataEpoch, isCurrentEpoch } from '@/services/dataEpoch';
 
 type FriendEntry = {
   username: string;
@@ -87,8 +88,9 @@ export const AUTO_REFRESH_RETRY_MS = 60 * 60 * 1000;
 let syncAllInFlight: { promise: Promise<void>; forced: boolean } | null = null;
 let forcedAfterInFlight: Promise<void> | null = null;
 // One download per friend at a time (the per-friend Sync, pull to refresh and
-// the background refresh can overlap); a second call joins it (M23).
-const friendSyncs = new Map<string, Promise<void>>();
+// the background refresh can overlap); a second call joins it (M23), unless
+// it started before "Delete all my data" (an older data epoch).
+const friendSyncs = new Map<string, { promise: Promise<void>; epoch: number }>();
 let lastAutoRefresh = 0;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -98,9 +100,11 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   removedFriendGames: {},
 
   loadFriends: async () => {
+    const epoch = dataEpoch();
     const [saved, removedFriendGames] = await Promise.all([readFriendsList(), loadRemovedFriendGames()]);
     if (!saved) {
-      set({ removedFriendGames });
+      // Deleted while loading: don't bring the old data back.
+      if (isCurrentEpoch(epoch)) set({ removedFriendGames });
       return;
     }
 
@@ -124,6 +128,8 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
       })
     );
 
+    // Deleted while loading: don't bring the old friends back.
+    if (!isCurrentEpoch(epoch)) return;
     set({ friends, removedFriendGames });
   },
 
@@ -141,11 +147,14 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
       lastUpdated: null,
       fetchStatus: 'idle',
     };
+    const epoch = dataEpoch();
     set({ friends: [...get().friends, newFriend] });
     await persistFriendsList(get().friends);
     try {
       await get().syncFriend(username, true);
     } catch (err) {
+      // Everything was deleted meanwhile: nothing to roll back or save.
+      if (!isCurrentEpoch(epoch)) return;
       // Username invalid or network failed — roll back
       const friends = get().friends.filter((f) => f.username !== username);
       set({ friends });
@@ -243,17 +252,20 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   },
 
   syncFriend: async (username, force = false) => {
+    // After "Delete all my data" this sync neither saves nor shows anything.
+    const epoch = dataEpoch();
     const stale = force || (await isFriendCollectionStale(username));
-    if (!stale) return;
-    // Already downloading this friend: that download is as fresh as a new one.
+    if (!stale || !isCurrentEpoch(epoch)) return;
+    // Already downloading this friend: that download is as fresh as a new one
+    // (unless it started before a delete: that one saves nothing, so never join it).
     const running = friendSyncs.get(username);
-    if (running) return running;
-    const run = downloadFriend(username);
-    friendSyncs.set(username, run);
+    if (running && isCurrentEpoch(running.epoch)) return running.promise;
+    const entry = { promise: downloadFriend(username, epoch), epoch };
+    friendSyncs.set(username, entry);
     try {
-      await run;
+      await entry.promise;
     } finally {
-      if (friendSyncs.get(username) === run) friendSyncs.delete(username);
+      if (friendSyncs.get(username) === entry) friendSyncs.delete(username);
     }
   },
 
@@ -305,7 +317,8 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
 }));
 
 // A friend's download (syncFriend checks staleness and the per-friend guard first).
-async function downloadFriend(username: string): Promise<void> {
+/** Downloads one friend's games; after "Delete all my data" (a new epoch) it neither saves nor shows anything. */
+async function downloadFriend(username: string, epoch: number): Promise<void> {
   const { setState: set, getState: get } = useFriendsStore;
   set({
     friends: get().friends.map((f) =>
@@ -334,6 +347,7 @@ async function downloadFriend(username: string): Promise<void> {
     if (partial) throw new Error(`${partial} Keeping saved games.`);
     const ids = allItems.map((i) => i.objectid);
     const thingDetails = await fetchThingDetails(ids);
+    if (!isCurrentEpoch(epoch)) return;
 
     // Read the user's changes now, after the network calls, so games removed
     // or toggled during the sync are kept.
@@ -355,6 +369,7 @@ async function downloadFriend(username: string): Promise<void> {
       console.warn(`[storage] ${username}'s games are not kept offline:`, err instanceof Error ? err.message : err);
       notSaved = true;
     }
+    if (!isCurrentEpoch(epoch)) return;
     set({
       friends: get().friends.map((f) => {
         if (f.username !== username) return f;
@@ -363,6 +378,7 @@ async function downloadFriend(username: string): Promise<void> {
       }),
     });
   } catch (err) {
+    if (!isCurrentEpoch(epoch)) return;
     set({
       friends: get().friends.map((f) =>
         f.username === username ? { ...f, fetchStatus: 'error' } : f

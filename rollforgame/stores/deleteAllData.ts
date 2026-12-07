@@ -5,6 +5,7 @@ import { useFriendsStore } from '@/stores/friendsStore';
 import { usePlaysStore } from '@/stores/playsStore';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { resetPriceMemoryCache } from '@/services/priceMemory';
+import { startNewDataEpoch } from '@/services/dataEpoch';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useThemeStore } from '@/stores/themeStore';
 
@@ -25,14 +26,6 @@ export function appStorageKeys(keys: readonly string[]): string[] {
   return keys.filter((k) => k.startsWith(APP_KEY_PREFIX));
 }
 
-/** True while a sync could write data back right after a delete. */
-export function isSyncRunning(): boolean {
-  return (
-    useCollectionStore.getState().fetchStatus === 'loading' ||
-    useFriendsStore.getState().friends.some((f) => f.fetchStatus === 'loading')
-  );
-}
-
 /** Puts every in-memory store back to how a fresh install starts. */
 export function resetAllStores(): void {
   for (const store of [
@@ -41,24 +34,32 @@ export function resetAllStores(): void {
     useFriendsStore,
     useFilterStore,
     useThemeStore,
-    usePlaysStore,
-    useRollHistoryStore,
   ] as const) {
     // getInitialState holds the defaults and the actions, so replace is safe.
     (store.setState as (s: unknown, replace: true) => void)(store.getInitialState(), true);
   }
-  // Price memory keeps a copy for the app's run; drop it so it isn't written back.
+  // Price memory, the play log and roll history have their own resets (PR 6,
+  // review L37): each also drops a load or save already running, so it can't
+  // bring the deleted data back. Call them before the keys are removed.
   resetPriceMemoryCache();
+  usePlaysStore.getState().resetPlays();
+  useRollHistoryStore.getState().resetHistory();
 }
 
 /**
- * "Delete all my data": resets every store, then removes all of the app's
- * keys from this phone. Stores go first, because the persisted ones (filters,
- * theme) write their defaults back on reset; the removal after that clears
- * those too. If the key list can't be read, the whole storage is cleared
- * (the app is its only user).
+ * "Delete all my data": starts a new data epoch, resets every store, then
+ * removes all of the app's keys from this phone.
+ *
+ * The new epoch makes work already running (a BGG sync, a cache load, a
+ * device-cache fetch) drop its result instead of writing it back when it
+ * finishes (services/dataEpoch.ts), so Delete doesn't have to wait for a
+ * sync. Stores go next, because the persisted ones (filters, theme) write
+ * their defaults back on reset; the removal after that clears those too. If
+ * the key list can't be read, the whole storage is cleared (the app is its
+ * only user).
  */
 export async function deleteAllMyData(): Promise<void> {
+  startNewDataEpoch();
   resetAllStores();
   let keys: string[] | null = null;
   try {

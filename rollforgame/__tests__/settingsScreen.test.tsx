@@ -222,13 +222,17 @@ describe('Settings: privacy and data', () => {
       expect(mockRouter.replace).toHaveBeenCalledWith('/');
     });
 
-    it('waits while a sync is running', async () => {
+    it('deletes even while a sync is running: the sync is cancelled, not waited for (M19)', async () => {
       await act(async () => useCollectionStore.setState({ fetchStatus: 'loading' }));
       const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
       const t = await render();
       await pressText(t, 'Delete all my data');
-      expect(alert.mock.calls[0][0]).toBe('Syncing');
-      expect(useSettingsStore.getState().bggUsername).toBe('sam');
+      expect(alert.mock.calls[0][0]).toBe('Delete all my data?');
+      await act(async () => {
+        await alert.mock.calls[0][2]![1].onPress!();
+      });
+      expect(useSettingsStore.getState().bggUsername).toBe('');
+      expect(useCollectionStore.getState().fetchStatus).toBe('idle');
     });
   });
 });

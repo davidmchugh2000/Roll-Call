@@ -101,4 +101,4 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] Delete lands on Roll's first-run username field; Collection and Friends are empty; Settings shows no username; the theme is back to Midnight; Roll filters are reset
 - [ ] Force-quit and reopen after Delete: still first-run, nothing comes back (no old collection, friends, exclusions or preferences)
 - [ ] Opening a game you viewed before Delete fetches its details and prices again (the caches were cleared)
-- [ ] During a sync (Save & Sync, then tap Delete at once) it says to wait for the sync instead
+- [ ] During a sync (Save & Sync, then tap Delete at once) Delete still goes ahead; when the sync would have finished, nothing comes back (Collection stays empty, no username)

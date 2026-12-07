@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { appStorageKeys, deleteAllMyData, isSyncRunning, APP_KEY_PREFIX } from '@/stores/deleteAllData';
+import { appStorageKeys, deleteAllMyData, APP_KEY_PREFIX } from '@/stores/deleteAllData';
 import {
   saveBlacklist,
   saveBlacklistInfo,
@@ -171,18 +171,5 @@ describe('deleteAllMyData', () => {
     await deleteAllMyData();
     expect(clear).toHaveBeenCalled();
     expect(useSettingsStore.getState().bggUsername).toBe('');
-  });
-});
-
-describe('isSyncRunning', () => {
-  it('is true while the collection or a friend is syncing', () => {
-    useCollectionStore.setState({ fetchStatus: 'idle' });
-    useFriendsStore.setState({ friends: [] });
-    expect(isSyncRunning()).toBe(false);
-    useCollectionStore.setState({ fetchStatus: 'loading' });
-    expect(isSyncRunning()).toBe(true);
-    useCollectionStore.setState({ fetchStatus: 'success' });
-    useFriendsStore.setState({ friends: [{ username: 'a', games: [], lastUpdated: null, fetchStatus: 'loading' }] });
-    expect(isSyncRunning()).toBe(true);
   });
 });
