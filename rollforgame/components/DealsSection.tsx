@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Image, Linking, Text, TouchableOpacity, View } from 'react-native';
+import {
+  bestDeals,
+  countryFlag,
+  deviceLocale,
+  deviceRegion,
+  formatPrice,
+  getPrices,
+  mainItemUrl,
+  type Deal,
+  type PriceInfo,
+  type StockStatus,
+} from '@/services/prices';
+import { formatAge } from '@/services/deviceCache';
+
+const STOCK_LABEL: Record<StockStatus, { text: string; color: string }> = {
+  in_stock: { text: 'In stock', color: '#10B981' },
+  preorder: { text: 'Pre-order', color: '#F59E0B' },
+  unknown: { text: 'Stock unknown', color: '#A3A3A3' },
+  out_of_stock: { text: 'Out of stock', color: '#EF4444' },
+};
+
+type State =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'ready'; info: PriceInfo; savedAt: number; stale: boolean };
+
+function open(url: string) {
+  Linking.openURL(url).catch(() => undefined);
+}
+
+/** Cheapest offers for a game from BoardGamePrices.com, with their attribution. */
+export function DealsSection({ bggId }: { bggId: string }) {
+  const region = useMemo(() => deviceRegion(), []);
+  const locale = useMemo(() => deviceLocale(), []);
+  const [state, setState] = useState<State>({ status: 'loading' });
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  const load = useCallback(() => {
+    let cancelled = false;
+    setState({ status: 'loading' });
+    getPrices(bggId, region)
+      .then((res) => {
+        if (!cancelled) setState({ status: 'ready', info: res.value, savedAt: res.savedAt, stale: res.stale });
+      })
+      .catch(() => {
+        if (!cancelled) setState({ status: 'error' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bggId, region]);
+
+  useEffect(() => load(), [load]);
+
+  const deals = useMemo(
+    () => (state.status === 'ready' ? bestDeals(state.info, region.languages, 5) : []),
+    [state, region]
+  );
+
+  return (
+    <View className="mb-6">
+      <View className="flex-row items-center justify-between mb-2">
+        <Text className="text-textSecondary text-sm font-semibold">Deals</Text>
+        {state.status === 'ready' ? (
+          <TouchableOpacity
+            onPress={() => open(state.info.siteUrl)}
+            accessibilityRole="link"
+            accessibilityLabel={`Prices from ${state.info.sitename}`}
+            // Their logo is made for light backgrounds.
+            className="rounded-lg px-2 py-1"
+            style={{ backgroundColor: '#F5F5F5' }}
+          >
+            {state.info.logo && !logoFailed ? (
+              <Image
+                source={{ uri: state.info.logo }}
+                style={{ width: 120, height: 24 }}
+                resizeMode="contain"
+                onError={() => setLogoFailed(true)}
+              />
+            ) : (
+              <Text className="text-xs font-bold" style={{ color: '#0D0D0D' }}>
+                {state.info.sitename}
+              </Text>
+            )}
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
+      {state.status === 'loading' && (
+        <View className="bg-surface rounded-xl border border-border py-6 items-center">
+          <ActivityIndicator color="#06B6D4" />
+        </View>
+      )}
+
+      {state.status === 'error' && (
+        <View className="bg-surface rounded-xl border border-border p-4 items-center">
+          <Text className="text-textSecondary text-sm text-center">
+            Couldn't load prices. Check your connection and try again.
+          </Text>
+          <TouchableOpacity onPress={load} className="mt-3 bg-surfaceAlt rounded-full px-4 py-2">
+            <Text className="text-primary font-semibold text-sm">Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {state.status === 'ready' && (
+        <>
+          {deals.length === 0 ? (
+            <View className="bg-surface rounded-xl border border-border p-4">
+              <Text className="text-textSecondary text-sm">
+                No offers found for shipping to {region.destination}.
+              </Text>
+            </View>
+          ) : (
+            deals.map((deal) => (
+              <DealRow
+                key={deal.link}
+                deal={deal}
+                currency={state.info.currency}
+                locale={locale}
+                showEdition={deals.some((d) => d.itemId !== deal.itemId)}
+              />
+            ))
+          )}
+
+          <TouchableOpacity
+            onPress={() => open(mainItemUrl(state.info, deals))}
+            accessibilityRole="link"
+            className="py-2"
+          >
+            <Text className="text-primary text-sm font-semibold">
+              See all prices on {state.info.sitename} →
+            </Text>
+          </TouchableOpacity>
+          <Text className="text-textMuted text-xs">
+            Prices in {state.info.currency}, shipping to {region.destination}, from {state.info.sitename}
+            {state.stale ? ` · offline, last updated ${formatAge(state.savedAt)}` : ''}. Stores may charge
+            differently at checkout.
+          </Text>
+        </>
+      )}
+    </View>
+  );
+}
+
+function DealRow({
+  deal,
+  currency,
+  locale,
+  showEdition,
+}: {
+  deal: Deal;
+  currency: string;
+  locale: string;
+  showEdition: boolean;
+}) {
+  const stock = STOCK_LABEL[deal.stock];
+  const shipping =
+    deal.shipping === null
+      ? '+ shipping'
+      : deal.shipping === 0
+        ? 'Free shipping'
+        : `incl. ${formatPrice(deal.shipping, currency, locale)} shipping`;
+  const flag = countryFlag(deal.country);
+
+  return (
+    <TouchableOpacity
+      onPress={() => open(deal.link)}
+      accessibilityRole="link"
+      accessibilityLabel={`${formatPrice(deal.total, currency, locale)}, ${shipping}, ${stock.text}`}
+      className="flex-row items-center bg-surface rounded-xl px-4 py-3 mb-2 border border-border"
+    >
+      <View className="flex-1 pr-3">
+        <Text className="text-textPrimary text-base font-bold">{formatPrice(deal.total, currency, locale)}</Text>
+        <Text className="text-textMuted text-xs mt-0.5">
+          {shipping}
+          {deal.country ? ` · ${flag ? `${flag} ` : ''}Store in ${deal.country}` : ''}
+        </Text>
+        {showEdition && (
+          <Text className="text-textMuted text-xs mt-0.5" numberOfLines={1}>
+            {deal.itemName}
+          </Text>
+        )}
+      </View>
+      <View className="items-end">
+        <Text className="text-xs font-semibold" style={{ color: stock.color }}>
+          {stock.text}
+        </Text>
+        <Text className="text-primary text-xs mt-1">Shop →</Text>
+      </View>
+    </TouchableOpacity>
+  );
+}
