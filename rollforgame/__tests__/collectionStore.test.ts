@@ -293,6 +293,38 @@ describe('v1.1 custom games', () => {
   });
 });
 
+describe('upgrade from 1.1: an excluded custom game (review H3)', () => {
+  const ids = () => useCollectionStore.getState().games.map((g) => g.bggId);
+  const custom = game('custom-5', { source: 'custom', title: 'Our own game' });
+
+  beforeEach(async () => {
+    await saveCollection(USER, [game('1')]);
+    // 1.1 kept an excluded custom game only in the excluded list.
+    await AsyncStorage.setItem('@rfg/blacklist', JSON.stringify(['custom-5']));
+    await AsyncStorage.setItem('@rfg/blacklistInfo', JSON.stringify({ 'custom-5': custom }));
+    await AsyncStorage.setItem('@rfg/customGames', JSON.stringify([]));
+    await restart();
+    expect(ids()).toEqual(['1']);
+    await useCollectionStore.getState().unblacklistGame('custom-5');
+    expect(ids()).toEqual(['1', 'custom-5']);
+  });
+
+  it('survives a restart after Restore', async () => {
+    await restart();
+    expect(ids()).toEqual(['1', 'custom-5']);
+    expect(useCollectionStore.getState().games[1].title).toBe('Our own game');
+  });
+
+  it('survives a BGG sync after Restore', async () => {
+    mocked.fetchCollection.mockResolvedValue([colItem('1')]);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('1')]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(ids()).toEqual(['1', 'custom-5']);
+    await restart();
+    expect(ids()).toEqual(['1', 'custom-5']);
+  });
+});
+
 describe('sync progress for first run (I4)', () => {
   it('goes collection, queued (202), details with counts, then clears', async () => {
     const seen: unknown[] = [];

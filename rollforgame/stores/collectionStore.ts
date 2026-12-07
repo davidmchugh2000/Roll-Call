@@ -222,10 +222,17 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const blacklistedGames = { ...get().blacklistedGames };
       delete blacklistedGames[bggId];
       const games = gameToRestore
-        ? [...get().games, { ...gameToRestore, enabled: true }]
+        ? [...get().games.filter((g) => g.bggId !== bggId), { ...gameToRestore, enabled: true }]
         : get().games;
-      set({ blacklistedIds, blacklistedGames, games });
+      // A custom game excluded in 1.1 lived only in the excluded list (the
+      // migration only copied @rfg/customGames), so restoring it must also
+      // store it as a hand-added game, or the next restart or sync deletes it (H3).
+      const keepAsAdd = gameToRestore?.source === 'custom' && !get().manualAdds[bggId];
+      const manualAdds = keepAsAdd ? { ...get().manualAdds, [bggId]: gameToRestore } : get().manualAdds;
+      set({ blacklistedIds, blacklistedGames, games, manualAdds });
       await logFailure('Saving a restored game', async () => {
+        // The hand-added copy is written before the excluded entry is dropped.
+        if (keepAsAdd) await saveManualAdds(manualAdds);
         await Promise.all([saveBlacklist(blacklistedIds), saveBlacklistInfo(blacklistedGames)]);
         if (gameToRestore) await saveEnabledStates(enabledStatesOf(games));
       });
