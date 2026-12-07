@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
+import { AppearancePicker } from '@/components/AppearancePicker';
 
 export default function SettingsScreen() {
   const bggUsername = useSettingsStore((s) => s.bggUsername);
@@ -76,6 +77,12 @@ export default function SettingsScreen() {
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
         <View className="px-4 pt-6">
           <Text className="text-textPrimary text-2xl font-bold mb-6">Settings</Text>
+
+          {/* Appearance */}
+          <SectionHeader title="Appearance" />
+          <View className="mb-6">
+            <AppearancePicker />
+          </View>
 
           {/* BGG Account section */}
           <SectionHeader title="BoardGameGeek Account" />
