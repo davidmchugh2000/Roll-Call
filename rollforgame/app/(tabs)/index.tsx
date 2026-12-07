@@ -21,7 +21,17 @@ import { useFilterStore } from '@/stores/filterStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { EMPTY_SESSION, nextPick, type RollSession } from '@/services/rollPick';
-import { buildRollPool, gamesOfPlayers, playerCountFit, playerCountFitLabel } from '@/services/rollFilter';
+import {
+  PLAYER_CHIPS,
+  buildRollPool,
+  gamesOfPlayers,
+  playerChipActive,
+  playerChipLabel,
+  playerChipSpoken,
+  playerCountFit,
+  playerCountFitLabel,
+  suggestExpansion,
+} from '@/services/rollFilter';
 import type { GameEntry, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
@@ -30,8 +40,6 @@ import { Chip } from '@/components/Chip';
 import { IconButton } from '@/components/IconButton';
 import { TimeRangeSlider } from '@/components/TimeRangeSlider';
 import { FirstSyncProgress, InlineSetup } from '@/components/Onboarding';
-
-const PLAYER_OPTIONS = [null, 1, 2, 3, 4, 5, 6] as const;
 
 const ALL_COMPLEXITY_LABELS: ComplexityLabel[] = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
@@ -75,7 +83,26 @@ export default function RollScreen() {
   const bggUsername = useSettingsStore((s) => s.bggUsername);
   const setBggUsername = useSettingsStore((s) => s.setBggUsername);
 
-  const filters = useFilterStore();
+  const playerCount = useFilterStore((s) => s.playerCount);
+  const playerCountManual = useFilterStore((s) => s.playerCountManual);
+  const complexityLabels = useFilterStore((s) => s.complexityLabels);
+  const minTime = useFilterStore((s) => s.minTime);
+  const maxTime = useFilterStore((s) => s.maxTime);
+  const includeExpansions = useFilterStore((s) => s.includeExpansions);
+  const mechanismFilter = useFilterStore((s) => s.mechanismFilter);
+  const meIsPlaying = useFilterStore((s) => s.meIsPlaying);
+  const playingFriends = useFilterStore((s) => s.playingFriends);
+  const hasActiveFilters = useFilterStore((s) => s.hasActiveFilters());
+  const setPlayerCount = useFilterStore((s) => s.setPlayerCount);
+  const togglePlaying = useFilterStore((s) => s.togglePlaying);
+  const toggleComplexityLabel = useFilterStore((s) => s.toggleComplexityLabel);
+  const setAllComplexity = useFilterStore((s) => s.setAllComplexity);
+  const setMinTime = useFilterStore((s) => s.setMinTime);
+  const setMaxTime = useFilterStore((s) => s.setMaxTime);
+  const setIncludeExpansions = useFilterStore((s) => s.setIncludeExpansions);
+  const toggleMechanism = useFilterStore((s) => s.toggleMechanism);
+  const clearMechanismFilter = useFilterStore((s) => s.clearMechanismFilter);
+  const resetFilters = useFilterStore((s) => s.resetFilters);
   const games = useCollectionStore((s) => s.games);
   const gamePrefs = useCollectionStore((s) => s.gamePrefs);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
@@ -86,6 +113,11 @@ export default function RollScreen() {
 
   const [result, setResult] = useState<GameEntry | null>(null);
   const [rolling, setRolling] = useState(false);
+  // Guards against a second tap before state catches up; the animation is kept
+  // so it can be stopped on unmount.
+  const rollingRef = useRef(false);
+  const anim = useRef<Animated.CompositeAnimation | null>(null);
+  const [addOn, setAddOn] = useState<string | null>(null);
   const [startedOver, setStartedOver] = useState(false);
   const session = useRef<RollSession>(EMPTY_SESSION);
   const reduceMotion = useReduceMotion();
@@ -96,6 +128,8 @@ export default function RollScreen() {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      anim.current?.stop();
+      anim.current = null;
       spin.stopAnimation();
       reveal.stopAnimation();
     };
@@ -126,34 +160,34 @@ export default function RollScreen() {
   const players = useMemo(
     () =>
       gamesOfPlayers(games, friends, {
-        meIsPlaying: filters.meIsPlaying,
-        playingFriends: filters.playingFriends,
+        meIsPlaying: meIsPlaying,
+        playingFriends: playingFriends,
       }),
-    [games, friends, filters.meIsPlaying, filters.playingFriends]
+    [games, friends, meIsPlaying, playingFriends]
   );
 
   // The games a roll picks from; also drives the count on the Roll button.
   const pool = useMemo(
     () =>
       buildRollPool(players.ownGames, players.friendGames, gamePrefs, {
-        playerCount: filters.playerCount,
-        complexityLabels: filters.complexityLabels,
-        minTime: filters.minTime,
-        maxTime: filters.maxTime,
+        playerCount: playerCount,
+        complexityLabels: complexityLabels,
+        minTime: minTime,
+        maxTime: maxTime,
         notRecommendedThreshold,
-        includeExpansions: filters.includeExpansions,
-        mechanismFilter: filters.mechanismFilter,
+        includeExpansions: includeExpansions,
+        mechanismFilter: mechanismFilter,
       }),
     [
       players,
       gamePrefs,
       notRecommendedThreshold,
-      filters.playerCount,
-      filters.complexityLabels,
-      filters.minTime,
-      filters.maxTime,
-      filters.includeExpansions,
-      filters.mechanismFilter,
+      playerCount,
+      complexityLabels,
+      minTime,
+      maxTime,
+      includeExpansions,
+      mechanismFilter,
     ]
   );
   const hasAnyGames = games.length > 0 || friends.some((f) => f.games.length > 0);
@@ -168,7 +202,7 @@ export default function RollScreen() {
   // Rolls a game not shown yet this session; veto passes on the one on screen.
   const handleRoll = useCallback(
     (veto = false) => {
-      if (pool.length === 0 || rolling) return;
+      if (pool.length === 0 || rollingRef.current) return;
       const next = nextPick(pool, session.current, {
         veto: veto ? result?.bggId : null,
         current: result?.bggId,
@@ -178,6 +212,8 @@ export default function RollScreen() {
 
       const land = () => {
         setResult(next.pick);
+        setAddOn(next.pick ? suggestExpansion(next.pick, games) : null);
+        rollingRef.current = false;
         setRolling(false);
         revealHaptic();
       };
@@ -186,26 +222,29 @@ export default function RollScreen() {
         land();
         return;
       }
+      rollingRef.current = true;
       setRolling(true);
       spin.setValue(0);
-      Animated.timing(spin, {
+      anim.current = Animated.timing(spin, {
         toValue: 1,
         duration: DICE_MS,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: Platform.OS !== 'web',
-      }).start(() => {
+      });
+      anim.current.start(() => {
         if (!mounted.current) return;
         reveal.setValue(0);
         land();
-        Animated.timing(reveal, {
+        anim.current = Animated.timing(reveal, {
           toValue: 1,
           duration: REVEAL_MS,
           easing: Easing.out(Easing.quad),
           useNativeDriver: Platform.OS !== 'web',
-        }).start();
+        });
+        anim.current.start();
       });
     },
-    [pool, rolling, result, reduceMotion, spin, reveal]
+    [pool, result, games, reduceMotion, spin, reveal]
   );
 
   // First run: follow the sync started from the inline setup, then land on a roll.
@@ -299,8 +338,8 @@ export default function RollScreen() {
           {/* Header */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Heading className="text-textPrimary text-2xl mb-0.5">Roll For Game</Heading>
-            {filters.hasActiveFilters() && (
-              <TouchableOpacity onPress={filters.resetFilters} hitSlop={12} accessibilityRole="button" accessibilityLabel="Reset filters">
+            {hasActiveFilters && (
+              <TouchableOpacity onPress={resetFilters} hitSlop={12} accessibilityRole="button" accessibilityLabel="Reset filters">
                 <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Reset</Text>
               </TouchableOpacity>
             )}
@@ -342,14 +381,14 @@ export default function RollScreen() {
                 Who's playing
               </Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {[{ key: null as string | null, label: 'You', on: filters.meIsPlaying }]
-                  .concat(friends.map((f) => ({ key: f.username, label: f.username, on: filters.playingFriends.includes(f.username) })))
+                {[{ key: null as string | null, label: 'You', on: meIsPlaying }]
+                  .concat(friends.map((f) => ({ key: f.username, label: f.username, on: playingFriends.includes(f.username) })))
                   .map(({ key, label, on }) => (
                     <Chip
                       key={key ?? '@me'}
                       label={label}
                       selected={on}
-                      onPress={() => filters.togglePlaying(key, friendNames)}
+                      onPress={() => togglePlaying(key, friendNames)}
                       accessibilityLabel={key === null ? 'You are playing' : `${label} is playing`}
                     />
                   ))}
@@ -360,29 +399,31 @@ export default function RollScreen() {
           {/* Player count */}
           <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
             Players
-            {friends.length > 0 && filters.playerCount !== null && !filters.playerCountManual ? (
+            {friends.length > 0 && playerCount !== null && !playerCountManual ? (
               <Text style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400' }}> · from who's playing</Text>
             ) : null}
           </Text>
-          <View className="flex-row flex-wrap gap-2 mb-3">
-            {PLAYER_OPTIONS.map((count) => {
-              const label = count === null ? 'Any' : count === 6 ? '6+' : String(count);
-              const active = filters.playerCount === count;
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 8, paddingRight: 8 }}
+            style={{ flexGrow: 0, marginBottom: 12 }}
+          >
+            {PLAYER_CHIPS.map((chip) => {
+              const active = playerChipActive(chip, playerCount);
               return (
                 <Chip
-                  key={label}
-                  label={label}
+                  key={chip ?? 'any'}
+                  label={playerChipLabel(chip)}
                   role="radio"
                   selected={active}
                   idleBackground="surface"
-                  accessibilityLabel={
-                    count === null ? 'Any number of players' : count === 6 ? '6 or more players' : count === 1 ? '1 player' : `${count} players`
-                  }
-                  onPress={() => filters.setPlayerCount(count === null || active ? null : count)}
+                  accessibilityLabel={playerChipSpoken(chip)}
+                  onPress={() => setPlayerCount(chip === null || active ? null : chip)}
                 />
               );
             })}
-          </View>
+          </ScrollView>
 
           {/* Complexity */}
           <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
@@ -392,8 +433,8 @@ export default function RollScreen() {
             {(['Any', ...ALL_COMPLEXITY_LABELS] as const).map((item) => {
               const isAny = item === 'Any';
               const active = isAny
-                ? filters.complexityLabels.length === ALL_COMPLEXITY_LABELS.length
-                : filters.complexityLabels.length < ALL_COMPLEXITY_LABELS.length && filters.complexityLabels.includes(item as ComplexityLabel);
+                ? complexityLabels.length === ALL_COMPLEXITY_LABELS.length
+                : complexityLabels.length < ALL_COMPLEXITY_LABELS.length && complexityLabels.includes(item as ComplexityLabel);
               return (
                 <Chip
                   key={item}
@@ -403,9 +444,9 @@ export default function RollScreen() {
                   accessibilityLabel={isAny ? 'Any complexity' : `${item} complexity`}
                   onPress={() => {
                     if (isAny) {
-                      filters.setAllComplexity();
+                      setAllComplexity();
                     } else {
-                      filters.toggleComplexityLabel(item as ComplexityLabel);
+                      toggleComplexityLabel(item as ComplexityLabel);
                     }
                   }}
                 />
@@ -419,53 +460,60 @@ export default function RollScreen() {
             Play Time
           </Text>
           <TimeRangeSlider
-            minTime={filters.minTime}
-            maxTime={filters.maxTime}
+            minTime={minTime}
+            maxTime={maxTime}
             onChange={(minTime, maxTime) => {
-              filters.setMinTime(minTime);
-              filters.setMaxTime(maxTime);
+              setMinTime(minTime);
+              setMaxTime(maxTime);
             }}
           />
 
 
           {/* Expansions + Mechanism on one row */}
-          {allMechanisms.length > 0 && (
-            <>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                 {/* Include expansions */}
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Text className="text-textSecondary text-sm">Expansions</Text>
                   <Chip
-                    label={filters.includeExpansions ? 'On' : 'Off'}
+                    label={includeExpansions ? 'On' : 'Off'}
                     role="switch"
                     size="sm"
-                    selected={filters.includeExpansions}
+                    selected={includeExpansions}
                     accessibilityLabel="Include expansions"
-                    onPress={() => filters.setIncludeExpansions(!filters.includeExpansions)}
+                    onPress={() => setIncludeExpansions(!includeExpansions)}
                   />
                 </View>
 
                 {/* Mechanism */}
+                {allMechanisms.length > 0 && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Text className="text-textSecondary text-sm">Mechanism</Text>
                   <Chip
-                    label={filters.mechanismFilter.length > 0 ? `${filters.mechanismFilter.length} selected` : 'Any'}
+                    label={mechanismFilter.length > 0 ? `${mechanismFilter.length} selected` : 'Any'}
                     role="button"
                     size="sm"
-                    selected={filters.mechanismFilter.length > 0}
-                    accessibilityLabel={`Mechanism: ${filters.mechanismFilter.length > 0 ? `${filters.mechanismFilter.length} selected` : 'any'}`}
+                    selected={mechanismFilter.length > 0}
+                    accessibilityLabel={`Mechanism: ${mechanismFilter.length > 0 ? `${mechanismFilter.length} selected` : 'any'}`}
                     accessibilityHint="Opens the mechanism list"
                     onPress={() => { setMechSearch(''); setShowMechModal(true); }}
                   />
                 </View>
+                )}
               </View>
 
-              <Modal visible={showMechModal} animationType="slide" presentationStyle="pageSheet">
+          {allMechanisms.length > 0 && (
+            <>
+              <Modal
+                visible={showMechModal}
+                animationType="slide"
+                presentationStyle="pageSheet"
+                onRequestClose={() => setShowMechModal(false)}
+              >
                 <View style={{ flex: 1, backgroundColor: c.background }}>
                   {/* Header */}
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: c.border }}>
                     <TouchableOpacity
-                      onPress={() => { filters.clearMechanismFilter(); setShowMechModal(false); }}
+                      onPress={() => { clearMechanismFilter(); setShowMechModal(false); }}
                       hitSlop={12}
                       accessibilityRole="button"
                       accessibilityLabel="Clear mechanisms"
@@ -497,10 +545,10 @@ export default function RollScreen() {
                     keyExtractor={(item) => item}
                     keyboardShouldPersistTaps="handled"
                     renderItem={({ item }) => {
-                      const active = filters.mechanismFilter.includes(item);
+                      const active = mechanismFilter.includes(item);
                       return (
                         <TouchableOpacity
-                          onPress={() => filters.toggleMechanism(item)}
+                          onPress={() => toggleMechanism(item)}
                           accessibilityRole="checkbox"
                           accessibilityLabel={item}
                           accessibilityState={{ checked: active }}
@@ -512,8 +560,8 @@ export default function RollScreen() {
                       );
                     }}
                     ListFooterComponent={
-                      filters.mechanismFilter.length > 0 ? (
-                        <TouchableOpacity onPress={filters.clearMechanismFilter} style={{ padding: 16 }} accessibilityRole="button">
+                      mechanismFilter.length > 0 ? (
+                        <TouchableOpacity onPress={clearMechanismFilter} style={{ padding: 16 }} accessibilityRole="button">
                           <Text style={{ color: c.danger, fontSize: 14, fontWeight: '600' }}>Clear all</Text>
                         </TouchableOpacity>
                       ) : null
@@ -587,7 +635,8 @@ export default function RollScreen() {
             >
               <ResultCard
                 game={result}
-                playerCount={filters.playerCount}
+                playerCount={playerCount}
+                addOn={addOn}
                 onPress={() => router.push(`/game/${result.bggId}`)}
               />
               {pool.length > 1 && (
@@ -612,10 +661,12 @@ export default function RollScreen() {
 function ResultCard({
   game,
   playerCount,
+  addOn,
   onPress,
 }: {
   game: GameEntry;
   playerCount: number | null;
+  addOn: string | null;
   onPress: () => void;
 }) {
   const theme = useAppTheme();
@@ -664,6 +715,12 @@ function ResultCard({
             }}
           >
             {playerCountFitLabel(fit, playerCount)}
+          </Text>
+        )}
+
+        {addOn && (
+          <Text style={{ color: c.textMuted, fontSize: 11, marginTop: 6 }} numberOfLines={1}>
+            Add {addOn}?
           </Text>
         )}
 

@@ -157,7 +157,8 @@ export type RollPoolOptions = Omit<CollectionFilterOptions, 'includeFriendGames'
 /**
  * The games a roll picks from: your eligible games plus your enabled friends'
  * eligible games, each game once. Friend games go through the same filters
- * (mechanisms included), except the BGG poll check, and never as expansions.
+ * (mechanisms and the BGG poll check included, when their poll data is
+ * present), and never as expansions.
  * A game you own is decided by your own copy and prefs, so a friend's copy
  * never adds it back (or twice); a game two friends own counts once.
  */
@@ -185,7 +186,6 @@ export function buildRollPool(
     ...opts,
     includeFriendGames: true,
     includeExpansions: false,
-    notRecommendedThreshold: null,
   };
   for (const games of byFriend.values()) {
     for (const g of filterGames(games, gamePrefs, friendOpts)) {
@@ -256,4 +256,52 @@ export function playerCountFit(game: GameEntry, count: number | null): PlayerCou
 export function playerCountFitLabel(fit: PlayerCountFit, count: number): string {
   const prefix = fit === 'best' ? 'Best' : fit === 'ok' ? 'OK' : 'Not great';
   return `${prefix} at ${count}`;
+}
+
+/** The Players chips: Any, 1 to 7, and the last one meaning that many or more. */
+export const PLAYER_CHIPS: (number | null)[] = [null, 1, 2, 3, 4, 5, 6, 7, 8];
+export const PLAYER_CHIP_MAX = 8;
+
+export function playerChipLabel(chip: number | null): string {
+  return chip === null ? 'Any' : chip >= PLAYER_CHIP_MAX ? `${PLAYER_CHIP_MAX}+` : String(chip);
+}
+
+export function playerChipSpoken(chip: number | null): string {
+  if (chip === null) return 'Any number of players';
+  if (chip >= PLAYER_CHIP_MAX) return `${PLAYER_CHIP_MAX} or more players`;
+  return chip === 1 ? '1 player' : `${chip} players`;
+}
+
+/** The last chip lights up for 8 and above (Who's playing can set 9, 10, ...). */
+export function playerChipActive(chip: number | null, playerCount: number | null): boolean {
+  if (chip === null) return playerCount === null;
+  if (chip >= PLAYER_CHIP_MAX) return playerCount !== null && playerCount >= PLAYER_CHIP_MAX;
+  return playerCount === chip;
+}
+
+/**
+ * For a rolled base game: the short name of one random expansion you own and
+ * have switched on ("Seafarers" for "Catan: Seafarers"), or null when there
+ * is none. `rand` returns [0, 1).
+ */
+export function suggestExpansion(
+  game: GameEntry,
+  owned: GameEntry[],
+  rand: () => number = Math.random
+): string | null {
+  if (game.isExpansion || game.source === 'friend') return null;
+  const ids = new Set(game.expansionIds ?? []);
+  const found = owned.filter(
+    (g) =>
+      g.isExpansion &&
+      g.enabled &&
+      g.source !== 'friend' &&
+      (ids.has(g.bggId) || g.parentGameId === game.bggId)
+  );
+  if (found.length === 0) return null;
+  const pick = found[Math.min(found.length - 1, Math.floor(rand() * found.length))];
+  const m = pick.title.startsWith(game.title)
+    ? pick.title.slice(game.title.length).match(/^\s*(?::|-|–|—)\s*(.+)$/)
+    : null;
+  return m ? m[1] : pick.title;
 }

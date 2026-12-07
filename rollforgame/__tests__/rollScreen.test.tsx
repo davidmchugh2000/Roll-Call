@@ -139,6 +139,46 @@ describe('Roll screen', () => {
     expect(hasReset()).toBe(false);
   });
 
+  it('shows the Expansions toggle even when no game has mechanisms (Q8)', async () => {
+    await render();
+    expect(textOf(tree!)).toContain('Expansions');
+    expect(textOf(tree!)).not.toContain('Mechanism');
+    await act(() => useCollectionStore.setState({ games: [game('1', { mechanisms: ['Deck Building'] })] }));
+    expect(textOf(tree!)).toContain('Mechanism');
+  });
+
+  it('has Players chips 1 to 8+ and 8+ lights up for 9 (I5)', async () => {
+    await render();
+    const chips = tree!.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel?.includes('player'));
+    expect([...new Set(chips.map((n) => n.props.accessibilityLabel))]).toEqual([
+      'Any number of players', '1 player', '2 players', '3 players', '4 players',
+      '5 players', '6 players', '7 players', '8 or more players',
+    ]);
+    await act(() => useFilterStore.getState().setPlayerCount(9));
+    const eight = tree!.root.findAll((n) => n.props.accessibilityLabel === '8 or more players' && n.props.accessibilityState)[0];
+    expect(eight.props.accessibilityState.checked).toBe(true);
+  });
+
+  it('suggests one owned expansion on the result card (I17)', async () => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    useCollectionStore.setState({
+      games: [
+        game('1', { title: 'Catan', expansionIds: ['5'] }),
+        game('5', { title: 'Catan: Seafarers', isExpansion: true, parentGameId: '1' }),
+      ],
+    });
+    await render();
+    await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+    expect(textOf(tree!)).toContain('Add Seafarers?');
+  });
+
+  it('shows no suggestion without owned expansions (I17)', async () => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    await render();
+    await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+    expect(textOf(tree!)).not.toContain('Add ');
+  });
+
   describe('roll moment (I3)', () => {
     const shown = () => ['Game 1', 'Game 2'].filter((t) => textOf(tree!).includes(t));
 

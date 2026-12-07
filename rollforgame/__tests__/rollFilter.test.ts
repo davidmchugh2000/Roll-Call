@@ -1,5 +1,10 @@
 import type { ComplexityLabel, GameEntry, GamePref } from '@/types/bgg';
 import {
+  PLAYER_CHIPS,
+  playerChipActive,
+  playerChipLabel,
+  playerChipSpoken,
+  suggestExpansion,
   buildRollPool,
   filterGames,
   gameMatchesFilters,
@@ -363,10 +368,76 @@ describe('buildRollPool', () => {
     expect(poolIds([], friends, { playerCount: 2 }, { a: { preferredPlayerCounts: [4] } })).toEqual([]);
   });
 
-  it('skips the BGG poll check for friend games only', () => {
+  it('applies the BGG poll check to friend games that have poll data', () => {
     const poll = [{ numPlayers: '4', best: 0, recommended: 0, notRecommended: 20 }];
     const own = [game({ bggId: 'o', playerPollData: poll })];
-    const friends = [friend({ bggId: 'f', playerPollData: poll })];
-    expect(poolIds(own, friends, { playerCount: 4 })).toEqual(['f']);
+    const friends = [
+      friend({ bggId: 'f', playerPollData: poll }),
+      friend({ bggId: 'g', playerPollData: [] }),
+    ];
+    expect(poolIds(own, friends, { playerCount: 4 })).toEqual(['g']);
+  });
+});
+
+describe('Players chips', () => {
+  it('goes Any, 1 to 7, then 8+', () => {
+    expect(PLAYER_CHIPS.map(playerChipLabel)).toEqual(['Any', '1', '2', '3', '4', '5', '6', '7', '8+']);
+  });
+
+  it('lights 8+ for 8 or more, and only the exact chip below that', () => {
+    expect(playerChipActive(8, 8)).toBe(true);
+    expect(playerChipActive(8, 11)).toBe(true);
+    expect(playerChipActive(8, 7)).toBe(false);
+    expect(playerChipActive(7, 7)).toBe(true);
+    expect(playerChipActive(7, 8)).toBe(false);
+    expect(playerChipActive(null, null)).toBe(true);
+    expect(playerChipActive(null, 3)).toBe(false);
+    expect(playerChipActive(8, null)).toBe(false);
+  });
+
+  it('is spoken as "8 or more players"', () => {
+    expect(playerChipSpoken(8)).toBe('8 or more players');
+    expect(playerChipSpoken(1)).toBe('1 player');
+    expect(playerChipSpoken(null)).toBe('Any number of players');
+  });
+
+  it('keeps counts above 6 from Who\'s playing working in the filter', () => {
+    const big = game({ bggId: 'big', minPlayers: 2, maxPlayers: 10 });
+    const small = game({ bggId: 'small', minPlayers: 2, maxPlayers: 4 });
+    expect(filterGames([big, small], {}, { ...anyFilters, playerCount: 9, includeFriendGames: false }).map((g) => g.bggId)).toEqual(['big']);
+  });
+});
+
+describe('suggestExpansion', () => {
+  const base = game({ bggId: 'b', title: 'Catan', expansionIds: ['e1', 'e2'] });
+  const exp = (bggId: string, title: string, extra: Partial<GameEntry> = {}) =>
+    game({ bggId, title, isExpansion: true, parentGameId: 'b', ...extra });
+
+  it('is null when no expansion is owned', () => {
+    expect(suggestExpansion(base, [base])).toBeNull();
+  });
+
+  it('names an owned expansion without the base title', () => {
+    expect(suggestExpansion(base, [base, exp('e1', 'Catan: Seafarers')], () => 0)).toBe('Seafarers');
+    expect(suggestExpansion(base, [base, exp('e1', 'Catan - Cities & Knights')], () => 0)).toBe('Cities & Knights');
+    expect(suggestExpansion(base, [base, exp('e1', 'Seafarers of Catan')], () => 0)).toBe('Seafarers of Catan');
+  });
+
+  it('picks at random among several, with the random value choosing', () => {
+    const all = [base, exp('e1', 'Catan: A'), exp('e2', 'Catan: B')];
+    expect(suggestExpansion(base, all, () => 0)).toBe('A');
+    expect(suggestExpansion(base, all, () => 0.99)).toBe('B');
+  });
+
+  it('skips switched-off expansions, friends\' copies, and expansions themselves', () => {
+    expect(suggestExpansion(base, [exp('e1', 'Catan: A', { enabled: false })])).toBeNull();
+    expect(suggestExpansion(base, [exp('e1', 'Catan: A', { source: 'friend' })])).toBeNull();
+    expect(suggestExpansion(exp('e1', 'Catan: A'), [exp('e2', 'Catan: B')])).toBeNull();
+    expect(suggestExpansion({ ...base, source: 'friend' }, [exp('e1', 'Catan: A')])).toBeNull();
+  });
+
+  it('finds expansions by parentGameId when the base does not list them', () => {
+    const lone = game({ bggId: 'b', title: 'Catan', expansionIds: [] });
+    expect(suggestExpansion(lone, [exp('x', 'Catan: X')], () => 0)).toBe('X');
   });
 });
