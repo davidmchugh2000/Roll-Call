@@ -1,17 +1,26 @@
 import {
-  barHeights,
-  binIndex,
-  binWeights,
-  compareToShelf,
-  curveCaption,
-  isWeightCurve,
+  BANDS,
+  DOT_SIDES,
+  GAME_SIDES,
+  bandFor,
+  chartSummary,
+  climb,
+  comparisonSentence,
+  crossesRamp,
+  effort,
+  neighbours,
   pickDots,
-  placeLabels,
-  sheetTitle,
+  placeRampLabels,
+  rampColumns,
+  rampHeight,
+  rampX,
+  rampY,
+  sentenceText,
+  sheetSubtitle,
   shelfGames,
-  shelfSentence,
   shortName,
   weightToFraction,
+  type RampBox,
   type ShelfGame,
 } from '@/services/complexityChart';
 import { game } from './helpers/fixtures';
@@ -19,7 +28,7 @@ import { game } from './helpers/fixtures';
 const shelf = (entries: [string, string, number][]): ShelfGame[] =>
   entries.map(([id, name, weight]) => ({ id, name, weight, userRated: false }));
 
-describe('binning', () => {
+describe('the effort ramp', () => {
   it('maps 1-5 onto 0-1 and clamps outside it', () => {
     expect(weightToFraction(1)).toBe(0);
     expect(weightToFraction(3)).toBe(0.5);
@@ -29,47 +38,59 @@ describe('binning', () => {
     expect(weightToFraction(NaN)).toBe(0);
   });
 
-  it('puts weights in 0.1-wide bins, 5.0 in the last', () => {
-    expect(binIndex(1, 40)).toBe(0);
-    expect(binIndex(1.09, 40)).toBe(0);
-    expect(binIndex(2.45, 40)).toBe(14);
-    expect(binIndex(5, 40)).toBe(39);
+  it('is e^(0.55 × (weight − 1)), scaled to run from 0 at weight 1 to 1 at weight 5', () => {
+    expect(effort(1)).toBe(1);
+    expect(effort(3)).toBeCloseTo(Math.exp(1.1));
+    expect(rampHeight(1)).toBe(0);
+    expect(rampHeight(5)).toBeCloseTo(1);
+    expect(rampHeight(9)).toBeCloseTo(1);
+    expect(rampHeight(0)).toBe(0);
   });
 
-  it('counts weights per bin and skips unrated games', () => {
-    const bins = binWeights([1.05, 1.08, 2.45, 0, 5, NaN], 40);
-    expect(bins).toHaveLength(40);
-    expect(bins[0]).toBe(2);
-    expect(bins[14]).toBe(1);
-    expect(bins[39]).toBe(1);
-    expect(bins.reduce((a, b) => a + b, 0)).toBe(4);
+  it('only rises, and rises faster the heavier it gets', () => {
+    let last = -1;
+    let lastStep = -1;
+    for (let w = 1; w <= 5.0001; w += 0.25) {
+      const h = rampHeight(w);
+      expect(h).toBeGreaterThan(last);
+      if (last >= 0) {
+        expect(h - last).toBeGreaterThan(lastStep);
+        lastStep = h - last;
+      }
+      last = h;
+    }
+    // 4 feels much further from 3 than 2 is from 1.
+    expect(climb(3, 4)).toBeGreaterThan(2 * climb(1, 2));
+    // Low at first: a medium-light game is still under a fifth of the way up.
+    expect(rampHeight(2.45)).toBeLessThan(0.2);
   });
 
-  it('scales bars to the tallest', () => {
-    expect(barHeights([0, 5, 10])).toEqual([0, 0.5, 1]);
-    expect(barHeights([0, 0])).toEqual([0, 0]);
+  it('fills the ramp with rising columns', () => {
+    const cols = rampColumns(160);
+    expect(cols).toHaveLength(160);
+    expect(cols.every((h, i) => i === 0 || h > cols[i - 1])).toBe(true);
+    expect(cols[0]).toBeGreaterThan(0);
+    expect(cols[159]).toBeLessThan(1);
+    expect(rampColumns(0)).toEqual([]);
   });
+});
 
-  it('agrees with the build script', () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const script = require('../scripts/build-weight-curve.js');
-    const weights = [1, 1.5, 1.99, 2.0, 2.45, 3.14, 4.99, 5];
-    expect(script.binWeights(weights, 40)).toEqual(binWeights(weights, 40));
-  });
-
-  it('accepts the bundled curve file', () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const curve = require('../data/weightCurve.json');
-    expect(isWeightCurve(curve)).toBe(true);
-    expect(curve.bins).toHaveLength(40);
-    expect(curve.bins.reduce((a: number, b: number) => a + b, 0)).toBe(curve.games);
-    expect(isWeightCurve({ bins: [1, -1], games: 0 })).toBe(false);
-    expect(isWeightCurve(null)).toBe(false);
+describe('bands', () => {
+  it('splits at 2 and 3.5, a boundary going to the heavier band', () => {
+    expect(BANDS.map((b) => `${b.label}: ${b.words}`)).toEqual(['Light: quick teach', 'Medium: one rules read', 'Heavy: an evening to learn']);
+    expect(bandFor(1).label).toBe('Light');
+    expect(bandFor(1.99).label).toBe('Light');
+    expect(bandFor(2).label).toBe('Medium');
+    expect(bandFor(3.49).label).toBe('Medium');
+    expect(bandFor(3.5).label).toBe('Heavy');
+    expect(bandFor(5).label).toBe('Heavy');
+    expect(bandFor(0.5).label).toBe('Light');
+    expect(bandFor(6).label).toBe('Heavy');
   });
 });
 
 describe('shelfGames', () => {
-  it('uses the player\'s own complexity when set, skips expansions, friends\' and unrated games', () => {
+  it("uses the player's own complexity when set, skips expansions, friends' and unrated games", () => {
     const games = [
       game('1', { title: 'Catan', averageWeight: 2.3 }),
       game('2', { title: 'Garage Game', source: 'custom', averageWeight: 0 }),
@@ -107,125 +128,156 @@ describe('pickDots', () => {
   });
 });
 
-describe('compareToShelf and shelfSentence', () => {
-  const ten = shelf([
-    ['1', 'Ticket to Ride', 1.8],
-    ['2', 'Codenames', 1.3],
-    ['3', 'Catan', 2.3],
-    ['4', 'Azul', 1.8],
-    ['5', 'Pandemic', 2.4],
-    ['6', 'Terraforming Mars', 3.3],
-    ['7', 'Brass', 3.9],
-    ['8', 'Spirit Island', 4.1],
-    ['9', 'Scythe', 3.4],
-    ['10', 'Gloomhaven', 3.9],
+describe('neighbours and the sentence', () => {
+  const mine = shelf([
+    ['178900', 'Codenames', 1.27],
+    ['230802', 'Azul', 1.76],
+    ['13', 'Catan', 2.29],
+    ['167791', 'Terraforming Mars', 3.26],
+    ['174430', 'Gloomhaven', 3.91],
   ]);
+  const say = (weight: number, s = mine, id = 'x') => sentenceText(comparisonSentence(weight, neighbours(weight, s, id)));
 
-  it('counts lighter games and names the two closest', () => {
-    const cmp = compareToShelf(2.45, ten, 'wingspan');
-    expect(cmp).toMatchObject({ heavier: 5, lighter: 5, total: 10 });
-    expect(cmp.closest.map((g) => g.name)).toEqual(['Pandemic', 'Catan']);
-    expect(shelfSentence(cmp, false)).toBe('Heavier than 5 of your 10 games. Closest on your shelf: Pandemic and Catan.');
+  it("the mockup's Wingspan: a small step up from Catan, Terraforming Mars much bigger", () => {
+    expect(neighbours(2.45, mine, '266192')).toMatchObject({ lighter: { name: 'Catan' }, heavier: { name: 'Terraforming Mars' } });
+    const parts = comparisonSentence(2.45, neighbours(2.45, mine, '266192'));
+    expect(sentenceText(parts)).toBe('A small step up from Catan. Terraforming Mars is a much bigger climb.');
+    expect(parts.filter((p) => p.strong).map((p) => p.text)).toEqual(['Catan', 'Terraforming Mars']);
   });
 
-  it('leaves the game itself out when it is on the shelf', () => {
-    const cmp = compareToShelf(2.3, ten, '3');
-    expect(cmp.total).toBe(9);
-    expect(cmp.closest.map((g) => g.name)).toEqual(['Pandemic', 'Azul']);
-    expect(shelfSentence(cmp, true)).toBe('Heavier than 3 of your 9 other games. Closest on your shelf: Pandemic and Azul.');
+  it('measures steps up the ramp, so the same weight gap is bigger among heavy games', () => {
+    // 0.5 between light games is small; 0.5 between heavy ones is big.
+    expect(say(1.8, shelf([['1', 'A', 1.3]]))).toBe('A small step up from A. Nothing on your shelf is heavier.');
+    expect(say(4.3, shelf([['1', 'B', 3.8]]))).toBe('A big step up from B. Nothing on your shelf is heavier.');
   });
 
-  it('breaks distance ties by BGG rank', () => {
-    const ranks: Record<string, number> = { '1': 200, '4': 80 };
-    const cmp = compareToShelf(1.8, ten, 'x', (id) => ranks[id]);
-    expect(cmp.closest.map((g) => g.name)).toEqual(['Azul', 'Ticket to Ride']);
+  it('heaviest and lightest on the shelf', () => {
+    expect(say(4.5)).toBe('A big step up from Gloomhaven. Nothing on your shelf is heavier.');
+    expect(say(1.1)).toBe('Lighter than anything on your shelf. Codenames is a small step further.');
+    expect(say(1.1, shelf([['1', 'Brass', 3.9]]))).toBe('Lighter than anything on your shelf. Brass is a big climb up.');
   });
 
-  it('heaviest, lightest, ties and a single game', () => {
-    expect(shelfSentence(compareToShelf(4.5, ten, 'x'), false)).toMatch(/^Heavier than all 10 games on your shelf\./);
-    expect(shelfSentence(compareToShelf(1.0, ten, 'x'), true)).toMatch(/^Lighter than all 10 other games on your shelf\./);
-    const tie = shelf([
-      ['1', 'A', 2],
-      ['2', 'B', 3],
+  it('the same weight, the same climb, and another big climb', () => {
+    expect(say(2.29, mine, 'x')).toBe('About the same to learn as Catan. Terraforming Mars is a much bigger climb.');
+    expect(say(2.25)).toBe('A small step up from Azul. Catan is about the same.');
+    expect(say(2, shelf([['1', 'Low', 1.8], ['2', 'High', 2.3]]))).toBe('A small step up from Low. High is a small step further.');
+    expect(say(3.6)).toBe('A big step up from Terraforming Mars. Gloomhaven is another big climb.');
+    const near = shelf([
+      ['1', 'Low', 2.12],
+      ['2', 'High', 3.12],
     ]);
-    expect(shelfSentence(compareToShelf(2, tie, 'x'), false)).toBe('Not heavier than any of your 2 games. Closest on your shelf: A and B.');
-    const one = shelf([['1', 'Catan', 2.3]]);
-    expect(shelfSentence(compareToShelf(3, one, 'x'), false)).toBe('Heavier than the one game on your shelf. Closest on your shelf: Catan.');
-    expect(shelfSentence(compareToShelf(2, one, 'x'), true)).toBe('Lighter than the other game on your shelf. Closest on your shelf: Catan.');
+    // Up 0.07 of the ramp from Low, then 0.10 more: big, but not twice as big.
+    expect(climb(2.12, 2.6)).toBeCloseTo(0.07, 2);
+    expect(climb(2.6, 3.12)).toBeCloseTo(0.1, 2);
+    expect(say(2.6, near)).toBe('A small step up from Low. High is a bigger climb.');
   });
 
-  it('says nothing with no other games', () => {
-    expect(shelfSentence(compareToShelf(2.5, [], 'x'), false)).toBe('');
-    expect(shelfSentence(compareToShelf(2.5, shelf([['x', 'Only me', 2.5]]), 'x'), true)).toBe('');
+  it('leaves the game itself out, and breaks ties by BGG rank', () => {
+    expect(neighbours(2.29, mine, '13').lighter?.name).toBe('Azul');
+    const twins = shelf([
+      ['1', 'Ticket to Ride', 1.8],
+      ['2', 'Azul', 1.8],
+    ]);
+    const ranks: Record<string, number> = { '1': 200, '2': 80 };
+    expect(neighbours(2, twins, 'x', (id) => ranks[id]).lighter?.name).toBe('Azul');
+  });
+
+  it('with nothing on the shelf, describes the band', () => {
+    expect(say(2.45, [])).toBe('Medium: one rules read.');
+    expect(say(4.2, shelf([['x', 'Only me', 4.2]]), 'x')).toBe('Heavy: an evening to learn.');
   });
 });
 
 describe('labels and text', () => {
-  it('titles the sheet', () => {
-    expect(sheetTitle('Wingspan', 2.45)).toBe('Complexity · Wingspan · 2.45 of 5 · Medium Light');
+  it('subtitles the sheet', () => {
+    expect(sheetSubtitle('Wingspan', 2.45)).toBe('Wingspan · 2.45 of 5 · Medium Light');
   });
 
-  it('captions a measured curve with a rounded count, and a guessed one honestly', () => {
-    expect(curveCaption({ games: 4987, guess: false })).toBe('Curve: about 5,000 top-ranked BGG games.');
-    expect(curveCaption({ games: 312, guess: false })).toBe('Curve: about 310 top-ranked BGG games.');
-    expect(curveCaption({ games: 5000, guess: true })).toMatch(/estimated/);
+  it('summarises the chart for screen readers', () => {
+    expect(chartSummary('Wingspan', 2.45, shelf([['13', 'Catan', 2.29]]))).toBe(
+      'Effort to learn rises steeply with BGG complexity. Wingspan sits at 2.45, low on the curve: one rules read. Your games: Catan 2.3.'
+    );
+    expect(chartSummary('Brass', 3.87, [])).toMatch(/partway up the curve: an evening to learn\.$/);
+    expect(chartSummary('Mage Knight', 4.3, [])).toMatch(/high on the curve/);
   });
 
   it('shortens long names at a subtitle or with an ellipsis', () => {
     expect(shortName('Catan')).toBe('Catan');
     expect(shortName('Twilight Imperium: Fourth Edition')).toBe('Twilight Imper…');
     expect(shortName('Pandemic Legacy: Season 1')).toBe('Pandemic Legacy');
-    expect(shortName('Spirit Island')).toBe('Spirit Island');
-  });
-
-  it('drops a label that would overlap one already placed, keeping its order', () => {
-    const placed = placeLabels(
-      [
-        { key: 'a', x: 100, lines: ['Catan'] },
-        { key: 'b', x: 110, lines: ['Pandemic'] },
-        { key: 'c', x: 250, lines: ['Brass'] },
-      ],
-      300
-    );
-    expect(placed.map((p) => p.key)).toEqual(['a', 'c']);
-  });
-
-  it('keeps labels inside the chart', () => {
-    const [left] = placeLabels([{ key: 'a', x: 0, lines: ['Codenames'] }], 300);
-    expect(left.left).toBe(0);
-    const [right] = placeLabels([{ key: 'b', x: 300, lines: ['Gloomhaven', 'your rating'] }], 300);
-    expect(right.left + right.width).toBe(300);
-    expect(right.width).toBe(11 * 6 + 4);
-  });
-
-  it('places nothing before the chart has a width', () => {
-    expect(placeLabels([{ key: 'a', x: 0, lines: ['A'] }], 0)).toEqual([]);
   });
 });
 
-describe('build script', () => {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { parseWeights, guessCurve } = require('../scripts/build-weight-curve.js');
+describe('placeRampLabels', () => {
+  const box: RampBox = { width: 340, pad: 12, top: 24, base: 170 };
+  const dotAt = (w: number, size = 13) => ({ left: rampX(w, box) - size / 2, top: rampY(w, box) - size / 2, width: size, height: size });
+  const overlap = (a: { left: number; top: number; width: number; height: number }, b: typeof a) =>
+    a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
 
-  it('reads averageweight per item from a /thing?stats=1 answer', () => {
-    const xml = `<items termsofuse="x">
-      <item type="boardgame" id="266192"><name type="primary" value="Wingspan"/>
-        <statistics page="1"><ratings><averageweight value="2.4523" /></ratings></statistics></item>
-      <item type="boardgame" id="13"><statistics><ratings><averageweight value="0" /></ratings></statistics></item>
-      <item type="boardgame" id="99"><name value="no stats"/></item>
-    </items>`;
-    const w = parseWeights(xml);
-    expect(w.get(266192)).toBeCloseTo(2.4523);
-    expect(w.get(13)).toBe(0);
-    expect(w.has(99)).toBe(false);
+  it('puts the ramp at the right place: low and flat at the left, high at the right', () => {
+    expect(rampX(1, box)).toBe(12);
+    expect(rampX(5, box)).toBe(328);
+    expect(rampY(1, box)).toBe(170);
+    expect(rampY(5, box)).toBeCloseTo(24);
   });
 
-  it('makes a right-skewed guess peaking around 1.8-2.2', () => {
-    const bins: number[] = guessCurve(5000, 40);
-    const peak = bins.indexOf(Math.max(...bins));
-    expect(1 + peak * 0.1).toBeGreaterThanOrEqual(1.8);
-    expect(1 + peak * 0.1).toBeLessThanOrEqual(2.2);
-    expect(bins[39]).toBeLessThan(bins[0] + 10);
-    expect(bins.slice(20).reduce((a, b) => a + b, 0)).toBeLessThan(bins.slice(0, 20).reduce((a, b) => a + b, 0));
+  it("places the mockup's five games with no overlaps, off the ramp line, inside the chart", () => {
+    const ws = { codenames: 1.27, azul: 1.76, catan: 2.29, tm: 3.26, gloom: 3.91 };
+    const dots = Object.values(ws).map((w) => dotAt(w));
+    const [g] = placeRampLabels([{ key: 'game', weight: 2.45, width: 100, height: 16, sides: GAME_SIDES }], box, [dotAt(2.45), ...dots]);
+    expect(g.side).toBe('mast');
+    expect(g.leader).toMatchObject({ left: rampX(2.45, box) - 1, top: g.top + g.height + 1 });
+    const placed = placeRampLabels(
+      Object.entries(ws).map(([key, weight]) => ({ key, weight, width: key.length * 7 + 4, height: 15 })),
+      box,
+      [dotAt(2.45), ...dots, g, g.leader!]
+    );
+    const all = [g, ...placed];
+    const leaders = all.flatMap((l) => (l.leader ? [l.leader] : []));
+    for (const a of all) for (const l of leaders) if (l !== a.leader) expect(overlap(a, l)).toBe(false);
+    for (const a of all) {
+      expect(a.left).toBeGreaterThanOrEqual(0);
+      expect(a.left + a.width).toBeLessThanOrEqual(box.width);
+      expect(a.top).toBeGreaterThanOrEqual(0);
+      expect(a.top + a.height).toBeLessThanOrEqual(box.base);
+      expect(crossesRamp(a, box)).toBe(false);
+      for (const b of all) if (a !== b) expect(overlap(a, b)).toBe(false);
+      for (const d of [dotAt(2.45), ...dots]) expect(overlap(a, d)).toBe(false);
+    }
+    // Catan sits right beside Wingspan's mast and the stacked Azul label: no room, so its label goes (the dot stays).
+    expect(placed.map((p) => p.key)).toEqual(['codenames', 'azul', 'tm', 'gloom']);
+  });
+
+  it('tries the next side when one is taken, and drops a label with no free side', () => {
+    const blocker = { left: 0, top: 0, width: box.width, height: box.base };
+    expect(placeRampLabels([{ key: 'a', weight: 2, width: 40, height: 15 }], box, [blocker])).toEqual([]);
+    const first = placeRampLabels([{ key: 'a', weight: 2, width: 40, height: 15 }], box)[0];
+    expect(first.side).toBe(DOT_SIDES[0]);
+    const both = placeRampLabels(
+      [
+        { key: 'a', weight: 2, width: 40, height: 15 },
+        { key: 'b', weight: 2.3, width: 40, height: 15 },
+      ],
+      box
+    );
+    expect(both.map((p) => p.key)).toEqual(['a', 'b']);
+    expect(both[1].side).not.toBe('above');
+    expect(overlap(both[0], both[1])).toBe(false);
+    // Labels stacked high get a line down to their point; ones beside it don't.
+    const stacked = placeRampLabels([{ key: 'a', weight: 2, width: 40, height: 15, sides: ['aboveHigher'] }], box)[0];
+    expect(stacked.leader?.height).toBeGreaterThan(20);
+    expect(first.leader).toBeNull();
+  });
+
+  it('keeps labels inside the chart at the ends of the ramp', () => {
+    const [left] = placeRampLabels([{ key: 'a', weight: 1, width: 60, height: 15 }], box);
+    expect(left.left).toBeGreaterThanOrEqual(0);
+    const [right] = placeRampLabels([{ key: 'b', weight: 5, width: 60, height: 15 }], box);
+    expect(right.left + right.width).toBeLessThanOrEqual(box.width);
+    expect(crossesRamp(right, box)).toBe(false);
+  });
+
+  it('places nothing before the chart has a width', () => {
+    expect(placeRampLabels([{ key: 'a', weight: 2, width: 10, height: 10 }], { ...box, width: 0 })).toEqual([]);
   });
 });

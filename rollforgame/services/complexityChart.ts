@@ -1,42 +1,22 @@
 /**
- * The Complexity sheet on the game page: BGG's weight curve across the
- * top-ranked games (data/weightCurve.json, built by
- * scripts/build-weight-curve.js), this game marked on it, and a few of the
- * player's own games as labelled dots. Pure functions; the sheet is
- * components/ComplexitySheet.tsx.
+ * The Complexity sheet on the game page: a ramp of how much effort a game
+ * takes to learn, rising slowly then steeply across BGG weight 1–5, with this
+ * game marked on it, up to 5 of the player's own games as dots on it, and one
+ * sentence comparing the game with its nearest neighbours on their shelf.
+ *
+ * The ramp is a formula, not data: effort = e^(STEEPNESS × (weight − 1)),
+ * scaled to fit. Steepness and band words are guesses. Pure functions; the
+ * sheet is components/ComplexitySheet.tsx.
  */
 import { complexityLabel } from './xmlParser';
 import type { GameEntry, GamePref } from '@/types/bgg';
 
 export const WEIGHT_MIN = 1;
 export const WEIGHT_MAX = 5;
-/** Own games drawn as dots on the curve. */
+/** How fast effort grows per point of weight. A guess. */
+export const STEEPNESS = 0.55;
+/** Own games drawn as dots on the ramp. */
 export const MAX_DOTS = 5;
-/** Shelf games named in the sentence under the curve. */
-export const MAX_CLOSEST = 2;
-
-export type WeightCurve = {
-  v: number;
-  source: string;
-  /** True while the bins are an estimate rather than BGG data. */
-  guess: boolean;
-  generatedAt: string;
-  games: number;
-  min: number;
-  max: number;
-  bins: number[];
-};
-
-export function isWeightCurve(v: unknown): v is WeightCurve {
-  if (typeof v !== 'object' || v === null) return false;
-  const d = v as Record<string, unknown>;
-  return (
-    Array.isArray(d.bins) &&
-    d.bins.length > 0 &&
-    d.bins.every((b) => typeof b === 'number' && Number.isFinite(b) && b >= 0) &&
-    typeof d.games === 'number'
-  );
-}
 
 /** Where a weight sits across the chart, 0 (weight 1) to 1 (weight 5). */
 export function weightToFraction(weight: number): number {
@@ -45,25 +25,36 @@ export function weightToFraction(weight: number): number {
   return Math.min(1, Math.max(0, f));
 }
 
-/** The bin a weight falls in; 5.0 goes in the last bin. Same rule as the build script. */
-export function binIndex(weight: number, bins: number): number {
-  return Math.min(bins - 1, Math.max(0, Math.floor(weightToFraction(weight) * bins)));
+const clampWeight = (w: number) => WEIGHT_MIN + weightToFraction(w) * (WEIGHT_MAX - WEIGHT_MIN);
+
+/** Effort to learn, 1 at weight 1, growing faster the heavier it gets. */
+export function effort(weight: number, k = STEEPNESS): number {
+  return Math.exp(k * (clampWeight(weight) - WEIGHT_MIN));
 }
 
-/** Counts per bin; weight 0 (no votes) is skipped. */
-export function binWeights(weights: number[], bins = 40): number[] {
-  const counts = new Array<number>(bins).fill(0);
-  for (const w of weights) {
-    if (!Number.isFinite(w) || w <= 0) continue;
-    counts[binIndex(w, bins)]++;
-  }
-  return counts;
+/** The ramp's height at a weight, 0 at weight 1 and 1 at weight 5. */
+export function rampHeight(weight: number, k = STEEPNESS): number {
+  return (effort(weight, k) - 1) / (effort(WEIGHT_MAX, k) - 1);
 }
 
-/** Bar heights 0-1, tallest bar 1. */
-export function barHeights(bins: number[]): number[] {
-  const max = Math.max(0, ...bins);
-  return bins.map((b) => (max > 0 ? b / max : 0));
+/** Heights 0–1 of n thin columns filling the ramp, each taken at its middle. */
+export function rampColumns(n: number, k = STEEPNESS): number[] {
+  const count = Math.max(0, Math.floor(n));
+  return Array.from({ length: count }, (_, i) => rampHeight(WEIGHT_MIN + ((i + 0.5) / count) * (WEIGHT_MAX - WEIGHT_MIN), k));
+}
+
+export type Band = { label: 'Light' | 'Medium' | 'Heavy'; words: string; from: number; to: number };
+
+/** Axis bands under the ramp, split at 2 and 3.5. Words are guesses. */
+export const BANDS: readonly Band[] = [
+  { label: 'Light', words: 'quick teach', from: 1, to: 2 },
+  { label: 'Medium', words: 'one rules read', from: 2, to: 3.5 },
+  { label: 'Heavy', words: 'an evening to learn', from: 3.5, to: 5 },
+];
+
+/** The band a weight is in; a boundary weight goes to the heavier band. */
+export function bandFor(weight: number): Band {
+  return BANDS.find((b) => weight < b.to) ?? BANDS[BANDS.length - 1];
 }
 
 export type ShelfGame = {
@@ -102,61 +93,99 @@ export function pickDots(shelf: ShelfGame[], currentId: string, rankOf: RankOf, 
   return shelf.filter((g) => g.id !== currentId).sort(byRank(rankOf)).slice(0, limit);
 }
 
-export type ShelfComparison = {
-  /** Other shelf games this one is heavier / lighter than. */
-  heavier: number;
-  lighter: number;
-  total: number;
-  closest: ShelfGame[];
-};
+/**
+ * Step sizes, as a share of the whole ramp's climb: under SAME_STEP reads as
+ * the same, under BIG_STEP as a small step. A climb at least MUCH_BIGGER
+ * times the step up from the lighter game is "a much bigger climb". Guesses.
+ */
+export const SAME_STEP = 0.01;
+export const BIG_STEP = 0.08;
+export const MUCH_BIGGER = 2;
 
-export function compareToShelf(weight: number, shelf: ShelfGame[], currentId: string, rankOf: RankOf = () => undefined): ShelfComparison {
+export type Neighbours = { lighter: ShelfGame | null; heavier: ShelfGame | null };
+
+/**
+ * The closest game on the shelf at or below this weight, and the closest
+ * above it, from the whole shelf (not just the dots). Ties go to the better
+ * BGG rank.
+ */
+export function neighbours(weight: number, shelf: ShelfGame[], currentId: string, rankOf: RankOf = () => undefined): Neighbours {
   const others = shelf.filter((g) => g.id !== currentId);
-  const closest = [...others]
-    .sort((a, b) => Math.abs(a.weight - weight) - Math.abs(b.weight - weight) || byRank(rankOf)(a, b))
-    .slice(0, MAX_CLOSEST);
+  const pick = (list: ShelfGame[], closer: (a: ShelfGame, b: ShelfGame) => number) => [...list].sort((a, b) => closer(a, b) || byRank(rankOf)(a, b))[0] ?? null;
   return {
-    heavier: others.filter((g) => g.weight < weight).length,
-    lighter: others.filter((g) => g.weight > weight).length,
-    total: others.length,
-    closest,
+    lighter: pick(others.filter((g) => g.weight <= weight), (a, b) => b.weight - a.weight),
+    heavier: pick(others.filter((g) => g.weight > weight), (a, b) => a.weight - b.weight),
   };
 }
 
+/** A piece of the sentence; game names are strong. */
+export type Part = { text: string; strong?: boolean };
+
+/** How far up the ramp it is from one weight to another (0–1 of the whole climb). */
+export const climb = (from: number, to: number) => rampHeight(to) - rampHeight(from);
+
+type StepSize = 'same' | 'small' | 'big';
+const size = (d: number): StepSize => (d < SAME_STEP ? 'same' : d < BIG_STEP ? 'small' : 'big');
+
 /**
- * "Heavier than 4 of your 10 games. Closest on your shelf: Catan and
- * Pandemic." When the game is on the shelf itself it is compared with the
- * other games. '' with nothing to compare against.
+ * "A small step up from Catan. Terraforming Mars is a much bigger climb."
+ * Steps are measured up the ramp, so the same gap in weight is a bigger
+ * climb among heavy games; the heavier game's climb is compared with the
+ * step up from the lighter one (the effort ratio). Heaviest or lightest on
+ * the shelf is said; with nothing on the shelf, the band is described.
  */
-export function shelfSentence(cmp: ShelfComparison, owned: boolean): string {
-  const { heavier, lighter, total } = cmp;
-  if (total === 0) return '';
-  const other = owned ? 'other ' : '';
-  const games = `${other}${total === 1 ? 'game' : 'games'}`;
-  let first: string;
-  if (heavier === total || lighter === total) {
-    const word = heavier === total ? 'Heavier' : 'Lighter';
-    first = total === 1 ? `${word} than the ${owned ? 'other' : 'one'} game on your shelf.` : `${word} than all ${total} ${games} on your shelf.`;
-  } else if (heavier === 0) {
-    first = `Not heavier than any of your ${total} ${games}.`;
-  } else {
-    first = `Heavier than ${heavier} of your ${total} ${games}.`;
+export function comparisonSentence(weight: number, nb: Neighbours): Part[] {
+  const { lighter, heavier } = nb;
+  if (!lighter && !heavier) {
+    const band = bandFor(weight);
+    return [{ text: `${band.label}: ${band.words}.` }];
   }
-  const names = cmp.closest.map((g) => g.name);
-  const closest = names.length ? ` Closest on your shelf: ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}.` : '';
-  return first + closest;
+  const parts: Part[] = [];
+  const down = lighter ? climb(lighter.weight, weight) : 0;
+  if (lighter) {
+    const s = size(down);
+    const lead = s === 'same' ? 'About the same to learn as ' : s === 'small' ? 'A small step up from ' : 'A big step up from ';
+    parts.push({ text: lead }, { text: lighter.name, strong: true }, { text: '.' });
+  } else {
+    parts.push({ text: 'Lighter than anything on your shelf.' });
+  }
+  parts.push({ text: ' ' });
+  if (heavier) {
+    const up = climb(weight, heavier.weight);
+    const s = size(up);
+    const tail =
+      s === 'same'
+        ? ' is about the same.'
+        : s === 'small'
+          ? ' is a small step further.'
+          : !lighter
+            ? ' is a big climb up.'
+            : up >= MUCH_BIGGER * down
+              ? ' is a much bigger climb.'
+              : size(down) === 'big'
+                ? ' is another big climb.'
+                : ' is a bigger climb.';
+    parts.push({ text: heavier.name, strong: true }, { text: tail });
+  } else {
+    parts.push({ text: 'Nothing on your shelf is heavier.' });
+  }
+  return parts;
 }
 
-/** "Complexity · Wingspan · 2.45 of 5 · Medium Light". */
-export function sheetTitle(name: string, weight: number): string {
-  return ['Complexity', name, `${weight.toFixed(2)} of 5`, complexityLabel(weight)].filter(Boolean).join(' · ');
+export const sentenceText = (parts: Part[]) => parts.map((p) => p.text).join('');
+
+/** "Wingspan · 2.45 of 5 · Medium Light", under the sheet's title. */
+export function sheetSubtitle(name: string, weight: number): string {
+  return [name, `${weight.toFixed(2)} of 5`, complexityLabel(weight)].filter(Boolean).join(' · ');
 }
 
-/** The line under the curve, honest about a guessed curve. */
-export function curveCaption(curve: Pick<WeightCurve, 'games' | 'guess'>): string {
-  if (curve.guess) return 'Curve: an estimated shape for now, not yet measured from BGG.';
-  const n = curve.games >= 1000 ? Math.round(curve.games / 500) * 500 : Math.round(curve.games / 10) * 10;
-  return `Curve: about ${n.toLocaleString('en-US')} top-ranked BGG games.`;
+/** The chart's summary for screen readers. */
+export function chartSummary(name: string, weight: number, dots: ShelfGame[]): string {
+  const h = rampHeight(weight);
+  const where = h < 0.2 ? 'low on' : h < 0.55 ? 'partway up' : 'high on';
+  const band = bandFor(weight);
+  const yours = dots.length ? ` Your games: ${dots.map((d) => `${d.name} ${d.weight.toFixed(1)}`).join(', ')}.` : '';
+  return `Effort to learn rises steeply with BGG complexity. ${name} sits at ${weight.toFixed(2)}, ${where} the curve: ${band.words}.${yours}`;
 }
 
 /** Shortens a label for the chart: "Twilight Imperium: Fourth Edition" -> "Twilight Imper…". */
@@ -165,25 +194,114 @@ export function shortName(name: string, max = 15): string {
   return base.length > max ? `${base.slice(0, max - 1).trimEnd()}…` : base;
 }
 
-export type LabelRequest = { key: string; x: number; lines: string[] };
-export type PlacedLabel = { key: string; left: number; width: number };
+/* ---------- drawing geometry ---------- */
+
+export type RampBox = {
+  /** Chart width; the ramp runs from pad to width − pad so edge dots aren't cut. */
+  width: number;
+  pad: number;
+  /** y of the ramp's top (weight 5) and of the baseline (weight 1). */
+  top: number;
+  base: number;
+};
+
+export const rampX = (weight: number, box: RampBox) => box.pad + weightToFraction(weight) * (box.width - 2 * box.pad);
+export const rampY = (weight: number, box: RampBox) => box.base - rampHeight(weight) * (box.base - box.top);
+
+/** The ramp's y at an x across the chart, flat beyond its ends. */
+function rampYAtX(x: number, box: RampBox): number {
+  const span = box.width - 2 * box.pad;
+  const f = span > 0 ? Math.min(1, Math.max(0, (x - box.pad) / span)) : 0;
+  return rampY(WEIGHT_MIN + f * (WEIGHT_MAX - WEIGHT_MIN), box);
+}
+
+export type Rect = { left: number; top: number; width: number; height: number };
+export type LabelSide = 'above' | 'aboveHigh' | 'aboveHigher' | 'mast' | 'aboveLeft' | 'right' | 'left' | 'below';
+export type LabelRequest = { key: string; weight: number; width: number; height: number; sides?: LabelSide[] };
+export type PlacedLabel = Rect & {
+  key: string;
+  side: LabelSide;
+  /** A line from the label down to its point, for labels stacked high above it. */
+  leader: Rect | null;
+};
 
 /**
- * Places dot labels centered under their dots, kept inside the chart, in the
- * order given (first = most important). A label that would overlap one
- * already placed is dropped (its dot stays). Widths are estimated from the
- * character count.
+ * Dot labels try these in order (the mockup's up, up-left, right, higher
+ * up). Light games crowd the flat start of the ramp, so labels can stack up
+ * to three rows above their dots.
  */
-export function placeLabels(items: LabelRequest[], chartWidth: number, opts: { charWidth?: number; gap?: number } = {}): PlacedLabel[] {
-  const charWidth = opts.charWidth ?? 6;
-  const gap = opts.gap ?? 6;
-  if (!(chartWidth > 0)) return [];
+export const DOT_SIDES: LabelSide[] = ['above', 'aboveLeft', 'right', 'aboveHigh', 'left', 'aboveHigher', 'below'];
+/** This game's label sits well above its point, on a line down to it, when there is room. */
+export const GAME_SIDES: LabelSide[] = ['mast', 'aboveHigh', 'above', 'aboveLeft', 'left', 'right'];
+/** Sides far enough above the point to need a line down to it. */
+const LEADER_SIDES: LabelSide[] = ['mast', 'aboveHigh', 'aboveHigher'];
+/** Where a leader line stops above its point, clear of the dot. */
+const LEADER_STOP = 7;
+
+/**
+ * Offsets keep a label clear of its own dot (up to 13 across) with the
+ * 3-point gap. Labels centred over their dot slide sideways to stay inside
+ * the chart.
+ */
+function candidate(side: LabelSide, x: number, y: number, w: number, h: number, chartWidth: number): Rect {
+  const centred = Math.min(chartWidth - w, Math.max(0, x - w / 2));
+  switch (side) {
+    case 'above':
+      return { left: centred, top: y - h - 10, width: w, height: h };
+    case 'aboveHigh':
+      return { left: centred, top: y - h - 28, width: w, height: h };
+    case 'aboveHigher':
+      return { left: centred, top: y - h - 46, width: w, height: h };
+    case 'mast':
+      return { left: centred, top: y - h - 60, width: w, height: h };
+    case 'aboveLeft':
+      return { left: x - w - 10, top: y - h - 2, width: w, height: h };
+    case 'right':
+      return { left: x + 10, top: y + 2, width: w, height: h };
+    case 'left':
+      return { left: x - w - 10, top: y - h / 2, width: w, height: h };
+    case 'below':
+      return { left: centred, top: y + 10, width: w, height: h };
+  }
+}
+
+const overlaps = (a: Rect, b: Rect, gap: number) =>
+  a.left < b.left + b.width + gap && b.left < a.left + a.width + gap && a.top < b.top + b.height + gap && b.top < a.top + a.height + gap;
+
+/** True when the ramp line passes through the rect (the ramp only rises, so its ends bound it). */
+export function crossesRamp(r: Rect, box: RampBox, tolerance = 1.5): boolean {
+  const yLeft = rampYAtX(r.left, box);
+  const yRight = rampYAtX(r.left + r.width, box);
+  return r.top + tolerance < yLeft && r.top + r.height - tolerance > yRight;
+}
+
+/**
+ * Places labels next to their points on the ramp, in the order given (first
+ * = most important), trying each label's sides in turn. A side is used only
+ * if the label stays inside the chart above the baseline, doesn't cross the
+ * ramp line, and neither it nor its leader line overlaps a label or line
+ * already placed or anything in `blocked` (the dots themselves). A label
+ * with no free side is dropped; its dot stays.
+ */
+export function placeRampLabels(items: LabelRequest[], box: RampBox, blocked: Rect[] = [], gap = 3): PlacedLabel[] {
+  if (!(box.width > 0)) return [];
   const placed: PlacedLabel[] = [];
+  const lines: Rect[] = [];
   for (const item of items) {
-    const width = Math.min(chartWidth, Math.max(...item.lines.map((l) => l.length), 1) * charWidth + 4);
-    const left = Math.min(chartWidth - width, Math.max(0, item.x - width / 2));
-    const clash = placed.some((p) => left < p.left + p.width + gap && p.left < left + width + gap);
-    if (!clash) placed.push({ key: item.key, left, width });
+    const x = rampX(item.weight, box);
+    const y = rampY(item.weight, box);
+    for (const side of item.sides ?? DOT_SIDES) {
+      const r = candidate(side, x, y, item.width, item.height, box.width);
+      if (r.left < 0 || r.left + r.width > box.width || r.top < 0 || r.top + r.height > box.base) continue;
+      if (crossesRamp(r, box)) continue;
+      if ([...blocked, ...lines].some((b) => overlaps(r, b, gap)) || placed.some((p) => overlaps(r, p, gap))) continue;
+      const bottom = r.top + r.height + 1;
+      const leader = LEADER_SIDES.includes(side) ? { left: x - 1, top: bottom, width: 2, height: Math.max(0, y - LEADER_STOP - bottom) } : null;
+      if (leader && [...blocked, ...placed].some((b) => overlaps(leader, b, 0))) continue;
+      placed.push({ key: item.key, side, ...r, leader });
+      if (leader) lines.push(leader);
+      break;
+    }
   }
   return placed;
 }

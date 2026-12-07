@@ -9,8 +9,8 @@ import { ComplexitySheet } from '@/components/ComplexitySheet';
 
 /**
  * The Complexity chip on the game page, with a small chevron: tapping it
- * opens the Complexity sheet (BGG's weight curve with this game and the
- * player's shelf on it). Looks like InfoChip otherwise.
+ * opens the Complexity sheet (a ramp of effort to learn with this game and
+ * the player's shelf on it). Looks like InfoChip otherwise.
  */
 export function ComplexityChip({ gameId, name, weight }: { gameId: string; name: string; weight: number }) {
   const theme = useAppTheme();

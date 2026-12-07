@@ -1,44 +1,61 @@
 import { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, TouchableOpacity, View, type DimensionValue } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  barHeights,
-  binIndex,
-  compareToShelf,
-  curveCaption,
-  isWeightCurve,
+  BANDS,
+  GAME_SIDES,
+  bandFor,
+  chartSummary,
+  comparisonSentence,
+  neighbours,
   pickDots,
-  placeLabels,
-  sheetTitle,
+  placeRampLabels,
+  rampColumns,
+  rampX,
+  rampY,
+  sentenceText,
+  sheetSubtitle,
   shelfGames,
-  shelfSentence,
   shortName,
-  weightToFraction,
-  type WeightCurve,
+  type RampBox,
+  type Rect,
 } from '@/services/complexityChart';
 import { getCatalogGame } from '@/services/search';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading } from '@/components/Themed';
 
-const BARS_HEIGHT = 96;
-const DOT = 8;
-const LABEL_FONT = 10;
-/** Rough width of one label character at LABEL_FONT, for the overlap check. */
-const CHAR_WIDTH = 5.6;
+/** Chart geometry, after the mockup: ramp from y 24 (weight 5) down to the line at 170. */
+const PAD = 12;
+const RAMP_TOP = 24;
+const BASE = 170;
+const CHART_HEIGHT = BASE + 48;
+/** One ramp column per this many points of width. */
+const COLUMN_WIDTH = 2;
+const STROKE = 2.5;
+const GAME_DOT = 13;
+const DOT = 13;
+const LABEL_FONT = 11;
+const GAME_FONT = 12;
+/** Rough label widths per character, for the overlap check. */
+const CHAR_WIDTH = 6.2;
+const GAME_CHAR_WIDTH = 7.2;
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const rawCurve: unknown = require('@/data/weightCurve.json');
-const CURVE: WeightCurve | null = isWeightCurve(rawCurve) ? rawCurve : null;
-
-const pct = (f: number): DimensionValue => `${(f * 100).toFixed(2)}%` as DimensionValue;
 const rankOf = (id: string) => getCatalogGame(id)?.rank;
 
+/** "#22C3DD" at 0.13 -> "rgba(34,195,221,0.13)"; other color forms are returned as they are. */
+export function withAlpha(color: string, alpha: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!m) return color;
+  return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${alpha})`;
+}
+
 /**
- * Bottom sheet from the Complexity chip: where this game's BGG weight sits on
- * the curve of top-ranked games, with up to 5 of the player's own games as
- * dots and one sentence comparing it with their shelf. Drawn with plain Views
- * (no SVG module), coloured from the theme.
+ * Bottom sheet from the Complexity chip: a ramp of effort to learn across
+ * BGG weight, getting steeper as games get heavier, with this game marked in
+ * the accent color, up to 5 of the player's best-ranked games as dots on it,
+ * and one sentence comparing it with its nearest games on their shelf. Drawn
+ * with plain Views (no SVG module), coloured from the theme.
  */
 export function ComplexitySheet({
   visible,
@@ -46,15 +63,12 @@ export function ComplexitySheet({
   gameId,
   name,
   weight,
-  curve = CURVE,
 }: {
   visible: boolean;
   onClose: () => void;
   gameId: string;
   name: string;
   weight: number;
-  /** For tests; the bundled curve otherwise. */
-  curve?: WeightCurve | null;
 }) {
   const theme = useAppTheme();
   return (
@@ -71,26 +85,14 @@ export function ComplexitySheet({
         style={{ borderTopLeftRadius: theme.shape.radius, borderTopRightRadius: theme.shape.radius, maxHeight: '85%' }}
       >
         <SafeAreaView edges={['bottom']}>
-          {visible && <SheetBody gameId={gameId} name={name} weight={weight} curve={curve} onClose={onClose} />}
+          {visible && <SheetBody gameId={gameId} name={name} weight={weight} onClose={onClose} />}
         </SafeAreaView>
       </View>
     </Modal>
   );
 }
 
-function SheetBody({
-  gameId,
-  name,
-  weight,
-  curve,
-  onClose,
-}: {
-  gameId: string;
-  name: string;
-  weight: number;
-  curve: WeightCurve | null;
-  onClose: () => void;
-}) {
+function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: string; weight: number; onClose: () => void }) {
   const theme = useAppTheme();
   const c = theme.colors;
   const games = useCollectionStore((s) => s.games);
@@ -98,32 +100,51 @@ function SheetBody({
   const [width, setWidth] = useState(0);
 
   const shelf = useMemo(() => shelfGames(games, prefs), [games, prefs]);
-  const owned = shelf.some((g) => g.id === gameId);
   const dots = useMemo(() => pickDots(shelf, gameId, rankOf), [shelf, gameId]);
-  const sentence = useMemo(() => shelfSentence(compareToShelf(weight, shelf, gameId, rankOf), owned), [weight, shelf, gameId, owned]);
-  const heights = useMemo(() => (curve ? barHeights(curve.bins) : []), [curve]);
-  const gameBin = curve ? binIndex(weight, curve.bins.length) : -1;
-  const gameX = weightToFraction(weight);
+  const sentence = useMemo(() => comparisonSentence(weight, neighbours(weight, shelf, gameId, rankOf)), [weight, shelf, gameId]);
 
-  const labels = placeLabels(
+  const box: RampBox = { width, pad: PAD, top: RAMP_TOP, base: BASE };
+  const columns = useMemo(() => rampColumns(Math.max(0, Math.round((width - 2 * PAD) / COLUMN_WIDTH))), [width]);
+  const at = (w: number) => ({ x: rampX(w, box), y: rampY(w, box) });
+  const game = at(weight);
+
+  // Labels: this game's first, then the dots in rank order; a label that
+  // can't find a free side is dropped (its dot stays).
+  const gameText = `${shortName(name, 18)} ${weight.toFixed(2)}`;
+  const square = (x: number, y: number, size: number): Rect => ({ left: x - size / 2, top: y - size / 2, width: size, height: size });
+  const title: Rect = { left: 0, top: 0, width: 100, height: 12 };
+  const dotRects = [square(game.x, game.y, GAME_DOT), ...dots.map((d) => square(at(d.weight).x, at(d.weight).y, DOT))];
+  const [gameLabel] = placeRampLabels(
+    [{ key: 'game', weight, width: gameText.length * GAME_CHAR_WIDTH + 4, height: 16, sides: GAME_SIDES }],
+    box,
+    [title, ...dotRects]
+  );
+  const dotLabels = placeRampLabels(
     dots.map((d) => ({
       key: d.id,
-      x: weightToFraction(d.weight) * width,
-      lines: d.userRated ? [shortName(d.name), 'your rating'] : [shortName(d.name)],
+      weight: d.weight,
+      width: Math.max(shortName(d.name).length * CHAR_WIDTH, d.userRated ? 11 * CHAR_WIDTH * 0.9 : 0) + 4,
+      height: d.userRated ? 28 : 15,
     })),
-    width,
-    { charWidth: CHAR_WIDTH }
+    box,
+    [title, ...dotRects, ...(gameLabel ? [gameLabel] : []), ...(gameLabel?.leader ? [gameLabel.leader] : [])]
   );
-  const [gameLabel] = placeLabels([{ key: 'game', x: gameX * width, lines: [shortName(name, 22)] }], width, {
-    charWidth: CHAR_WIDTH * 1.1,
-  });
+
+  const footnote = dots.length
+    ? `Each point of BGG weight feels like more work than the last, so the curve gets steeper. Dots: your ${dots.length === 1 ? 'most popular game' : `${dots.length} most popular games`}.`
+    : 'Each point of BGG weight feels like more work than the last, so the curve gets steeper.';
+  const bandX = (w: number) => rampX(w, box);
 
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 20 }}>
-      <View className="flex-row items-start mb-4" style={{ gap: 12 }}>
-        <Heading className="text-textPrimary text-base flex-1" accessibilityRole="header">
-          {sheetTitle(name, weight)}
-        </Heading>
+    <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 22 }}>
+      <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: c.border, alignSelf: 'center', marginBottom: 12 }} />
+      <View className="flex-row items-start mb-3" style={{ gap: 12 }}>
+        <View className="flex-1">
+          <Heading className="text-textPrimary text-xl" accessibilityRole="header">
+            Complexity
+          </Heading>
+          <Text className="text-textSecondary text-sm">{sheetSubtitle(name, weight)}</Text>
+        </View>
         <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Close complexity" testID="complexity-done" className="py-0.5 pl-2">
           <Text className="text-link text-base font-semibold">Done</Text>
         </TouchableOpacity>
@@ -133,75 +154,123 @@ function SheetBody({
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
         testID="complexity-chart"
         accessible
-        accessibilityLabel={`Chart: ${name} at ${weight.toFixed(1)} of 5 on BGG's complexity curve.${dots.length ? ` Your games: ${dots.map((d) => `${d.name} ${d.weight.toFixed(1)}`).join(', ')}.` : ''}`}
+        accessibilityRole="image"
+        accessibilityLabel={chartSummary(name, weight, dots)}
+        style={{ height: CHART_HEIGHT }}
       >
-        {/* This game's name above its line. */}
-        <View style={{ height: 16 }}>
-          {gameLabel && (
-            <Text
-              numberOfLines={1}
-              style={{ position: 'absolute', left: gameLabel.left, width: gameLabel.width, textAlign: 'center', fontSize: LABEL_FONT + 1, fontWeight: '700', color: c.accent }}
+        {width > 0 && (
+          <>
+            {/* Band boundaries at 2 and 3.5, dashed. */}
+            {[2, 3.5].map((w) => (
+              <View key={w} style={{ position: 'absolute', left: bandX(w), top: 20, height: BASE - 20, width: 1 }}>
+                {Array.from({ length: Math.floor((BASE - 20) / 7) }, (_, i) => (
+                  <View key={i} style={{ position: 'absolute', top: i * 7, width: 1, height: 3, backgroundColor: c.border }} />
+                ))}
+              </View>
+            ))}
+
+            {/* The ramp: thin columns under the curve, each topped with a stroke. */}
+            <View
+              testID="ramp"
+              style={{ position: 'absolute', left: PAD, width: width - 2 * PAD, top: 0, height: BASE, flexDirection: 'row', alignItems: 'flex-end' }}
             >
-              {shortName(name, 22)}
+              {columns.map((h, i) => (
+                <View
+                  key={i}
+                  testID={i === 0 ? 'ramp-first' : i === columns.length - 1 ? 'ramp-last' : undefined}
+                  style={{
+                    flex: 1,
+                    height: h * (BASE - RAMP_TOP) + STROKE,
+                    backgroundColor: withAlpha(c.link, 0.13),
+                    borderTopWidth: STROKE,
+                    borderTopColor: withAlpha(c.link, 0.6),
+                  }}
+                />
+              ))}
+            </View>
+            <View style={{ position: 'absolute', left: PAD, width: width - 2 * PAD, top: BASE, height: 1, backgroundColor: c.border }} />
+
+            <Text
+              style={{ position: 'absolute', left: 0, top: 0, fontSize: 10, letterSpacing: 0.6, color: c.textMuted }}
+            >
+              EFFORT TO LEARN
             </Text>
-          )}
-        </View>
 
-        {/* The curve: one thin bar per bin, this game's bin in the accent color. */}
-        <View style={{ height: BARS_HEIGHT, flexDirection: 'row', alignItems: 'flex-end' }}>
-          {heights.map((h, i) => (
+            {/* This game: an accent point on the ramp, its name above on a line down to it. */}
+            {gameLabel?.leader && (
+              <View
+                testID="game-line"
+                style={{ position: 'absolute', left: gameLabel.leader.left, top: gameLabel.leader.top, width: 2, height: game.y - gameLabel.leader.top, backgroundColor: c.accent }}
+              />
+            )}
             <View
-              key={i}
-              testID={i === gameBin ? 'curve-bar-game' : undefined}
-              style={{
-                flex: 1,
-                marginHorizontal: 0.5,
-                height: Math.max(1, h * (BARS_HEIGHT - 6)),
-                backgroundColor: i === gameBin ? c.accent : c.textMuted,
-                opacity: i === gameBin ? 1 : 0.35,
-                borderTopLeftRadius: 1.5,
-                borderTopRightRadius: 1.5,
-              }}
-            />
-          ))}
-          <View
-            testID="game-marker"
-            style={{ position: 'absolute', top: 0, bottom: 0, left: pct(gameX), marginLeft: -1, width: 2, backgroundColor: c.accent }}
-          />
-          <View
-            style={{ position: 'absolute', top: -3, left: pct(gameX), marginLeft: -4, width: 8, height: 8, borderRadius: 4, backgroundColor: c.accent }}
-          />
-        </View>
-
-        {/* Baseline with the player's games as dots. */}
-        <View style={{ height: DOT + 6, justifyContent: 'center' }}>
-          <View style={{ height: 1, backgroundColor: c.border }} />
-          {dots.map((d) => (
-            <View
-              key={d.id}
-              testID={`shelf-dot-${d.id}`}
+              testID="game-marker"
               style={{
                 position: 'absolute',
-                left: pct(weightToFraction(d.weight)),
-                marginLeft: -DOT / 2,
-                top: 3,
-                width: DOT,
-                height: DOT,
-                borderRadius: DOT / 2,
-                backgroundColor: d.userRated ? c.surface : c.primary,
-                borderWidth: 1.5,
-                borderColor: c.primary,
+                left: game.x - GAME_DOT / 2,
+                top: game.y - GAME_DOT / 2,
+                width: GAME_DOT,
+                height: GAME_DOT,
+                borderRadius: GAME_DOT / 2,
+                backgroundColor: c.accent,
+                borderWidth: 2.5,
+                borderColor: c.surface,
               }}
             />
-          ))}
-        </View>
-        {dots.length > 0 && (
-          <View style={{ height: dots.some((d) => d.userRated) ? 28 : 16 }}>
-            {labels.map((l) => {
-              const d = dots.find((x) => x.id === l.key)!;
+            {gameLabel && (
+              <Text
+                testID="game-label"
+                numberOfLines={1}
+                style={{
+                  position: 'absolute',
+                  left: gameLabel.left,
+                  top: gameLabel.top,
+                  width: gameLabel.width,
+                  textAlign: gameLabel.side === 'left' || gameLabel.side === 'aboveLeft' ? 'right' : gameLabel.side === 'right' ? 'left' : 'center',
+                  fontSize: GAME_FONT,
+                  fontWeight: '700',
+                  color: c.accent,
+                }}
+              >
+                {gameText}
+              </Text>
+            )}
+
+            {/* The player's games as dots on the ramp. */}
+            {dots.map((d) => {
+              const p = at(d.weight);
               return (
-                <View key={l.key} style={{ position: 'absolute', left: l.left, width: l.width, alignItems: 'center' }}>
-                  <Text numberOfLines={1} style={{ fontSize: LABEL_FONT, color: c.textSecondary, fontWeight: '600' }}>
+                <View
+                  key={d.id}
+                  testID={`shelf-dot-${d.id}`}
+                  style={{
+                    position: 'absolute',
+                    left: p.x - DOT / 2,
+                    top: p.y - DOT / 2,
+                    width: DOT,
+                    height: DOT,
+                    borderRadius: DOT / 2,
+                    backgroundColor: c.textPrimary,
+                    borderWidth: 2,
+                    borderColor: c.surface,
+                  }}
+                />
+              );
+            })}
+            {dotLabels.map((l) =>
+              l.leader ? (
+                <View
+                  key={`line-${l.key}`}
+                  style={{ position: 'absolute', left: l.leader.left + 0.5, top: l.leader.top, width: 1, height: l.leader.height, backgroundColor: c.textMuted, opacity: 0.6 }}
+                />
+              ) : null
+            )}
+            {dotLabels.map((l) => {
+              const d = dots.find((x) => x.id === l.key)!;
+              const align = l.side === 'left' || l.side === 'aboveLeft' ? 'flex-end' : l.side === 'right' ? 'flex-start' : 'center';
+              return (
+                <View key={l.key} testID={`shelf-label-${l.key}`} style={{ position: 'absolute', left: l.left, top: l.top, width: l.width, alignItems: align }}>
+                  <Text numberOfLines={1} style={{ fontSize: LABEL_FONT, color: c.textSecondary }}>
                     {shortName(d.name)}
                   </Text>
                   {d.userRated && (
@@ -212,18 +281,34 @@ function SheetBody({
                 </View>
               );
             })}
-          </View>
-        )}
 
-        <View className="flex-row mt-1">
-          <Text className="text-textMuted flex-1" style={{ fontSize: 11 }}>1 Light</Text>
-          <Text className="text-textMuted flex-1 text-center" style={{ fontSize: 11 }}>3</Text>
-          <Text className="text-textMuted flex-1 text-right" style={{ fontSize: 11 }}>5 Heavy</Text>
-        </View>
+            {/* Band words under the line. */}
+            <View style={{ position: 'absolute', left: PAD, top: BASE + 6, flexDirection: 'row' }}>
+              {BANDS.map((b) => (
+                <View key={b.label} style={{ width: bandX(b.to) - bandX(b.from), alignItems: 'center' }}>
+                  <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: '600', color: bandFor(weight) === b ? c.textPrimary : c.textSecondary }}>
+                    {b.label}
+                  </Text>
+                  <Text style={{ fontSize: 11, lineHeight: 14, color: c.textMuted, textAlign: 'center' }}>
+                    {b.words}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </>
+        )}
       </View>
 
-      {sentence !== '' && <Text className="text-textSecondary text-sm mt-4 leading-5">{sentence}</Text>}
-      {curve && <Text className="text-textMuted text-xs mt-2">{curveCaption(curve)}</Text>}
+      <Text className="text-textPrimary mt-3" style={{ fontSize: 15, lineHeight: 22 }} accessibilityLabel={sentenceText(sentence)} testID="complexity-sentence">
+        {sentence.map((p, i) => (
+          <Text key={i} style={p.strong ? { fontWeight: '600' } : undefined}>
+            {p.text}
+          </Text>
+        ))}
+      </Text>
+      <Text className="text-textMuted mt-2" style={{ fontSize: 11, lineHeight: 15 }}>
+        {footnote}
+      </Text>
     </ScrollView>
   );
 }
