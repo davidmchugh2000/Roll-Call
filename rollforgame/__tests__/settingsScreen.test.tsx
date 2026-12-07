@@ -69,6 +69,17 @@ afterEach(async () => {
 });
 
 describe('Settings screen', () => {
+  it('picks a roll style in Roll Settings (B4)', async () => {
+    useSettingsStore.setState({ rollStyle: 'random' });
+    await render();
+    expect(textOf(tree!)).toContain('Roll style');
+    expect(textOf(tree!)).toContain('Every game that matches is equally likely.');
+    const chip = tree!.root.findAll((n) => n.props.accessibilityLabel === 'Roll style: Favor unplayed' && n.props.onPress)[0];
+    await act(() => chip.props.onPress());
+    expect(useSettingsStore.getState().rollStyle).toBe('unplayed');
+    expect(textOf(tree!)).toContain("Games you haven't logged a play of come up most");
+  });
+
   it('shows the app version from the app config (Q11)', async () => {
     await render();
     expect(textOf(tree!)).toContain('Roll For Game v9.8.7');

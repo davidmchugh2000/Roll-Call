@@ -33,6 +33,10 @@ export type GameEntry = {
   parentGameTitle?: string;
   expansionIds: string[];
   mechanisms?: string[];
+  /** The collection owner's BGG rating (1-10), when they rated it. Friend games carry the friend's. */
+  userRating?: number;
+  /** BGG's average rating (1-10), when known. */
+  bggRating?: number;
   enabled: boolean;
   source: GameSource;
   friendUsername?: string;
@@ -51,6 +55,10 @@ export type BGGCollectionItem = {
   maxplaytime: string;
   averageweight: string;
   own: boolean;
+  /** The owner's rating, "N/A" when unrated (collection stats=1). */
+  rating?: string;
+  /** BGG average rating (collection stats=1). */
+  average?: string;
 };
 
 export type BGGThingItem = {

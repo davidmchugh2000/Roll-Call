@@ -45,6 +45,8 @@ import { ShareGameButton } from '@/components/ShareGameButton';
 import { PlayUndoBar } from '@/components/PlayUndoBar';
 import { usePlaysStore } from '@/stores/playsStore';
 import { daysSincePlayed } from '@/services/plays';
+import { ratingsOf, rollStyleCaption, rollWeight } from '@/services/rollStyle';
+import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 
 const ALL_COMPLEXITY_LABELS: ComplexityLabel[] = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
@@ -117,6 +119,9 @@ export default function RollScreen() {
   const syncProgress = useCollectionStore((s) => s.syncProgress);
   const plays = usePlaysStore((s) => s.plays);
   const logPlay = usePlaysStore((s) => s.logPlay);
+  const rollStyle = useSettingsStore((s) => s.rollStyle);
+  const rollHistory = useRollHistoryStore((s) => s.history);
+  const noteRoll = useRollHistoryStore((s) => s.noteRoll);
 
   const [result, setResult] = useState<GameEntry | null>(null);
   const [rolling, setRolling] = useState(false);
@@ -202,6 +207,14 @@ export default function RollScreen() {
       mechanismFilter,
     ]
   );
+  // Roll style (Settings › Roll Settings): weights for the pick, none for Pure random.
+  const myRatings = useMemo(() => ratingsOf(games), [games]);
+  const weight = useMemo(
+    () => rollWeight(rollStyle, { plays, myRatings, history: rollHistory, now: Date.now() }),
+    [rollStyle, plays, myRatings, rollHistory]
+  );
+  const styleCaption = rollStyleCaption(rollStyle);
+
   const hasAnyGames = games.length > 0 || friends.some((f) => f.games.length > 0);
 
   // A new pool (filters, who's playing, a sync) starts a new roll session.
@@ -218,6 +231,7 @@ export default function RollScreen() {
       const next = nextPick(pool, session.current, {
         veto: veto ? result?.bggId : null,
         current: result?.bggId,
+        weight,
       });
       session.current = next.session;
       setStartedOver(next.restarted);
@@ -225,6 +239,7 @@ export default function RollScreen() {
       const land = () => {
         setResult(next.pick);
         setAddOn(next.pick ? suggestExpansion(next.pick, games) : null);
+        if (next.pick) noteRoll(next.pick.bggId);
         rollingRef.current = false;
         setRolling(false);
         revealHaptic();
@@ -256,7 +271,7 @@ export default function RollScreen() {
         anim.current.start();
       });
     },
-    [pool, result, games, reduceMotion, spin, reveal]
+    [pool, result, games, reduceMotion, spin, reveal, weight, noteRoll]
   );
 
   // First run: follow the sync started from the inline setup, then land on a roll.
@@ -614,6 +629,13 @@ export default function RollScreen() {
             )}
           </TouchableOpacity>
 
+          {/* A quiet reminder when the roll leans (Settings › Roll Settings) */}
+          {styleCaption && pool.length > 1 && (
+            <Text style={{ color: c.textMuted, fontSize: 11, textAlign: 'center', marginTop: -6, marginBottom: 6 }}>
+              {styleCaption}
+            </Text>
+          )}
+
           {/* Roll 3 and vote (pass and play) */}
           {pool.length >= 2 && !rolling && (
             <TouchableOpacity
@@ -634,6 +656,7 @@ export default function RollScreen() {
             onSession={setSession}
             who={{ meIsPlaying, playingFriends }}
             headcount={playerCount}
+            weight={weight}
             onClose={() => setShowRoll3(false)}
             onChoose={(g, opts) => {
               setShowRoll3(false);
@@ -641,6 +664,7 @@ export default function RollScreen() {
               setResult(g);
               setAddOn(suggestExpansion(g, games));
               reveal.setValue(1);
+              noteRoll(g.bggId);
               if (opts?.played) logPlay(g.bggId, g.title);
             }}
           />

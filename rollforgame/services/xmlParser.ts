@@ -58,8 +58,16 @@ export function parseCollection(xml: string): BGGCollectionItem[] {
       '0'
     ),
     own: item.status?._own === '1' || item.status?._own === 1,
+    rating: String(item.stats?.rating?._value ?? 'N/A'),
+    average: String(item.stats?.rating?.average?._value ?? ''),
     };
   });
+}
+
+/** A BGG rating string ("7.5", "N/A", "0") as a number from 1 to 10, or undefined. */
+export function parseRating(v: string | undefined): number | undefined {
+  const n = parseFloat(v ?? '');
+  return Number.isFinite(n) && n >= 1 && n <= 10 ? n : undefined;
 }
 
 export function parseThings(xml: string): BGGThingItem[] {

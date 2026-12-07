@@ -18,6 +18,8 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { AppearancePicker } from '@/components/AppearancePicker';
+import { Chip } from '@/components/Chip';
+import { ROLL_STYLES } from '@/services/rollStyle';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
 
@@ -28,6 +30,8 @@ export default function SettingsScreen() {
   const setBggUsername = useSettingsStore((s) => s.setBggUsername);
   const setNotRecommendedThreshold = useSettingsStore((s) => s.setNotRecommendedThreshold);
   const dealPriceMode = useSettingsStore((s) => s.dealPriceMode);
+  const rollStyle = useSettingsStore((s) => s.rollStyle);
+  const setRollStyle = useSettingsStore((s) => s.setRollStyle);
   const setDealPriceMode = useSettingsStore((s) => s.setDealPriceMode);
   const dealsLocalOnly = useSettingsStore((s) => s.dealsLocalOnly);
   const setDealsLocalOnly = useSettingsStore((s) => s.setDealsLocalOnly);
@@ -137,6 +141,26 @@ export default function SettingsScreen() {
             <View className="flex-row justify-between mt-1">
               <Text className="text-textMuted text-xs">20%</Text>
               <Text className="text-textMuted text-xs">60%</Text>
+            </View>
+
+            <View className="mt-4 pt-4 border-t border-border">
+              <Text className="text-textSecondary text-sm mb-2">Roll style</Text>
+              <View className="flex-row flex-wrap mb-2" style={{ gap: 6 }} accessibilityRole="radiogroup">
+                {ROLL_STYLES.map((style) => (
+                  <Chip
+                    key={style.key}
+                    role="radio"
+                    size="sm"
+                    label={style.label}
+                    selected={rollStyle === style.key}
+                    accessibilityLabel={`Roll style: ${style.label}`}
+                    onPress={() => setRollStyle(style.key)}
+                  />
+                ))}
+              </View>
+              <Text className="text-textMuted text-xs">
+                {ROLL_STYLES.find((st) => st.key === rollStyle)?.about}
+              </Text>
             </View>
           </View>
 

@@ -40,6 +40,8 @@ type Props = {
   onChoose: (game: GameEntry, opts?: { played?: boolean }) => void;
   /** Tests pass a fixed random. */
   random?: () => number;
+  /** The roll style's weights, so the shortlist leans the same way as Roll. */
+  weight?: (g: GameEntry) => number;
 };
 
 const turnTitle = (name: string) => (name === 'You' ? 'Your turn' : `${name}'s turn`);
@@ -50,7 +52,7 @@ const turnTitle = (name: string) => (name === 'You' ? 'Your turn' : `${name}'s t
  * phone is passed on. The winner is the most hearts among games not vetoed
  * by everyone (services/vote.ts).
  */
-export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcount, onClose, onChoose, random }: Props) {
+export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcount, onClose, onChoose, random, weight }: Props) {
   const theme = useAppTheme();
   const c = theme.colors;
   const friendsPlaying = who.playingFriends.length > 0;
@@ -64,7 +66,7 @@ export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcoun
 
   const start = useCallback(
     (again: boolean) => {
-      const drawn = drawShortlist(pool, getSession(), 3, random);
+      const drawn = drawShortlist(pool, getSession(), 3, random, weight);
       setGames(drawn.games);
       onSession(drawn.session);
       setBallots([]);
@@ -72,7 +74,7 @@ export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcoun
       // "Roll 3 again" keeps the head count; a fresh opening asks it again.
       setPhase(friendsPlaying || again ? { kind: 'vote', turn: 0 } : { kind: 'setup' });
     },
-    [pool, random, getSession, onSession, friendsPlaying]
+    [pool, random, weight, getSession, onSession, friendsPlaying]
   );
 
   // Each opening draws a fresh three.

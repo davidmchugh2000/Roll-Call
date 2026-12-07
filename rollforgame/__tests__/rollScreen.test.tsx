@@ -5,6 +5,7 @@ import { useFriendsStore } from '@/stores/friendsStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { usePlaysStore } from '@/stores/playsStore';
+import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { game } from './helpers/fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -69,7 +70,7 @@ const friendsInitial = useFriendsStore.getState();
 beforeEach(() => {
   usePlaysStore.setState({ plays: {}, loaded: true, lastLogged: null });
   useFilterStore.getState().resetFilters();
-  useSettingsStore.setState({ bggUsername: 'me' });
+  useSettingsStore.setState({ bggUsername: 'me', rollStyle: 'random' });
   useCollectionStore.setState(collection, true);
   useFriendsStore.setState(friendsInitial, true);
   useCollectionStore.setState({
@@ -230,6 +231,31 @@ describe('Roll screen', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+  });
+
+  describe('roll style (B4)', () => {
+    it('shows a tiny caption only when the roll leans', async () => {
+      await render();
+      expect(textOf(tree!)).not.toContain('Favoring');
+      await act(() => useSettingsStore.setState({ rollStyle: 'topRated' }));
+      expect(textOf(tree!)).toContain('Favoring top rated');
+    });
+
+    it('notes each roll for "Favor not rolled lately" and leans away from it', async () => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+      useRollHistoryStore.setState({ history: ['1'], loaded: true });
+      useSettingsStore.setState({ rollStyle: 'notRolled' });
+      const spy = jest.spyOn(Math, 'random').mockReturnValue(0.3);
+      try {
+        await render();
+        await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+      } finally {
+        spy.mockRestore();
+      }
+      // Weights 0.1 and 1: a draw of 0.3 lands on game 2 (a plain random pick would be game 1).
+      expect(textOf(tree!)).toContain('Game 2');
+      expect(useRollHistoryStore.getState().history).toEqual(['2', '1']);
     });
   });
 

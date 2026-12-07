@@ -13,6 +13,7 @@ import { useFriendsStore } from '@/stores/friendsStore';
 import { useThemeStore } from '@/stores/themeStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { usePlaysStore } from '@/stores/playsStore';
+import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { ThemeRoot } from '@/theme/ThemeRoot';
 
 /** Resolves once the saved Roll filters are restored. */
@@ -82,6 +83,7 @@ export default function RootLayout() {
         await Promise.all([
           friendsLoaded,
           usePlaysStore.getState().loadPlays(),
+          useRollHistoryStore.getState().loadHistory(),
           username ? loadFromCache(username) : null,
           filtersHydrated(),
         ]);

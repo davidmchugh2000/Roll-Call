@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_DEAL_PRICE_MODE, toDealPriceMode, type DealPriceMode } from '@/services/prices';
+import { DEFAULT_ROLL_STYLE, toRollStyle, type RollStyle } from '@/services/rollStyle';
 
 type SettingsState = {
   bggUsername: string;
@@ -9,10 +10,13 @@ type SettingsState = {
   dealPriceMode: DealPriceMode;
   /** Deals list only stores in the user's country (see bestDeals in services/prices.ts). */
   dealsLocalOnly: boolean;
+  /** How the Roll button leans (see services/rollStyle.ts). */
+  rollStyle: RollStyle;
   setBggUsername: (username: string) => void;
   setNotRecommendedThreshold: (value: number) => void;
   setDealPriceMode: (mode: DealPriceMode) => void;
   setDealsLocalOnly: (localOnly: boolean) => void;
+  setRollStyle: (style: RollStyle) => void;
   loadSettings: () => Promise<void>;
 };
 
@@ -23,6 +27,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   notRecommendedThreshold: 40,
   dealPriceMode: DEFAULT_DEAL_PRICE_MODE,
   dealsLocalOnly: true,
+  rollStyle: DEFAULT_ROLL_STYLE,
 
   setBggUsername: async (username) => {
     set({ bggUsername: username });
@@ -44,6 +49,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     await persistSettings({ ...get(), dealsLocalOnly: localOnly });
   },
 
+  setRollStyle: async (style) => {
+    set({ rollStyle: style });
+    await persistSettings({ ...get(), rollStyle: style });
+  },
+
   loadSettings: async () => {
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -55,15 +65,17 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         dealPriceMode: toDealPriceMode(saved.dealPriceMode),
         // Same for dealsLocalOnly: on unless the saved value is exactly false.
         dealsLocalOnly: saved.dealsLocalOnly !== false,
+        // Older settings have no roll style: Pure random.
+        rollStyle: toRollStyle(saved.rollStyle),
       });
     }
   },
 }));
 
 async function persistSettings(state: Partial<SettingsState>) {
-  const { bggUsername, notRecommendedThreshold, dealPriceMode, dealsLocalOnly } = state as SettingsState;
+  const { bggUsername, notRecommendedThreshold, dealPriceMode, dealsLocalOnly, rollStyle } = state as SettingsState;
   await AsyncStorage.setItem(
     STORAGE_KEY,
-    JSON.stringify({ bggUsername, notRecommendedThreshold, dealPriceMode, dealsLocalOnly })
+    JSON.stringify({ bggUsername, notRecommendedThreshold, dealPriceMode, dealsLocalOnly, rollStyle })
   );
 }

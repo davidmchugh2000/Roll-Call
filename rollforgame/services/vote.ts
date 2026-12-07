@@ -18,7 +18,8 @@ export function drawShortlist(
   pool: GameEntry[],
   session: RollSession,
   count = 3,
-  random: () => number = Math.random
+  random: () => number = Math.random,
+  weight?: (g: GameEntry) => number
 ): Shortlist {
   const want = Math.min(count, new Set(pool.map((g) => g.bggId)).size);
   const games: GameEntry[] = [];
@@ -26,7 +27,7 @@ export function drawShortlist(
   // A session restart can hand back a game already on the list; a few extra
   // draws cover that, and the fallback below fills anything still missing.
   for (let tries = 0; games.length < want && tries < want * 4; tries++) {
-    const next = nextPick(pool, s, { random });
+    const next = nextPick(pool, s, { random, weight });
     s = next.session;
     if (next.pick && !games.some((g) => g.bggId === next.pick!.bggId)) games.push(next.pick);
   }

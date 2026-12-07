@@ -10,7 +10,7 @@ const saved = async () => JSON.parse((await AsyncStorage.getItem(KEY)) ?? '{}');
 
 beforeEach(async () => {
   await AsyncStorage.clear();
-  useSettingsStore.setState({ bggUsername: '', notRecommendedThreshold: 40, dealPriceMode: 'withShipping', dealsLocalOnly: true });
+  useSettingsStore.setState({ bggUsername: '', notRecommendedThreshold: 40, dealPriceMode: 'withShipping', dealsLocalOnly: true, rollStyle: 'random' });
 });
 
 describe('settingsStore dealPriceMode', () => {
@@ -85,5 +85,26 @@ describe('settingsStore dealsLocalOnly', () => {
     await AsyncStorage.setItem(KEY, JSON.stringify({ dealsLocalOnly: 'no' }));
     await useSettingsStore.getState().loadSettings();
     expect(useSettingsStore.getState().dealsLocalOnly).toBe(true);
+  });
+});
+
+describe('settingsStore rollStyle (B4)', () => {
+  it('defaults to Pure random and saves a choice with the other settings', async () => {
+    expect(useSettingsStore.getState().rollStyle).toBe('random');
+    await useSettingsStore.getState().setRollStyle('unplayed');
+    await useSettingsStore.getState().setNotRecommendedThreshold(45);
+    expect(await saved()).toMatchObject({ rollStyle: 'unplayed', notRecommendedThreshold: 45 });
+  });
+
+  it('loads a saved style, and older or unknown values as Pure random', async () => {
+    await AsyncStorage.setItem(KEY, JSON.stringify({ rollStyle: 'notRolled' }));
+    await useSettingsStore.getState().loadSettings();
+    expect(useSettingsStore.getState().rollStyle).toBe('notRolled');
+    await AsyncStorage.setItem(KEY, JSON.stringify({ bggUsername: 'dave' }));
+    await useSettingsStore.getState().loadSettings();
+    expect(useSettingsStore.getState().rollStyle).toBe('random');
+    await AsyncStorage.setItem(KEY, JSON.stringify({ rollStyle: 'loaded dice' }));
+    await useSettingsStore.getState().loadSettings();
+    expect(useSettingsStore.getState().rollStyle).toBe('random');
   });
 });
