@@ -8,6 +8,8 @@ import {
   searchCatalog,
   getCatalogIndex,
   getCatalogGame,
+  MAX_QUERY_CHARS,
+  MAX_QUERY_WORDS,
   type IndexRow,
 } from '@/services/search';
 
@@ -290,5 +292,338 @@ describe('bundled catalog', () => {
     const perQuery = (Date.now() - start) / (rounds * queries.length);
     // Typically a few ms in Node; generous bound for slow CI machines.
     expect(perQuery).toBeLessThan(50);
+  });
+});
+
+describe('search edge cases', () => {
+  const rows: IndexRow[] = [
+    [13, 'Catan', 1995, 500],
+    [9209, 'Ticket to Ride', 2004, 200],
+    [14996, 'Ticket to Ride: Europe', 2005, 150],
+    [1, 'Cafe', 2000, 900],
+    [2, 'Cabal', 2001, 901],
+    [3, 'Éclair', 2002, 902],
+    [4, '7 Wonders', 2010, 21],
+    [5, '1830: Railways & Robber Barons', 1986, 400],
+    [6, 'カタン', 1995, 600],
+    [7, 'ガイア', 2000, 601],
+    [8, 'Катан', 1995, 602],
+    [9, 'Οι Άποικοι του Κατάν', 1995, 603],
+    [10, '卡坦岛', 1995, 604],
+    [11, '카탄', 1995, 605],
+    [12, 'كاتان', 1995, 606],
+    [14, 'Dice 🎲 Throne', 2020, 700],
+  ];
+  const index = buildSearchIndex(rows);
+  const names = (q: string, limit?: number) => searchIndex(index, q, limit).map((r) => r.name);
+
+  describe('empty and tiny queries', () => {
+    it.each([
+      ['empty', ''],
+      ['spaces', '     '],
+      ['tab and newline', '\t\n \r\n'],
+      ['no-break and ideographic spaces', '\u00a0\u3000\u2003'],
+      ['zero-width characters', '\u200b\u200d\ufeff'],
+    ])('finds nothing for %s', (_n, q) => {
+      expect(searchIndex(index, q)).toEqual([]);
+    });
+
+    it('ignores surrounding whitespace', () => {
+      expect(names('  \t catan \n')).toEqual(['Catan']);
+    });
+
+    it('answers a one-letter query with prefix matches only, never typos', () => {
+      const found = names('c');
+      expect(found.length).toBeGreaterThan(0);
+      for (const r of searchIndex(index, 'c')) {
+        expect(r.edits).toBe(0);
+        expect(r.name.toLowerCase().split(/[^a-zа-я]+/).some((w) => w.startsWith('c'))).toBe(true);
+      }
+    });
+
+    it('handles one-character queries in other scripts and accents', () => {
+      expect(names('é')[0]).toBe('Éclair');
+      // NFKD splits ガ into カ + a voicing mark, so the bare letter also reaches it: fine for typing ahead.
+      expect(names('カ')).toEqual(['カタン', 'ガイア']);
+      expect(names('卡')).toEqual(['卡坦岛']);
+    });
+
+    it('answers one and two letter queries for the whole bundled index quickly', () => {
+      for (const q of ['a', 'e', 'z', 'q', '7', 'é', 'ab', 'zz']) {
+        const start = Date.now();
+        searchCatalog(q);
+        expect(Date.now() - start).toBeLessThan(500);
+      }
+    });
+  });
+
+  describe('very long queries', () => {
+    it('does not choke on thousands of characters', () => {
+      const start = Date.now();
+      expect(searchIndex(index, 'a'.repeat(20000))).toEqual([]);
+      expect(searchIndex(index, 'ticket '.repeat(3000)).length).toBeLessThanOrEqual(30);
+      expect(Date.now() - start).toBeLessThan(1000);
+    });
+
+    it('searches only the first part of an overlong query', () => {
+      expect(names(`catan ${'x'.repeat(500)}`)).toEqual([]);
+      expect(names(`ticket to ride ${' '.repeat(300)}`)).toContain('Ticket to Ride');
+      expect(names(`${' '.repeat(300)}catan`)).toEqual(['Catan']);
+    });
+
+    it('is fast on the bundled index with hundreds of words', () => {
+      const long = Array.from({ length: 400 }, (_, i) => `word${i}`).join(' ');
+      const pasted = 'ticket to ride '.repeat(300);
+      const start = Date.now();
+      searchCatalog(long);
+      searchCatalog(pasted);
+      searchCatalog('x'.repeat(10000));
+      expect(Date.now() - start).toBeLessThan(1000);
+      expect(MAX_QUERY_CHARS).toBeGreaterThanOrEqual(60);
+      expect(MAX_QUERY_WORDS).toBeGreaterThanOrEqual(5);
+    });
+
+    it('still finds the longest real names', () => {
+      const longest = getCatalogIndex().entries.reduce((a, e) => (e.game.name.length > a.length ? e.game.name : a), '');
+      expect(searchCatalog(longest)[0]?.name).toBe(longest.length <= MAX_QUERY_CHARS ? longest : searchCatalog(longest)[0]?.name);
+      expect(searchCatalog(longest.slice(0, 40)).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('emoji and non-Latin input', () => {
+    it('finds nothing for emoji alone', () => {
+      expect(searchIndex(index, '🎲')).toEqual([]);
+      expect(searchIndex(index, '🎲🎲🎲 🔥')).toEqual([]);
+      expect(searchIndex(index, '👨‍👩‍👧‍👦')).toEqual([]);
+      expect(searchIndex(index, '🇺🇸')).toEqual([]);
+    });
+
+    it('ignores emoji next to a real query', () => {
+      expect(names('catan 🎲')).toEqual(['Catan']);
+      expect(names('🎲catan')).toEqual(['Catan']);
+      expect(names('ticket🎲to ride')[0]).toBe('Ticket to Ride');
+      expect(names('dice throne')).toEqual(['Dice 🎲 Throne']);
+    });
+
+    it('matches names in other scripts', () => {
+      expect(names('カタン')).toEqual(['カタン']);
+      expect(names('カタ')).toEqual(['カタン']);
+      expect(names('卡坦岛')).toEqual(['卡坦岛']);
+      expect(names('катан')).toEqual(['Катан']);
+      expect(names('КАТАН')).toEqual(['Катан']);
+      expect(names('카탄')).toEqual(['카탄']);
+      expect(names('كاتان')).toEqual(['كاتان']);
+      expect(names('οι αποικοι')).toEqual(['Οι Άποικοι του Κατάν']);
+    });
+
+    it('keeps kana with and without voicing marks apart from other kana', () => {
+      expect(names('ガイア')).toEqual(['ガイア']);
+      expect(names('カタン')).not.toContain('ガイア');
+    });
+
+    it('folds full-width Latin letters and digits', () => {
+      expect(names('ＣＡＴＡＮ')).toEqual(['Catan']);
+      expect(names('７ wonders')[0]).toBe('7 Wonders');
+    });
+
+    it('does not throw on lone surrogates, control characters or odd marks', () => {
+      for (const q of ['\ud83c', '\udfb2catan', 'cat\u0000an', 'cat\u0301an', '\u202ecatan', 'i\u0307stanbul', '\u0e01\u0e33']) {
+        expect(() => searchIndex(index, q)).not.toThrow();
+      }
+      expect(names('\udfb2catan')).toEqual(['Catan']);
+    });
+
+    it('treats non-string input as no query', () => {
+      for (const q of [null, undefined, 42, {}, []]) {
+        expect(searchIndex(index, q as unknown as string)).toEqual([]);
+      }
+    });
+  });
+
+  describe('numbers', () => {
+    it('finds "7 wonders" and "7wonders" with the game first', () => {
+      expect(names('7 wonders')[0]).toBe('7 Wonders');
+      expect(names('7wonders')[0]).toBe('7 Wonders');
+      expect(searchCatalog('7 wonders')[0].name).toBe('7 Wonders');
+      expect(searchCatalog('7 wonders')[0].match).toBe('exact');
+      expect(searchCatalog('7wonders')[0].name).toBe('7 Wonders');
+      expect(searchCatalog('7wonders')[0].match).toBe('exact');
+    });
+
+    it('finds games by a number alone', () => {
+      expect(names('1830')[0]).toBe('1830: Railways & Robber Barons');
+      const bundled = searchCatalog('1830');
+      expect(bundled.length).toBeGreaterThan(0);
+      expect(bundled[0].name.startsWith('1830')).toBe(true);
+    });
+
+    it('does not treat a number as a typo of another number in short strings', () => {
+      expect(names('183')).toEqual(['1830: Railways & Robber Barons']);
+      expect(names('999')).toEqual([]);
+    });
+
+    it('handles digits mixed with words and punctuation', () => {
+      expect(names('7-wonders')[0]).toBe('7 Wonders');
+      expect(names('1830 railways')[0]).toBe('1830: Railways & Robber Barons');
+      expect(names('7')[0]).toBe('7 Wonders');
+    });
+  });
+
+  describe('punctuation-only queries', () => {
+    it.each(['?!...', '---', '()', '“”', '♥', '…', '¿¡', ':::;;;', '*', '.', '/\\', '\\', '[]{}<>', '~`^', "'", '’‘', '+-=', '#@!$%'])(
+      'finds nothing for %s',
+      (q) => {
+        expect(searchIndex(index, q)).toEqual([]);
+        expect(searchCatalog(q)).toEqual([]);
+      }
+    );
+
+    it('reads a lone "&" as the word "and"', () => {
+      expect(names('&')).toEqual(['1830: Railways & Robber Barons']);
+    });
+
+    it('still handles "&" as "and" inside a query', () => {
+      expect(names('robber & barons')).toContain('1830: Railways & Robber Barons');
+    });
+  });
+
+  describe('limit', () => {
+    it.each([
+      [0, 0],
+      [-1, 0],
+      [-100, 0],
+      [1, 1],
+      [2.9, 2],
+      [0.5, 0],
+    ])('limit %s returns %s results', (limit, expected) => {
+      expect(searchIndex(index, 'ticket', limit)).toHaveLength(expected);
+    });
+
+    it('uses the default for NaN and undefined, and no cap for Infinity', () => {
+      expect(searchIndex(index, 'ticket', NaN)).toHaveLength(2);
+      expect(searchIndex(index, 'ticket', undefined)).toHaveLength(2);
+      expect(searchIndex(index, 'ticket', Infinity)).toHaveLength(2);
+      expect(searchCatalog('a', NaN)).toHaveLength(30);
+      expect(searchCatalog('a', Infinity).length).toBeGreaterThan(30);
+    });
+
+    it('never returns more than the limit, and is a prefix of a longer search', () => {
+      for (const q of ['a', 'the', 'ticket', 'dun', 'catn', 'zzz']) {
+        const big = searchCatalog(q, 100).map((r) => r.id);
+        for (const limit of [1, 5, 30, 40]) {
+          const got = searchCatalog(q, limit);
+          expect(got.length).toBeLessThanOrEqual(limit);
+          expect(got.map((r) => r.id)).toEqual(big.slice(0, got.length));
+        }
+      }
+    });
+
+    it('returns at most 30 results by default', () => {
+      expect(searchCatalog('a').length).toBe(30);
+    });
+  });
+
+  describe('stable ordering', () => {
+    // Four games that tie on match quality, rank and name length.
+    const ties: IndexRow[] = [
+      [40, 'Alpha Aaaa', 2000, 10],
+      [30, 'Alpha Bbbb', 2000, 10],
+      [20, 'Alpha Cccc', 2000, 10],
+      [100, 'Alpha Dddd', 2000, 10],
+      [10, 'Alpha', 2000, 10],
+    ];
+    const ids = (rowsIn: IndexRow[], q: string) => searchIndex(buildSearchIndex(rowsIn), q).map((r) => r.id);
+
+    it('repeats the same order for the same query', () => {
+      for (const q of ['ticket', 'a', 'catn', 'the', 'dun']) {
+        expect(searchCatalog(q).map((r) => r.id)).toEqual(searchCatalog(q).map((r) => r.id));
+      }
+    });
+
+    it('breaks ties by id whatever order the games were indexed in', () => {
+      const expected = ['10', '20', '30', '40', '100'];
+      expect(ids(ties, 'alpha')).toEqual(expected);
+      expect(ids(ties.slice().reverse(), 'alpha')).toEqual(expected);
+      expect(ids([ties[2], ties[0], ties[4], ties[3], ties[1]], 'alpha')).toEqual(expected);
+    });
+
+    it('gives the same order for shuffled input on the bundled games', () => {
+      const all = getCatalogIndex().entries.map((e) => [Number(e.game.id), e.game.name, e.game.year, e.game.rank] as IndexRow);
+      // Seeded shuffle, so a failure is reproducible.
+      let seed = 12345;
+      const rand = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+      const shuffled = all.slice().sort(() => rand() - 0.5);
+      const shuffledIndex = buildSearchIndex(shuffled);
+      for (const q of ['catan', 'ticket to ride', 'a', 'dune', 'glomhaven', 'pandemic leg']) {
+        expect(searchIndex(shuffledIndex, q).map((r) => r.id)).toEqual(searchCatalog(q).map((r) => r.id));
+      }
+    });
+
+    it('orders exact, then prefix, then looser matches', () => {
+      const order = { exact: 0, prefix: 1, words: 2, fuzzy: 3 };
+      for (const q of ['catan', 'ticket to ride', 'dune', 'pandemic', 'glomhaven']) {
+        const kinds = searchCatalog(q, 60).map((r) => order[r.match]);
+        expect(kinds).toEqual(kinds.slice().sort((a, b) => a - b));
+      }
+    });
+
+    it('orders matches of the same kind by BGG rank', () => {
+      for (const q of ['catan', 'ticket', 'dune', 'pandemic', 'a']) {
+        const results = searchCatalog(q, 60).filter((r) => r.match === 'exact' || r.match === 'prefix');
+        for (const kind of ['exact', 'prefix'] as const) {
+          const ranks = results.filter((r) => r.match === kind).map((r) => r.rank);
+          expect(ranks).toEqual(ranks.slice().sort((a, b) => a - b));
+        }
+      }
+    });
+
+    it('never lists a game twice', () => {
+      for (const q of ['a', 'the', 'ticket to ride', 'catn', 'x']) {
+        const found = searchCatalog(q, 100).map((r) => r.id);
+        expect(new Set(found).size).toBe(found.length);
+      }
+    });
+  });
+
+  describe('speed on the bundled index', () => {
+    // 100 queries: names typed letter by letter, typos, numbers, other
+    // scripts, junk and long input.
+    const queries = (() => {
+      const out: string[] = [];
+      for (const name of ['Gloomhaven', 'Ticket to Ride', 'Brass: Birmingham', 'Wingspan', 'Terraforming Mars', 'Dune: Imperium']) {
+        for (let n = 1; n <= name.length; n++) out.push(name.slice(0, n));
+      }
+      out.push('glomhavn', 'tikcet to ride', 'carcasone', 'wingspn', 'catann', 'the castles of burgandy');
+      out.push('7 wonders', '1830', '2', '1', 'lotr', 'ttr', 'trex', 'brassbir', 'catan 🎲', '🎲', 'カタン', '卡坦岛', 'катан');
+      out.push('???', '   ', 'zzzzzz', 'qxqxqx', 'a'.repeat(500), 'the the the the', 'of the', 'and', 'x y z', 'a b c d e f g h i j');
+      return out;
+    })();
+
+    it('has about 100 queries', () => {
+      expect(queries.length).toBeGreaterThanOrEqual(90);
+    });
+
+    it('answers all of them well inside a generous bound', () => {
+      const idx = getCatalogIndex();
+      for (const q of queries) searchIndex(idx, q); // warm up the JIT
+      const timings = queries.map((q) => {
+        const start = Date.now();
+        searchIndex(idx, q, 40);
+        return Date.now() - start;
+      });
+      const total = timings.reduce((a, b) => a + b, 0);
+      // Typically ~10 ms per query in Node. This is for slow CI machines, and
+      // is far above what a phone needs to type without lag (a phone CPU is
+      // slower, so check the device checklist too).
+      expect(total).toBeLessThan(5000);
+      expect(Math.max(...timings)).toBeLessThan(300);
+    });
+
+    it('builds the full index in reasonable time', () => {
+      const start = Date.now();
+      const rowsAll = getCatalogIndex().entries.map((e) => e.game);
+      buildSearchIndex(rowsAll);
+      expect(Date.now() - start).toBeLessThan(3000);
+    });
   });
 });

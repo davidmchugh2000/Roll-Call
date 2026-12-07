@@ -314,8 +314,11 @@ function collect(
         entry.compact.startsWith(qCompact) ||
         (initials && (entry.initialsAlt.startsWith(qCompact) || entry.initials.startsWith(qCompact)))
       ) {
+        // "7wonders" is the whole name of "7 Wonders", not of "7 Wonders Duel".
+        const same = entry.compactAlt === qCompact || entry.compact === qCompact;
+        const tier = same ? TIER_EXACT : TIER_ANY_ORDER;
         const had = found.get(e);
-        if (!had || had.tier > TIER_ANY_ORDER) found.set(e, { entry, tier: TIER_ANY_ORDER, edits: 0, whole: 1 });
+        if (!had || had.tier > tier) found.set(e, { entry, tier, edits: 0, whole: same ? 0 : 1 });
       }
     }
   }
@@ -324,12 +327,35 @@ function collect(
 
 const MATCH_KIND: MatchKind[] = ['exact', 'prefix', 'words', 'words', 'fuzzy'];
 
-/** Searches the index. Best matches first, then by BGG rank. */
-export function searchIndex(index: SearchIndex, query: string, limit = 30): SearchResult[] {
-  const q = normalize(query);
+/** Longest query searched, in characters. The rest is ignored (a pasted paragraph would take seconds). */
+export const MAX_QUERY_CHARS = 100;
+/** Most query words searched. */
+export const MAX_QUERY_WORDS = 8;
+
+/** Whole result counts only: NaN, negatives and fractions fall back to sane values. */
+function sanitizeLimit(limit: number, fallback: number): number {
+  if (typeof limit !== 'number' || Number.isNaN(limit)) return fallback;
+  return Math.max(0, Math.floor(limit));
+}
+
+/** Numeric ids compare as numbers, so ties never depend on the order games were indexed. */
+function byId(a: string, b: string): number {
+  return Number(a) - Number(b) || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+/**
+ * Searches the index. Best matches first, then by BGG rank, shortest name and
+ * id, so the order never depends on the input order. A non-string, empty or
+ * punctuation-only query finds nothing.
+ */
+export function searchIndex(index: SearchIndex, query: string, rawLimit = 30): SearchResult[] {
+  if (typeof query !== 'string') return [];
+  const limit = sanitizeLimit(rawLimit, 30);
+  if (limit === 0) return [];
+  const q = normalize(query.trim().slice(0, MAX_QUERY_CHARS));
   if (!q) return [];
   const qAlt = stripLeadingThe(q);
-  const qTokens = tokenize(qAlt);
+  const qTokens = tokenize(qAlt).slice(0, MAX_QUERY_WORDS);
 
   let found = collect(index, q, qAlt, qTokens, false);
   // Typos only when the exact matches don't fill the list: fuzzy results
@@ -343,7 +369,8 @@ export function searchIndex(index: SearchIndex, query: string, limit = 30): Sear
         a.edits - b.edits ||
         (a.tier === TIER_FUZZY ? a.whole - b.whole : 0) ||
         a.entry.game.rank - b.entry.game.rank ||
-        a.entry.full.length - b.entry.full.length
+        a.entry.full.length - b.entry.full.length ||
+        byId(a.entry.game.id, b.entry.game.id)
     )
     .slice(0, limit)
     .map(({ entry, tier, edits }) => ({ ...entry.game, match: MATCH_KIND[tier], edits }));
@@ -371,7 +398,7 @@ export function getCatalogIndex(): SearchIndex {
 }
 
 /** Searches the bundled index. */
-export function searchCatalog(query: string, limit = 30): SearchResult[] {
+export function searchCatalog(query: string, limit?: number): SearchResult[] {
   return searchIndex(getCatalogIndex(), query, limit);
 }
 
