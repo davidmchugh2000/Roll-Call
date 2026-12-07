@@ -26,6 +26,8 @@ import { CollectionStatus, OwnedByLine } from '@/components/GameOwnership';
 import { PlayUndoBar } from '@/components/PlayUndoBar';
 import { playSummary } from '@/services/plays';
 import { usePlaysStore } from '@/stores/playsStore';
+import { SimilarRoll } from '@/components/SimilarRoll';
+import { canFindSimilar, type SimilarSource } from '@/services/similar';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape } from '@/components/Themed';
 
@@ -139,6 +141,20 @@ export default function GameScreen() {
   const isExpansion = details?.isExpansion ?? local?.isExpansion ?? false;
   const baseGame = details?.baseGame ?? (local?.parentGameId ? { id: local.parentGameId, name: local.parentGameTitle ?? '' } : null);
   const hasFacts = !!details || !!local;
+  // What "Roll something similar" compares; hidden for games with no data
+  // (custom games without a weight).
+  const similarSource = useMemo<SimilarSource>(
+    () => ({
+      id,
+      mechanisms: details?.mechanics?.length ? details.mechanics : local?.mechanisms ?? [],
+      weight: pref?.manualWeight ?? weight,
+      minPlaytime,
+      maxPlaytime,
+      baseId: baseGame?.id ?? null,
+      expansionIds: [...(local?.expansionIds ?? []), ...ownedExpansions.map((e) => e.bggId)],
+    }),
+    [id, details, local, pref?.manualWeight, weight, minPlaytime, maxPlaytime, baseGame?.id, ownedExpansions]
+  );
 
   const confirmRemove = () => {
     if (!owned) return;
@@ -268,6 +284,8 @@ export default function GameScreen() {
               </View>
             </View>
           )}
+
+          {hasFacts && canFindSimilar(similarSource) && <SimilarRoll key={id} source={similarSource} />}
 
           {bgg && load.status === 'error' && !details && !local && (
             <View className="bg-surface border-border p-4 mb-5 items-center" style={cardShape(theme)}>
