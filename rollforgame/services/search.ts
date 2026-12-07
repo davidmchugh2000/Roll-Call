@@ -470,3 +470,30 @@ export function getCatalogGame(id: string): CatalogGame | undefined {
   }
   return catalogById.get(id);
 }
+
+// ---------------------------------------------------------------------------
+// Searching your own lists (Collection, Friends)
+// ---------------------------------------------------------------------------
+
+type Titled = { bggId: string; title: string };
+
+/** An index over a list of games, to reuse across keystrokes. */
+export function buildGameIndex(items: ReadonlyArray<Titled>): SearchIndex {
+  return buildSearchIndex(items.map((g) => ({ id: g.bggId, name: g.title, year: 0, rank: 0 })));
+}
+
+/**
+ * The games a search shows, in their original order: titles that contain the
+ * query (as before), plus fuzzy matches, so "wingspn" finds "Wingspan". A
+ * blank query shows everything. Pass an index from buildGameIndex to reuse it.
+ */
+export function searchGames<T extends Titled>(
+  items: ReadonlyArray<T>,
+  query: string,
+  index: SearchIndex = buildGameIndex(items)
+): T[] {
+  if (typeof query !== 'string' || !query.trim()) return [...items];
+  const lower = query.toLowerCase();
+  const fuzzy = new Set(searchIndex(index, query, Math.max(items.length, 1)).map((r) => r.id));
+  return items.filter((g) => g.title.toLowerCase().includes(lower) || fuzzy.has(g.bggId));
+}

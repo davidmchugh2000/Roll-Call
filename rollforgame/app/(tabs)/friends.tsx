@@ -18,6 +18,7 @@ import { Heading, cardShape, controlShape, primaryButtonShape } from '@/componen
 import { IconButton } from '@/components/IconButton';
 import { Toggle } from '@/components/Toggle';
 import { formatAge } from '@/services/deviceCache';
+import { searchGames } from '@/services/search';
 
 function thumbUri(url: string): string {
   if (!url) return '';
@@ -133,9 +134,7 @@ export default function FriendsScreen() {
           const isExpanded = expandedFriends.has(item.username);
           const search = searchByFriend[item.username] ?? '';
           const baseGames = item.games.filter((g) => !g.isExpansion);
-          const filtered = baseGames.filter((g) =>
-            g.title.toLowerCase().includes(search.toLowerCase())
-          );
+          const filtered = searchGames(baseGames, search);
 
           return (
             <View className="mb-3">

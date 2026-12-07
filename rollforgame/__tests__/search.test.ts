@@ -738,3 +738,29 @@ describe('exact titles and base-of-the-title matches rank together', () => {
     expect(searchCatalog('catan', 3).map((r) => r.name)).toEqual(['Catan', 'Catan Card Game', 'Catan: Starfarers']);
   });
 });
+
+describe('searchGames (I10)', () => {
+  const { searchGames } = require('@/services/search') as typeof import('@/services/search');
+  const mk = (bggId: string, title: string) => ({ bggId, title });
+  const list = [mk('1', 'Wingspan'), mk('2', 'Catan'), mk('3', 'Ticket to Ride'), mk('4', 'Wingspan: Oceania Expansion')];
+
+  it('shows everything for a blank query', () => {
+    expect(searchGames(list, '')).toHaveLength(4);
+    expect(searchGames(list, '   ')).toHaveLength(4);
+  });
+
+  it('finds a title from a typo', () => {
+    expect(searchGames(list, 'wingspn').map((g) => g.bggId)).toEqual(['1', '4']);
+    expect(searchGames(list, 'catann').map((g) => g.bggId)).toEqual(['2']);
+  });
+
+  it('still finds a plain substring, as before', () => {
+    expect(searchGames(list, 'et to').map((g) => g.bggId)).toEqual(['3']);
+    expect(searchGames(list, 'OCEANIA').map((g) => g.bggId)).toEqual(['4']);
+  });
+
+  it('keeps the original order and finds nothing for nonsense', () => {
+    expect(searchGames([...list].reverse(), 'wingspan').map((g) => g.bggId)).toEqual(['4', '1']);
+    expect(searchGames(list, 'zzzzzz')).toEqual([]);
+  });
+});

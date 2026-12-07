@@ -18,6 +18,7 @@ import { useRouter } from 'expo-router';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { complexityLabel } from '@/services/xmlParser';
+import { buildGameIndex, searchGames } from '@/services/search';
 import type { GameEntry, GamePref, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, controlShape, primaryButtonShape } from '@/components/Themed';
@@ -58,13 +59,10 @@ export default function CollectionScreen() {
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [showAddModal, setShowAddModal] = useState(false);
 
-  const grouped = useMemo(() => {
-    const filtered = games.filter((g) => {
-      const matchesSearch = g.title.toLowerCase().includes(search.toLowerCase());
-      return matchesSearch && !g.isExpansion;
-    });
+  const searchIndex = useMemo(() => buildGameIndex(games), [games]);
 
-    const baseGames = filtered.filter((g) => !g.isExpansion);
+  const grouped = useMemo(() => {
+    const baseGames = searchGames(games, search, searchIndex).filter((g) => !g.isExpansion);
     const expansionMap = new Map<string, GameEntry[]>();
 
     games
@@ -97,7 +95,7 @@ export default function CollectionScreen() {
       base,
       expansions: expansionMap.get(base.bggId) ?? [],
     }));
-  }, [games, search, sortKey]);
+  }, [games, search, searchIndex, sortKey]);
 
   const handleRefresh = () => {
     if (bggUsername) syncCollection(bggUsername, true);
@@ -105,6 +103,10 @@ export default function CollectionScreen() {
 
   const ownedCount = games.filter((g) => !g.isExpansion).length;
   const enabledCount = games.filter((g) => !g.isExpansion && g.enabled).length;
+  // With a search, "Enable all" acts on the games shown (and their expansions).
+  const searching = search.trim().length > 0;
+  const shownCount = grouped.length;
+  const shownAllOn = grouped.length > 0 && grouped.every((g) => g.base.enabled);
 
   return (
     <SafeAreaView className="flex-1 bg-background">
@@ -170,11 +172,18 @@ export default function CollectionScreen() {
 
         {/* All on/off */}
         <View className="flex-row items-center justify-between">
-          <Text className="text-textSecondary text-sm">Enable all</Text>
+          <Text className="text-textSecondary text-sm">{searching ? `Enable ${shownCount} shown` : 'Enable all'}</Text>
           <Toggle
-            accessibilityLabel="Enable all games"
-            value={enabledCount === ownedCount && ownedCount > 0}
-            onValueChange={() => setEnabledForAll(enabledCount < ownedCount)}
+            accessibilityLabel={searching ? `Enable ${shownCount} shown games` : 'Enable all games'}
+            value={searching ? shownAllOn : enabledCount === ownedCount && ownedCount > 0}
+            onValueChange={() =>
+              searching
+                ? setEnabledForAll(
+                    !shownAllOn,
+                    grouped.flatMap((g) => [g.base.bggId, ...g.expansions.map((e) => e.bggId)])
+                  )
+                : setEnabledForAll(enabledCount < ownedCount)
+            }
           />
         </View>
       </View>

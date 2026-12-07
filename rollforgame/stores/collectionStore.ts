@@ -66,7 +66,8 @@ type CollectionStore = {
   blacklistGame: (bggId: string) => void;
   unblacklistGame: (bggId: string) => void;
   setGamePref: (bggId: string, pref: GamePref) => void;
-  setEnabledForAll: (enabled: boolean) => void;
+  /** Turns games on or off: all of them, or only those with these ids. */
+  setEnabledForAll: (enabled: boolean, ids?: string[]) => void;
 
   getFilteredGames: (opts: {
     playerCount: number | null;
@@ -283,8 +284,9 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       await Promise.all([saveManualAdds(manualAdds), saveEnabledStates(enabledStatesOf(games))]);
     },
 
-    setEnabledForAll: async (enabled) => {
-      const games = get().games.map((g) => ({ ...g, enabled }));
+    setEnabledForAll: async (enabled, ids) => {
+      const only = ids ? new Set(ids) : null;
+      const games = get().games.map((g) => (only && !only.has(g.bggId) ? g : { ...g, enabled }));
       set({ games });
       const states = Object.fromEntries(games.map((g) => [g.bggId, g.enabled]));
       await saveEnabledStates(states);
