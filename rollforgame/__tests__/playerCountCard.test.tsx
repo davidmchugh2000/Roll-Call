@@ -1,5 +1,6 @@
 import React from 'react';
 import { PlayerCountCard } from '@/components/PlayerCountCard';
+import { THEMES } from '@/theme/themes';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -38,37 +39,80 @@ function textOf(tree: ReactTestRenderer): string {
   return out.join(' ').replace(/\s+/g, ' ');
 }
 
-const chipIds = (tree: ReactTestRenderer) =>
-  tree.root
-    .findAll((n) => typeof n.props.testID === 'string' && n.props.testID.startsWith('count-chip-') && typeof n.type === 'string')
-    .map((n) => n.props.testID);
+const host = (tree: ReactTestRenderer, test: (p: Record<string, any>) => boolean) =>
+  tree.root.findAll((n) => typeof n.type === 'string' && test(n.props));
+const colIds = (tree: ReactTestRenderer) =>
+  host(tree, (p) => typeof p.testID === 'string' && p.testID.startsWith('count-col-')).map((n) => n.props.testID);
+const styleOf = (tree: ReactTestRenderer, testID: string) => {
+  const [n] = host(tree, (p) => p.testID === testID);
+  return Object.assign({}, ...[n.props.style].flat(Infinity).filter(Boolean));
+};
+
+const codenames = [
+  { numPlayers: '2', best: 40, recommended: 380, notRecommended: 860 },
+  { numPlayers: '3', best: 50, recommended: 520, notRecommended: 700 },
+  { numPlayers: '4', best: 780, recommended: 560, notRecommended: 70 },
+  { numPlayers: '5', best: 480, recommended: 760, notRecommended: 140 },
+  { numPlayers: '6', best: 820, recommended: 480, notRecommended: 60 },
+  { numPlayers: '7', best: 1, recommended: 1, notRecommended: 1 },
+];
 
 describe('PlayerCountCard', () => {
-  it('shows Best, one chip per count and the legend', () => {
-    const tree = render(<PlayerCountCard minPlayers={2} maxPlayers={6} bestWith={['4']} recommendedWith={['3', '4', '5']} />);
+  it('draws vote bars: best solid up, good outlined up, not recommended below the line', () => {
+    const tree = render(<PlayerCountCard minPlayers={2} maxPlayers={7} poll={codenames} />);
     const text = textOf(tree);
-    expect(text).toContain('Players');
-    expect(text).toContain('Best 4');
-    expect(text).toContain('Filled = best · outlined = good · faded = not recommended');
-    expect(chipIds(tree)).toEqual([
-      'count-chip-2-faded',
-      'count-chip-3-good',
-      'count-chip-4-best',
-      'count-chip-5-good',
-      'count-chip-6-faded',
+    expect(text).toContain('Players · 2–7');
+    expect(text).toContain('Best 4 or 6');
+    expect(text).toContain('Not recommended (below the line)');
+    expect(colIds(tree)).toEqual([
+      'count-col-2-no',
+      'count-col-3-no',
+      'count-col-4-best',
+      'count-col-5-good',
+      'count-col-6-best',
+      'count-col-7-thin',
     ]);
-    const card = tree.root.findAll((n) => n.props.testID === 'player-count-card' && typeof n.type === 'string')[0];
-    expect(card.props.accessibilityLabel).toBe('2 to 6 players. Best with 4. Recommended with 3 to 5.');
-    const four = tree.root.findAll((n) => n.props.testID === 'count-chip-4-best' && typeof n.type === 'string')[0];
-    expect(four.props.accessibilityLabel).toBe('4 players: best');
+    expect(styleOf(tree, 'bar-best-4').backgroundColor).toBe(THEMES.midnight.colors.primary);
+    expect(styleOf(tree, 'bar-good-4')).toMatchObject({ borderColor: THEMES.midnight.colors.primary, borderBottomWidth: 0 });
+    expect(styleOf(tree, 'bar-no-2').backgroundColor).toBe(THEMES.midnight.colors.danger);
+    expect(styleOf(tree, 'bar-no-2').height).toBeGreaterThan(styleOf(tree, 'bar-no-4').height);
   });
 
-  it('a custom game: outlined range chips, no Best and no legend', () => {
-    const tree = render(<PlayerCountCard minPlayers={2} maxPlayers={4} />);
+  it('tints best columns, strikes through not-recommended counts and fades thin polls', () => {
+    const tree = render(<PlayerCountCard minPlayers={2} maxPlayers={7} poll={codenames} />);
+    expect(styleOf(tree, 'count-col-4-best').backgroundColor).toBe(THEMES.midnight.colors.surfaceAlt);
+    expect(styleOf(tree, 'count-label-4').fontWeight).toBe('700');
+    expect(styleOf(tree, 'count-col-5-good').backgroundColor).toBe('transparent');
+    expect(styleOf(tree, 'count-label-2').textDecorationLine).toBe('line-through');
+    expect(styleOf(tree, 'count-label-5').textDecorationLine).toBeUndefined();
+    expect(styleOf(tree, 'count-col-7-thin').opacity).toBeLessThan(1);
+    expect(styleOf(tree, 'count-col-4-best').opacity).toBe(1);
+  });
+
+  it('reads one summary for the whole card', () => {
+    const tree = render(<PlayerCountCard minPlayers={2} maxPlayers={7} poll={codenames} />);
+    const [card] = host(tree, (p) => p.testID === 'player-count-card');
+    expect(card.props.accessible).toBe(true);
+    expect(card.props.accessibilityLabel).toBe('2 to 7 players. Best with 4 or 6. Recommended with 4 to 6. Not recommended with 2 to 3.');
+  });
+
+  it('from the lists alone: full bars, no red, no "below the line" legend', () => {
+    const tree = render(<PlayerCountCard minPlayers={2} maxPlayers={6} bestWith={['4']} recommendedWith={['3', '4', '5']} />);
     const text = textOf(tree);
-    expect(text).not.toContain('Best');
-    expect(text).not.toContain('Filled');
-    expect(chipIds(tree)).toEqual(['count-chip-2-good', 'count-chip-3-good', 'count-chip-4-good']);
+    expect(text).toContain('Best 4');
+    expect(text).toContain('Good');
+    expect(text).not.toContain('Not recommended');
+    expect(colIds(tree)).toEqual(['count-col-2-thin', 'count-col-3-good', 'count-col-4-best', 'count-col-5-good', 'count-col-6-thin']);
+    expect(host(tree, (p) => typeof p.testID === 'string' && p.testID.startsWith('bar-no-'))).toHaveLength(0);
+    expect(host(tree, (p) => p.testID === 'bar-best-4')).toHaveLength(1);
+    expect(host(tree, (p) => p.testID === 'bar-good-3')).toHaveLength(1);
+  });
+
+  it('a custom game: just the range, no bars, no Best and no legend', () => {
+    const tree = render(<PlayerCountCard minPlayers={2} maxPlayers={5} />);
+    const text = textOf(tree);
+    expect(text).toBe('Players · 2–5');
+    expect(colIds(tree)).toEqual([]);
   });
 
   it('draws nothing without player data', () => {

@@ -128,7 +128,7 @@ describe('game page for a searched game', () => {
   it('shows player counts, BGG best count, time, complexity and deals', async () => {
     const text = textOf(await render());
     expect(text).toContain('Catan');
-    expect(text).toContain('PlayersBest 434');
+    expect(text).toContain('Players · 3–4Best 434');
     expect(text).toContain('Time60–120 min');
     expect(text).toContain('Medium Light · 2.3');
     expect(text).toContain('Deals');
@@ -142,14 +142,28 @@ describe('game page for a searched game', () => {
     expect(text).not.toContain('Remove from collection');
   });
 
-  it('shows one player count card: a chip per count, best and recommended told apart', async () => {
-    const wide = { ...catan, minPlayers: 2, maxPlayers: 6, bestWith: ['4'], recommendedWith: ['3', '4', '5'] };
-    detailsMock.mockResolvedValue({ value: wide, savedAt: Date.now(), stale: false });
+  it('shows one player count card of vote bars from the raw poll', async () => {
     const tree = await render();
-    expect(textOf(tree)).toContain('PlayersBest 423456');
+    const card = tree.root.findAll((n) => n.props.testID === 'player-count-card')[0];
+    expect(card.props.accessibilityLabel).toBe('3 to 4 players. Best with 4. Recommended with 3 to 4.');
+    const cols = [
+      ...new Set(
+        tree.root.findAll((n) => typeof n.props.testID === 'string' && n.props.testID.startsWith('count-col-')).map((n) => n.props.testID)
+      ),
+    ];
+    expect(cols).toEqual(['count-col-3-good', 'count-col-4-best']);
+    expect(textOf(tree)).toContain('Not recommended (below the line)');
+    expect(textOf(tree)).not.toContain('Best with');
+  });
+
+  it('falls back to the best/recommended lists for details cached without the poll', async () => {
+    const { playerPollData: _poll, ...old } = { ...catan, minPlayers: 2, maxPlayers: 6, bestWith: ['4'], recommendedWith: ['3', '4', '5'] };
+    detailsMock.mockResolvedValue({ value: old, savedAt: Date.now(), stale: false });
+    const tree = await render();
+    expect(textOf(tree)).toContain('Players · 2–6Best 4');
+    expect(textOf(tree)).not.toContain('Not recommended');
     const card = tree.root.findAll((n) => n.props.testID === 'player-count-card')[0];
     expect(card.props.accessibilityLabel).toBe('2 to 6 players. Best with 4. Recommended with 3 to 5.');
-    expect(textOf(tree)).not.toContain('Best with');
   });
 
   it('offers Retry when BGG fails and nothing is saved', async () => {
@@ -167,7 +181,7 @@ describe('game page for a game in the collection', () => {
       useCollectionStore.setState({ games: [owned], gamePrefs: { '13': { preferredPlayerCounts: [4, 3], preferredPlaytime: 60 } } })
     );
     const text = textOf(await render());
-    expect(text).toContain('PlayersBest 434');
+    expect(text).toContain('Players · 3–4Best 434');
     expect(text).toContain('Store in the US');
     expect(text).toContain('Your preferences');
     expect(text).toContain('3, 4 players · 60 min');
@@ -191,7 +205,7 @@ describe('game page for a game in the collection', () => {
     await act(async () => useCollectionStore.setState({ games: [offline] }));
     const text = textOf(await render());
     expect(text).toContain('Catan (saved)');
-    expect(text).toContain('PlayersBest 434');
+    expect(text).toContain('Players · 3–4Best 434');
     expect(text).not.toContain("Couldn't load this game");
   });
 
@@ -241,8 +255,9 @@ describe('game page for a custom game', () => {
     await act(async () => useCollectionStore.setState({ games: [custom] }));
     const text = textOf(await render());
     expect(text).toContain('Garage Game');
-    expect(text).toContain('Players2345');
+    expect(text).toContain('Players · 2–5');
     expect(text).not.toContain('Best');
+    expect(text).not.toContain('Good');
     expect(text).toContain('Custom game');
     expect(text).toContain('Your preferences');
     expect(text).toContain('Delete this game…');

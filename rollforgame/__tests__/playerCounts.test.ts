@@ -1,9 +1,4 @@
-// catalogDetails (for the shared poll rules) pulls in the device cache.
-jest.mock('@react-native-async-storage/async-storage', () =>
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
-);
-
-import { formatBestList, playerCountCard, MAX_RANGE_CHIPS } from '@/services/playerCounts';
+import { BAR_DOWN, BAR_UP, MAX_COLUMNS, countState, formatBestList, playerCountCard } from '@/services/playerCounts';
 import type { PlayerPollEntry } from '@/types/bgg';
 
 const p = (numPlayers: string, best: number, recommended: number, notRecommended: number): PlayerPollEntry => ({
@@ -13,19 +8,20 @@ const p = (numPlayers: string, best: number, recommended: number, notRecommended
   notRecommended,
 });
 
-const states = (m: ReturnType<typeof playerCountCard>) => m?.chips.map((c) => `${c.label}:${c.state}`);
+const states = (m: ReturnType<typeof playerCountCard>) => m?.columns.map((c) => `${c.label}:${c.state}`);
+const col = (m: ReturnType<typeof playerCountCard>, label: string) => m!.columns.find((c) => c.label === label)!;
 
-// Shapes like BGG's real polls for these games (numbers rounded).
-const wingspan = [p('1', 100, 400, 200), p('2', 300, 900, 100), p('3', 1200, 600, 50), p('4', 900, 700, 60), p('5', 200, 700, 400), p('5+', 2, 5, 400)];
+// Shaped like BGG's real polls (the mockup's numbers).
+const wingspan = [p('1', 120, 640, 400), p('2', 520, 980, 160), p('3', 1240, 600, 60), p('4', 900, 820, 90), p('5', 210, 760, 420), p('5+', 2, 5, 400)];
 const codenames = [
-  p('2', 10, 50, 300),
-  p('3', 20, 150, 200),
-  p('4', 500, 300, 50),
-  p('5', 200, 400, 50),
-  p('6', 450, 300, 40),
-  p('7', 200, 400, 50),
-  p('8', 500, 300, 40),
-  p('8+', 100, 300, 80),
+  p('2', 40, 380, 860),
+  p('3', 50, 520, 700),
+  p('4', 780, 560, 70),
+  p('5', 480, 760, 140),
+  p('6', 820, 480, 60),
+  p('7', 400, 780, 150),
+  p('8', 690, 600, 90),
+  p('8+', 260, 560, 480),
 ];
 
 describe('formatBestList', () => {
@@ -35,54 +31,111 @@ describe('formatBestList', () => {
     expect(formatBestList(['2', '4', '5'])).toBe('2 or 4–5');
     expect(formatBestList(['4'])).toBe('4');
     expect(formatBestList([])).toBe('');
+    expect(formatBestList(['8', '4', '4'])).toBe('4 or 8');
+  });
+
+  it('carries a run on into BGG\'s "8+"', () => {
+    expect(formatBestList(['4', '5', '6', '7', '8', '8+'])).toBe('4–8+');
+    expect(formatBestList(['8', '8+'])).toBe('8+');
+    expect(formatBestList(['4', '6', '8', '8+'])).toBe('4, 6 or 8+');
+    expect(formatBestList(['3', '5+'])).toBe('3 or 5+');
+    expect(formatBestList(['2', '3', 'x'])).toBe('2–3 or x');
   });
 });
 
-describe('playerCountCard', () => {
-  it('Wingspan 1–5: best 3–4, the rest good, the 5+ vote left out', () => {
+describe('countState', () => {
+  it('best wins ties, good needs more yes than no, a tie is not recommended', () => {
+    expect(countState({ best: 10, recommended: 10, notRecommended: 10 })).toBe('best');
+    expect(countState({ best: 5, recommended: 10, notRecommended: 14 })).toBe('good');
+    expect(countState({ best: 5, recommended: 10, notRecommended: 15 })).toBe('no');
+    expect(countState({ best: 1, recommended: 2, notRecommended: 1 })).toBe('thin');
+    expect(countState({ best: 3, recommended: 1, notRecommended: 1 })).toBe('best');
+  });
+});
+
+describe('playerCountCard from the poll', () => {
+  it('Wingspan 1–5: best 3–4, the rest good, the disliked 5+ left out', () => {
     const m = playerCountCard({ minPlayers: 1, maxPlayers: 5, poll: wingspan });
+    expect(m?.mode).toBe('poll');
+    expect(m?.title).toBe('Players · 1–5');
     expect(m?.bestText).toBe('Best 3–4');
-    expect(m?.hasPoll).toBe(true);
     expect(states(m)).toEqual(['1:good', '2:good', '3:best', '4:best', '5:good']);
     expect(m?.accessibilityLabel).toBe('1 to 5 players. Best with 3 to 4. Recommended with 1 to 5.');
   });
 
-  it('Codenames 2–8: gappy best counts, faded small counts, and the liked 8+ kept', () => {
-    const m = playerCountCard({ minPlayers: 2, maxPlayers: 8, poll: codenames });
-    expect(m?.bestText).toBe('Best 4, 6 or 8');
-    expect(states(m)).toEqual(['2:faded', '3:faded', '4:best', '5:good', '6:best', '7:good', '8:best', '8+:good']);
+  it('scales every bar to the biggest yes total, the same up and down', () => {
+    const m = playerCountCard({ minPlayers: 1, maxPlayers: 5, poll: wingspan });
+    const three = col(m, '3');
+    expect(three.bestUp + three.goodUp).toBeCloseTo(BAR_UP);
+    expect(three.bestUp / three.goodUp).toBeCloseTo(1240 / 600);
+    const scale = BAR_UP / 1840;
+    expect(col(m, '5').noDown).toBeCloseTo(420 * scale);
+    expect(col(m, '1').goodUp).toBeCloseTo(640 * scale);
+    for (const c of m!.columns) {
+      expect(c.bestUp + c.goodUp).toBeLessThanOrEqual(BAR_UP + 1e-9);
+      expect(c.noDown).toBeLessThanOrEqual(BAR_DOWN + 1e-9);
+    }
   });
 
-  it('fades counts with too few votes', () => {
-    const m = playerCountCard({ minPlayers: 2, maxPlayers: 4, poll: [p('2', 1, 1, 0), p('3', 30, 10, 2), p('4', 3, 1, 0)] });
+  it('lets a big no vote set the scale so it fits below the line', () => {
+    const m = playerCountCard({ minPlayers: 2, maxPlayers: 3, poll: [p('2', 1, 9, 500), p('3', 60, 40, 10)] });
+    expect(col(m, '2').noDown).toBeCloseTo(BAR_DOWN);
+    expect(col(m, '3').bestUp).toBeCloseTo(60 * (BAR_DOWN / 500));
+    // One vote still shows.
+    expect(col(m, '2').bestUp).toBe(1);
+  });
+
+  it('Codenames 2–8: gappy best, 2 and 3 not recommended, the liked 8+ kept', () => {
+    const m = playerCountCard({ minPlayers: 2, maxPlayers: 8, poll: codenames });
+    expect(m?.bestText).toBe('Best 4, 6 or 8');
+    expect(states(m)).toEqual(['2:no', '3:no', '4:best', '5:good', '6:best', '7:good', '8:best', '8+:good']);
+    expect(m?.accessibilityLabel).toBe(
+      '2 to 8 players. Best with 4, 6 or 8. Recommended with 4 to 8+. Not recommended with 2 to 3.'
+    );
+    expect(col(m, '2').noDown).toBeGreaterThan(col(m, '4').noDown);
+  });
+
+  it('fades counts with too few votes, and box counts missing from the poll', () => {
+    const m = playerCountCard({ minPlayers: 2, maxPlayers: 5, poll: [p('2', 1, 1, 0), p('3', 30, 10, 2), p('4', 3, 1, 0)] });
     expect(m?.bestText).toBe('Best 3');
-    expect(states(m)).toEqual(['2:faded', '3:best', '4:faded']);
+    expect(states(m)).toEqual(['2:thin', '3:best', '4:thin', '5:thin']);
+    expect(col(m, '5')).toMatchObject({ bestUp: 0, goodUp: 0, noDown: 0 });
+    expect(m?.accessibilityLabel).toBe('2 to 5 players. Best with 3. Recommended with 3.');
   });
 
   it('treats a poll where no count has enough votes as no poll', () => {
     const m = playerCountCard({ minPlayers: 2, maxPlayers: 3, poll: [p('2', 1, 1, 0), p('3', 2, 0, 1)] });
-    expect(m?.hasPoll).toBe(false);
+    expect(m?.mode).toBe('none');
+    expect(m?.columns).toEqual([]);
     expect(m?.bestText).toBe('');
-    expect(states(m)).toEqual(['2:good', '3:good']);
-  });
-
-  it('custom game: the range, all outlined, no Best text', () => {
-    const m = playerCountCard({ minPlayers: 2, maxPlayers: 5 });
-    expect(m?.hasPoll).toBe(false);
-    expect(m?.bestText).toBe('');
-    expect(states(m)).toEqual(['2:good', '3:good', '4:good', '5:good']);
-    expect(m?.accessibilityLabel).toBe('2 to 5 players.');
-  });
-
-  it('works from catalog lists alone: counts in neither list are faded', () => {
-    const m = playerCountCard({ minPlayers: 2, maxPlayers: 6, bestWith: ['4'], recommendedWith: ['3', '4', '5'] });
-    expect(m?.bestText).toBe('Best 4');
-    expect(states(m)).toEqual(['2:faded', '3:good', '4:best', '5:good', '6:faded']);
   });
 
   it('prefers the raw poll over the lists when both are given', () => {
     const m = playerCountCard({ minPlayers: 1, maxPlayers: 5, poll: wingspan, bestWith: ['1'], recommendedWith: ['1'] });
+    expect(m?.mode).toBe('poll');
     expect(m?.bestText).toBe('Best 3–4');
+  });
+
+  it('cuts a long party-game range short with one N+ column, drawn as its most liked count', () => {
+    const poll = Array.from({ length: 20 }, (_, i) => p(String(i + 4), i === 15 ? 90 : 1, 5, 40));
+    const m = playerCountCard({ minPlayers: 4, maxPlayers: 99, poll });
+    expect(m?.columns).toHaveLength(MAX_COLUMNS);
+    expect(m!.columns[MAX_COLUMNS - 1]).toMatchObject({ label: '13+', state: 'best' });
+    expect(m?.bestText).toBe('Best 13+');
+  });
+});
+
+describe('playerCountCard from the lists (details cached before the poll was kept)', () => {
+  it('best as a full solid bar, good as a full outline, the rest faded with no bar', () => {
+    const m = playerCountCard({ minPlayers: 2, maxPlayers: 6, bestWith: ['4'], recommendedWith: ['3', '4', '5'] });
+    expect(m?.mode).toBe('lists');
+    expect(m?.bestText).toBe('Best 4');
+    expect(states(m)).toEqual(['2:thin', '3:good', '4:best', '5:good', '6:thin']);
+    expect(col(m, '4')).toMatchObject({ bestUp: BAR_UP, goodUp: 0, noDown: 0 });
+    expect(col(m, '3')).toMatchObject({ bestUp: 0, goodUp: BAR_UP, noDown: 0 });
+    expect(col(m, '2')).toMatchObject({ bestUp: 0, goodUp: 0, noDown: 0 });
+    // Nothing is known to be not recommended, so nothing is struck through.
+    expect(m?.accessibilityLabel).toBe('2 to 6 players. Best with 4. Recommended with 3 to 5.');
   });
 
   it('adds liked counts outside the box, in order', () => {
@@ -90,31 +143,29 @@ describe('playerCountCard', () => {
     expect(states(m)).toEqual(['2:good', '3:good', '4:best', '5+:good']);
   });
 
-  it('a single-count game', () => {
-    const m = playerCountCard({ minPlayers: 2, maxPlayers: 2 });
-    expect(states(m)).toEqual(['2:good']);
-    expect(m?.accessibilityLabel).toBe('2 players.');
-  });
-
-  it('reads a missing max as the min and a backwards range the right way round', () => {
-    expect(states(playerCountCard({ minPlayers: 3, maxPlayers: 0 }))).toEqual(['3:good']);
-    expect(states(playerCountCard({ minPlayers: 4, maxPlayers: 2 }))).toEqual(['2:good', '3:good', '4:good']);
-  });
-
-  it('cuts a long party-game range short with one N+ chip', () => {
-    const m = playerCountCard({ minPlayers: 4, maxPlayers: 99, bestWith: ['6', '20'], recommendedWith: ['5', '6', '20'] });
-    expect(m?.chips).toHaveLength(MAX_RANGE_CHIPS);
-    expect(m?.chips[m.chips.length - 1]).toEqual({ label: '13+', state: 'best' });
-    expect(m?.bestText).toBe('Best 6 or 20');
-  });
-
-  it('builds chips from the poll alone when the box range is unknown', () => {
+  it('builds columns from the lists alone when the box range is unknown', () => {
     const m = playerCountCard({ minPlayers: 0, maxPlayers: 0, bestWith: ['3'], recommendedWith: ['2', '3'] });
+    expect(m?.title).toBe('Players');
     expect(states(m)).toEqual(['2:good', '3:best']);
+  });
+});
+
+describe('playerCountCard without a poll', () => {
+  it('custom game: just "Players · 2–5", no bars', () => {
+    const m = playerCountCard({ minPlayers: 2, maxPlayers: 5 });
+    expect(m).toEqual({ mode: 'none', title: 'Players · 2–5', bestText: '', columns: [], accessibilityLabel: '2 to 5 players.' });
+  });
+
+  it('a single-count game, a missing max and a backwards range', () => {
+    expect(playerCountCard({ minPlayers: 2, maxPlayers: 2 })?.title).toBe('Players · 2');
+    expect(playerCountCard({ minPlayers: 1, maxPlayers: 1 })?.accessibilityLabel).toBe('1 player.');
+    expect(playerCountCard({ minPlayers: 3, maxPlayers: 0 })?.title).toBe('Players · 3');
+    expect(playerCountCard({ minPlayers: 4, maxPlayers: 2 })?.title).toBe('Players · 2–4');
   });
 
   it('returns null with no data at all', () => {
     expect(playerCountCard({ minPlayers: 0, maxPlayers: 0 })).toBeNull();
     expect(playerCountCard({ minPlayers: 0, maxPlayers: 0, poll: [], bestWith: [], recommendedWith: [] })).toBeNull();
+    expect(playerCountCard({ minPlayers: 0, maxPlayers: 0, poll: [p('3', 1, 0, 0)] })).toBeNull();
   });
 });

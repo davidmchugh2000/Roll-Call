@@ -97,10 +97,13 @@ export default function GameScreen() {
   const minPlaytime = details ? details.minPlaytime : local?.minPlaytime ?? 0;
   const maxPlaytime = details ? details.maxPlaytime : local?.maxPlaytime ?? 0;
   const weight = details ? details.weight : local?.averageWeight ?? 0;
-  const poll = useMemo(
-    () => (details ? { bestWith: details.bestWith, recommendedWith: details.recommendedWith } : playerCountSummary(local?.playerPollData ?? [])),
-    [details, local]
-  );
+  // The raw poll draws the vote bars. Details cached before they kept it
+  // only have the best/recommended lists; the collection's poll beats those.
+  const poll = useMemo(() => {
+    const raw = details?.playerPollData?.length ? details.playerPollData : local?.playerPollData ?? [];
+    const lists = details ? { bestWith: details.bestWith, recommendedWith: details.recommendedWith } : playerCountSummary(raw);
+    return { raw, ...lists };
+  }, [details, local]);
   const description = details?.description || (local?.description ? decodeEntities(local.description) : '');
   const isExpansion = details?.isExpansion ?? local?.isExpansion ?? false;
   const baseGame = details?.baseGame ?? (local?.parentGameId ? { id: local.parentGameId, name: local.parentGameTitle ?? '' } : null);
@@ -198,7 +201,13 @@ export default function GameScreen() {
 
           {hasFacts && (
             <View className="mb-5">
-              <PlayerCountCard minPlayers={minPlayers} maxPlayers={maxPlayers} bestWith={poll.bestWith} recommendedWith={poll.recommendedWith} />
+              <PlayerCountCard
+                minPlayers={minPlayers}
+                maxPlayers={maxPlayers}
+                poll={poll.raw}
+                bestWith={poll.bestWith}
+                recommendedWith={poll.recommendedWith}
+              />
               <View className="flex-row flex-wrap" style={{ gap: 8 }}>
                 {showTime && <InfoChip label="Time" value={timeText} />}
                 {weight > 0 && <ComplexityChip gameId={id} name={name} weight={weight} />}

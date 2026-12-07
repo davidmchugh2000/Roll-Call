@@ -1,23 +1,30 @@
-import { Text, View } from 'react-native';
-import { PLAYER_COUNT_LEGEND, playerCountCard, type CountChipState, type PlayerCountInput } from '@/services/playerCounts';
+import { Text, View, type TextStyle } from 'react-native';
+import { BAR_DOWN, BAR_UP, playerCountCard, type CountColumn, type PlayerCountInput } from '@/services/playerCounts';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { cardShape, chipShape } from '@/components/Themed';
+import type { Theme } from '@/theme/themes';
+import { cardShape } from '@/components/Themed';
 
-const STATE_WORD: Record<CountChipState, string> = { best: 'best', good: 'recommended', faded: 'not recommended' };
+const BAR_WIDTH = 20;
+const OUTLINE = 1.5;
 
 /**
- * Players on the game page: "Players … Best 3–4" over one chip per count.
- * Filled = best, outlined = good, faded = not recommended or too few votes.
- * Without a poll (custom games) every count in the box is outlined and the
- * legend is left out; with no player data at all nothing is drawn.
+ * Players on the game page: "Players · 1–5 … Best 3–4" over one column of
+ * vote bars per player count. Yes votes grow up from the line (best solid,
+ * recommended outlined), not-recommended votes hang below it in the theme's
+ * danger color. Best counts get a tinted column and a bold number,
+ * not-recommended ones a struck-through number, thin polls are faded.
+ * Without a poll (custom games) it is just the title line. One summary is
+ * read out for the whole card.
  */
 export function PlayerCountCard(props: PlayerCountInput) {
   const theme = useAppTheme();
   const c = theme.colors;
   const model = playerCountCard(props);
   if (!model) return null;
+  const bars = model.mode !== 'none';
+  // Old cached details only know best/good: no votes below the line to draw.
+  const down = model.mode === 'poll' ? BAR_DOWN : 0;
 
-  const border = Math.max(1, theme.shape.borderWidth);
   return (
     <View
       className="bg-surface border-border px-3 py-2.5 mb-2"
@@ -26,45 +33,103 @@ export function PlayerCountCard(props: PlayerCountInput) {
       accessibilityLabel={model.accessibilityLabel}
       testID="player-count-card"
     >
-      <View className="flex-row items-center justify-between mb-2">
-        <Text className="text-textMuted text-xs">Players</Text>
-        {model.bestText !== '' && <Text className="text-textPrimary text-sm font-semibold">{model.bestText}</Text>}
+      <View className="flex-row items-baseline justify-between" style={{ gap: 8 }}>
+        <Text className="text-textMuted text-xs">{model.title}</Text>
+        {model.bestText !== '' && <Text className="text-link text-sm font-semibold">{model.bestText}</Text>}
       </View>
-      <View className="flex-row flex-wrap" style={{ gap: 6 }}>
-        {model.chips.map((chip) => {
-          const filled = chip.state === 'best';
-          const faded = chip.state === 'faded';
-          return (
+      {bars && (
+        <>
+          <View className="flex-row mt-2" style={{ gap: 4 }}>
+            {model.columns.map((col) => (
+              <Column key={col.label} col={col} theme={theme} down={down} />
+            ))}
+          </View>
+          <View className="flex-row flex-wrap items-center mt-2" style={{ columnGap: 12, rowGap: 2 }}>
+            <Swatch label="Best" theme={theme} style={{ backgroundColor: c.primary }} />
+            <Swatch label="Good" theme={theme} style={{ borderWidth: OUTLINE, borderColor: c.primary }} />
+            {model.mode === 'poll' && (
+              <Swatch label="Not recommended (below the line)" theme={theme} style={{ backgroundColor: c.danger }} />
+            )}
+          </View>
+        </>
+      )}
+    </View>
+  );
+}
+
+function Column({ col, theme, down }: { col: CountColumn; theme: Theme; down: number }) {
+  const c = theme.colors;
+  const best = col.state === 'best';
+  const label: TextStyle =
+    col.state === 'best'
+      ? { color: c.textPrimary, fontWeight: '700' }
+      : col.state === 'good'
+        ? { color: c.textSecondary, fontWeight: '500' }
+        : col.state === 'no'
+          ? { color: c.textMuted, fontWeight: '400', textDecorationLine: 'line-through' }
+          : { color: c.textMuted, fontWeight: '400' };
+  return (
+    <View
+      testID={`count-col-${col.label}-${col.state}`}
+      style={{
+        flex: 1,
+        maxWidth: 38,
+        paddingVertical: 6,
+        borderRadius: 10,
+        alignItems: 'center',
+        backgroundColor: best ? c.surfaceAlt : 'transparent',
+        opacity: col.state === 'thin' ? 0.45 : 1,
+      }}
+    >
+      <View style={{ width: BAR_WIDTH, height: BAR_UP, justifyContent: 'flex-end' }}>
+        {col.goodUp > 0 && (
+          <View
+            testID={`bar-good-${col.label}`}
+            style={{
+              height: col.goodUp,
+              borderWidth: OUTLINE,
+              borderBottomWidth: 0,
+              borderColor: c.primary,
+              borderTopLeftRadius: 4,
+              borderTopRightRadius: 4,
+            }}
+          />
+        )}
+        {col.bestUp > 0 && (
+          <View
+            testID={`bar-best-${col.label}`}
+            style={{
+              height: col.bestUp,
+              backgroundColor: c.primary,
+              borderTopLeftRadius: col.goodUp < 2 ? 4 : 0,
+              borderTopRightRadius: col.goodUp < 2 ? 4 : 0,
+            }}
+          />
+        )}
+      </View>
+      <View style={{ width: '80%', height: 2, backgroundColor: c.textSecondary }} />
+      {down > 0 && (
+        <View style={{ width: BAR_WIDTH, height: down, justifyContent: 'flex-start' }}>
+          {col.noDown > 0 && (
             <View
-              key={chip.label}
-              accessibilityLabel={model.hasPoll ? `${chip.label} players: ${STATE_WORD[chip.state]}` : `${chip.label} players`}
-              testID={`count-chip-${chip.label}-${chip.state}`}
-              style={{
-                ...chipShape(theme),
-                borderWidth: border,
-                minWidth: 30,
-                paddingHorizontal: 8,
-                paddingVertical: 4,
-                alignItems: 'center',
-                backgroundColor: filled ? c.primary : 'transparent',
-                borderColor: filled ? c.strong : faded ? c.border : c.primary,
-                opacity: faded ? 0.55 : 1,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 13,
-                  fontWeight: filled ? '700' : '600',
-                  color: filled ? c.onPrimary : faded ? c.textMuted : c.textPrimary,
-                }}
-              >
-                {chip.label}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
-      {model.hasPoll && <Text className="text-textMuted mt-2" style={{ fontSize: 11 }}>{PLAYER_COUNT_LEGEND}</Text>}
+              testID={`bar-no-${col.label}`}
+              style={{ height: col.noDown, backgroundColor: c.danger, borderBottomLeftRadius: 4, borderBottomRightRadius: 4 }}
+            />
+          )}
+        </View>
+      )}
+      <Text testID={`count-label-${col.label}`} style={{ marginTop: 4, fontSize: 13, ...label }}>
+        {col.label}
+      </Text>
+    </View>
+  );
+}
+
+function Swatch({ label, theme, style }: { label: string; theme: Theme; style: object }) {
+  return (
+    <View className="flex-row items-center" style={{ gap: 5 }}>
+      <View style={{ width: 10, height: 10, borderRadius: 2, ...style }} />
+      <Text style={{ fontSize: 11, color: theme.colors.textSecondary }}>{label}</Text>
     </View>
   );
 }
