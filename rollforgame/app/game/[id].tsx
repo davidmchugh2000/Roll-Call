@@ -20,6 +20,7 @@ import { PlayerCountCard } from '@/components/PlayerCountCard';
 import { ComplexityChip } from '@/components/ComplexityChip';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
 import { GamePrefsSheet, prefSummary } from '@/components/GamePrefsSheet';
+import { CollectionStatus, OwnedByLine } from '@/components/GameOwnership';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape } from '@/components/Themed';
 
@@ -188,8 +189,8 @@ export default function GameScreen() {
             {indexed && <Pill text={`BGG rank #${indexed.rank.toLocaleString()}`} />}
             {isExpansion && <Pill text="Expansion" />}
             {isCustom && <Pill text="Custom game" />}
-            {!owned && friendGame?.friendUsername && <Pill text={`${friendGame.friendUsername}'s game`} />}
           </View>
+          <OwnedByLine bggId={id} />
 
           {baseGame && (
             <TouchableOpacity onPress={() => router.push({ pathname: '/game/[id]', params: { id: baseGame.id, name: baseGame.name } })} className="mb-4">
@@ -227,6 +228,8 @@ export default function GameScreen() {
           {load.status === 'ready' && load.stale && (
             <Text className="text-textMuted text-xs mb-4">Details saved {formatAge(load.savedAt)}, couldn't refresh.</Text>
           )}
+
+          {bgg && <CollectionStatus bggId={id} details={details} name={name} year={year} />}
 
           {owned && (
             <View className="bg-surface border-border mb-5" style={cardShape(theme)}>

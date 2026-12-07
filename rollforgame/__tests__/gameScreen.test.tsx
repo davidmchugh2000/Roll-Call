@@ -311,7 +311,7 @@ describe("game page for a friend's game", () => {
     const theirs = game('13', { source: 'friend', friendUsername: 'sam' });
     await act(async () => useFriendsStore.setState({ friends: [{ username: 'sam', games: [theirs] } as never] }));
     const text = textOf(await render());
-    expect(text).toContain("sam's game");
+    expect(text).toContain('Owned by sam');
     expect(text).toContain('Deals');
     expect(text).not.toContain('Your preferences');
     expect(text).not.toContain('Remove from collection');
