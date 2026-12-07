@@ -5,6 +5,7 @@ import {
   toCatalogDetails,
   formatPlayers,
   formatPlaytime,
+  formatCountList,
   getCatalogDetails,
   getCachedCatalogDetails,
   isCatalogDetails,
@@ -112,6 +113,15 @@ describe('formatting', () => {
     expect(formatPlaytime(30, 30)).toBe('30 min');
     expect(formatPlaytime(0, 45)).toBe('45 min');
     expect(formatPlaytime(0, 0)).toBe('Unknown');
+  });
+
+  it('joins runs of poll player counts', () => {
+    expect(formatCountList(['3', '4'])).toBe('3–4');
+    expect(formatCountList(['4'])).toBe('4');
+    expect(formatCountList(['1', '2', '3', '5'])).toBe('1–3, 5');
+    expect(formatCountList(['5', '2', '3', '3'])).toBe('2–3, 5');
+    expect(formatCountList(['3', '4', '8+'])).toBe('3–4, 8+');
+    expect(formatCountList([])).toBe('');
   });
 });
 

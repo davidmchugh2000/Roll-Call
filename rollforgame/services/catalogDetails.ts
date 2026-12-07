@@ -186,6 +186,24 @@ export function formatPlayers(min: number, max: number): string {
   return `${min}–${max} players`;
 }
 
+/**
+ * Poll player counts as a short list, runs joined: ["1","2","3","5"] ->
+ * "1–3, 5". Counts that aren't plain numbers (BGG's "8+") are kept as-is at
+ * the end; duplicates are dropped.
+ */
+export function formatCountList(counts: string[]): string {
+  const nums = [...new Set(counts.map((c) => String(c).trim()).filter((c) => /^\d+$/.test(c)).map(Number))].sort((a, b) => a - b);
+  const others = [...new Set(counts.map((c) => String(c).trim()).filter((c) => c && !/^\d+$/.test(c)))];
+  const parts: string[] = [];
+  for (let i = 0; i < nums.length; ) {
+    let j = i;
+    while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++;
+    parts.push(j > i ? `${nums[i]}–${nums[j]}` : String(nums[i]));
+    i = j + 1;
+  }
+  return [...parts, ...others].join(', ');
+}
+
 export function formatPlaytime(min: number, max: number): string {
   if (!min && !max) return 'Unknown';
   if (min === max || !max) return `${min} min`;
