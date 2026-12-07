@@ -151,3 +151,48 @@ export function filterGames(
     return gameMatchesFilters(game, gamePrefs[game.bggId], opts, effectivePlayerRange(game, byId));
   });
 }
+
+export type RollPoolOptions = Omit<CollectionFilterOptions, 'includeFriendGames'>;
+
+/**
+ * The games a roll picks from: your eligible games plus your enabled friends'
+ * eligible games, each game once. Friend games go through the same filters
+ * (mechanisms included), except the BGG poll check, and never as expansions.
+ * A game you own is decided by your own copy and prefs, so a friend's copy
+ * never adds it back (or twice); a game two friends own counts once.
+ */
+export function buildRollPool(
+  ownGames: GameEntry[],
+  friendGames: GameEntry[],
+  gamePrefs: Record<string, GamePref>,
+  opts: RollPoolOptions
+): GameEntry[] {
+  const pool = filterGames(ownGames, gamePrefs, { ...opts, includeFriendGames: false });
+  if (friendGames.length === 0) return pool;
+
+  // Filter each friend's games on their own, so one friend's expansions only
+  // widen that friend's base games.
+  const byFriend = new Map<string, GameEntry[]>();
+  for (const g of friendGames) {
+    const key = g.friendUsername ?? '';
+    const list = byFriend.get(key);
+    if (list) list.push(g);
+    else byFriend.set(key, [g]);
+  }
+
+  const seen = new Set(ownGames.map((g) => g.bggId));
+  const friendOpts: CollectionFilterOptions = {
+    ...opts,
+    includeFriendGames: true,
+    includeExpansions: false,
+    notRecommendedThreshold: null,
+  };
+  for (const games of byFriend.values()) {
+    for (const g of filterGames(games, gamePrefs, friendOpts)) {
+      if (seen.has(g.bggId)) continue;
+      seen.add(g.bggId);
+      pool.push(g);
+    }
+  }
+  return pool;
+}

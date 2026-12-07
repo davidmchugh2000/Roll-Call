@@ -1,5 +1,6 @@
 import type { ComplexityLabel, GameEntry, GamePref } from '@/types/bgg';
 import {
+  buildRollPool,
   filterGames,
   gameMatchesFilters,
   preferredPlayerCounts,
@@ -313,5 +314,59 @@ describe('filterGames: v1.1 rules', () => {
     const games = [game({ bggId: 'orphan', isExpansion: true, parentGameId: 'missing' })];
     expect(ids(filterGames(games, {}, withExp))).toEqual(['orphan']);
     expect(ids(filterGames(games, {}, anyFilters))).toEqual([]);
+  });
+});
+
+describe('buildRollPool', () => {
+  const ids = (games: GameEntry[]) => games.map((g) => g.bggId);
+  const friend = (overrides: Partial<GameEntry> = {}) =>
+    game({ source: 'friend', friendUsername: 'bob', ...overrides });
+  const poolIds = (own: GameEntry[], friends: GameEntry[], opts: Partial<CollectionFilterOptions> = {}, prefs: Record<string, GamePref> = {}) =>
+    ids(buildRollPool(own, friends, prefs, { ...anyFilters, ...opts }));
+
+  it('applies the Mechanism filter to friend games too', () => {
+    const friends = [
+      friend({ bggId: 'deck', mechanisms: ['Deck Building'] }),
+      friend({ bggId: 'dice', mechanisms: ['Dice Rolling'] }),
+      friend({ bggId: 'none' }),
+    ];
+    expect(poolIds([], friends, { mechanismFilter: ['Deck Building'] })).toEqual(['deck']);
+    expect(poolIds([], friends).sort()).toEqual(['deck', 'dice', 'none']);
+  });
+
+  it('counts a game you and a friend both own once, keeping your copy', () => {
+    const mine = game({ bggId: '7' });
+    const pool = buildRollPool([mine], [friend({ bggId: '7' })], {}, anyFilters);
+    expect(pool).toHaveLength(1);
+    expect(pool[0].source).toBe('own');
+  });
+
+  it('counts a game two friends own once', () => {
+    const friends = [friend({ bggId: '7' }), friend({ bggId: '7', friendUsername: 'cat' })];
+    expect(poolIds([], friends)).toEqual(['7']);
+  });
+
+  it('does not add a friend copy of a game you excluded or filtered out', () => {
+    const disabled = game({ bggId: '1', enabled: false });
+    const tooLong = game({ bggId: '2', minPlaytime: 120, maxPlaytime: 180 });
+    const friends = [friend({ bggId: '1' }), friend({ bggId: '2', minPlaytime: 20, maxPlaytime: 30 })];
+    expect(poolIds([disabled, tooLong], friends, { maxTime: 60 })).toEqual([]);
+  });
+
+  it('applies your prefs to friend games and skips friend expansions and disabled games', () => {
+    const friends = [
+      friend({ bggId: 'a' }),
+      friend({ bggId: 'b', enabled: false }),
+      friend({ bggId: 'x', isExpansion: true, parentGameId: 'a' }),
+    ];
+    expect(poolIds([], friends, { includeExpansions: true })).toEqual(['a']);
+    expect(poolIds([], friends, { playerCount: 2 }, { a: { preferredPlayerCounts: [4] } })).toEqual([]);
+  });
+
+  it('skips the BGG poll check for friend games only', () => {
+    const poll = [{ numPlayers: '4', best: 0, recommended: 0, notRecommended: 20 }];
+    const own = [game({ bggId: 'o', playerPollData: poll })];
+    const friends = [friend({ bggId: 'f', playerPollData: poll })];
+    expect(poolIds(own, friends, { playerCount: 4 })).toEqual(['f']);
   });
 });

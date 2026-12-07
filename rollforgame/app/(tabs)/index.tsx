@@ -17,7 +17,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useFriendsStore } from '@/stores/friendsStore';
-import { gameMatchesFilters } from '@/services/rollFilter';
+import { buildRollPool } from '@/services/rollFilter';
 import type { GameEntry, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
@@ -50,10 +50,8 @@ export default function RollScreen() {
 
   const filters = useFilterStore();
   const games = useCollectionStore((s) => s.games);
-  const getFilteredGames = useCollectionStore((s) => s.getFilteredGames);
   const gamePrefs = useCollectionStore((s) => s.gamePrefs);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
-  const getAllFriendGames = useFriendsStore((s) => s.getAllFriendGames);
   const friends = useFriendsStore((s) => s.friends);
   const toggleFriend = useFriendsStore((s) => s.toggleFriend);
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
@@ -76,39 +74,27 @@ export default function RollScreen() {
     setNoGamesFound(false);
 
     setTimeout(() => {
-      const ownGames = getFilteredGames({
-        playerCount: filters.playerCount,
-        complexityLabels: filters.complexityLabels,
-        minTime: filters.minTime,
-        maxTime: filters.maxTime,
-        notRecommendedThreshold,
-        includeExpansions: filters.includeExpansions,
-        includeFriendGames: false,
-        mechanismFilter: filters.mechanismFilter,
-      });
-
-      // Friend games skip the BGG poll check (notRecommendedThreshold: null)
-      const friendGames = getAllFriendGames().filter(
-        (g) =>
-          !g.isExpansion &&
-          g.enabled &&
-          gameMatchesFilters(g, gamePrefs[g.bggId], {
-            playerCount: filters.playerCount,
-            complexityLabels: filters.complexityLabels,
-            minTime: filters.minTime,
-            maxTime: filters.maxTime,
-            notRecommendedThreshold: null,
-          })
+      const pool = buildRollPool(
+        games,
+        friends.filter((f) => f.enabled).flatMap((f) => f.games),
+        gamePrefs,
+        {
+          playerCount: filters.playerCount,
+          complexityLabels: filters.complexityLabels,
+          minTime: filters.minTime,
+          maxTime: filters.maxTime,
+          notRecommendedThreshold,
+          includeExpansions: filters.includeExpansions,
+          mechanismFilter: filters.mechanismFilter,
+        }
       );
-
-      const pool = [...ownGames, ...friendGames];
       const picked = pickRandom(pool);
 
       if (!picked) setNoGamesFound(true);
       setResult(picked);
       setRolling(false);
     }, 400);
-  }, [filters, getFilteredGames, getAllFriendGames, gamePrefs, notRecommendedThreshold]);
+  }, [filters, games, friends, gamePrefs, notRecommendedThreshold]);
 
   // No username set — prompt user to go to settings
   if (!bggUsername) {
