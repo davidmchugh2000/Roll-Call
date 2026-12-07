@@ -205,8 +205,8 @@ export default function SettingsScreen() {
                 <Text className="text-textPrimary font-semibold">Prices include shipping</Text>
                 <Text className="text-textMuted text-xs mt-0.5">
                   {dealPriceMode === 'withShipping'
-                    ? 'Deals show the total with shipping, and rank by it.'
-                    : 'Deals show the product price alone, and rank by it. The total with shipping is shown underneath.'}
+                    ? 'Deals show the total with shipping, and rank by it. Stores with unknown shipping come last.'
+                    : 'Deals show the product price alone, and rank by it. The total with shipping is shown underneath. Stores with unknown shipping come last.'}
                 </Text>
               </View>
               <Switch

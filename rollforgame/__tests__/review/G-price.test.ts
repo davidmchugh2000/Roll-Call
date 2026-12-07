@@ -55,8 +55,12 @@ describe('G like with like', () => {
     const known = JSON.parse(JSON.stringify(rawPrices));
     // keep only offers with known shipping in the first look
     known.items[0].prices = known.items[0].prices.filter((p: any) => p.shipping_known);
+    // Adapted (H4): known shipping now ranks first, so the second look has
+    // only unknown-shipping offers for its top deal to have unknown shipping.
+    const unknown = JSON.parse(JSON.stringify(rawPrices));
+    unknown.items[0].prices = unknown.items[0].prices.filter((p: any) => !p.shipping_known);
     const infoA = parsePriceResponse(known, '13');
-    const infoB = parsePriceResponse(rawPrices, '13');
+    const infoB = parsePriceResponse(unknown, '13');
     const topA = bestDeals(infoA, ['GB'], 5, 'US', 'withShipping', true)[0];
     const topB = bestDeals(infoB, ['GB'], 5, 'US', 'withShipping', true)[0];
     expect(topA.shipping).not.toBeNull();

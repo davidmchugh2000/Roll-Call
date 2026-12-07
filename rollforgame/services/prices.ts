@@ -473,9 +473,14 @@ function dealPool(info: PriceInfo, languages: string[]): Deal[] {
  * The best few offers across all editions: editions in the user's languages
  * (or with no language listed) when there are any, then in-stock first, then
  * (when `destination` is given) stores in that country before foreign ones,
- * then cheapest price in `mode` (the total by default, or the product price
+ * then offers with known shipping before those with unknown shipping, then
+ * cheapest price in `mode` (the total by default, or the product price
  * alone). Out-of-stock offers only fill up the list when nothing
  * else is left.
+ *
+ * Unknown shipping goes last in its group in both modes: its "total" is only
+ * the product price, so it is not known to be cheaper than a real total, and
+ * without shipping the final cost is still unknown.
  *
  * With `localOnly` (and a destination) stores abroad are left out entirely
  * (see isLocalStore); `abroadCount` says how many that hides.
@@ -498,9 +503,16 @@ export function bestDeals(
   // "Foreign" means what isLocalStore says, so in the euro region a cheaper
   // French store isn't ranked below a dearer German one (review L9).
   const foreign = (d: Deal) => (home && !isLocalStore(d.country, home, homeCountry) ? 1 : 0);
+  const unknownShipping = (d: Deal) => (d.shipping === null ? 1 : 0);
   return pool
     .slice()
-    .sort((a, b) => STOCK_ORDER[a.stock] - STOCK_ORDER[b.stock] || foreign(a) - foreign(b) || dealPrice(a, mode) - dealPrice(b, mode))
+    .sort(
+      (a, b) =>
+        STOCK_ORDER[a.stock] - STOCK_ORDER[b.stock] ||
+        foreign(a) - foreign(b) ||
+        unknownShipping(a) - unknownShipping(b) ||
+        dealPrice(a, mode) - dealPrice(b, mode)
+    )
     .slice(0, limit);
 }
 

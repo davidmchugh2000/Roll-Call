@@ -157,12 +157,13 @@ describe('DealsSection price mode', () => {
 
   // Fixture, US stores in stock: $39.99 + $5.00 = $44.99; $43.99 + $6.90 = $50.89;
   // $39.99 with unknown shipping. Then a CA store and a stock-unknown one.
+  // Unknown shipping ranks after the known ones in both modes (H4).
   it('headlines the total with the product + shipping breakdown underneath', async () => {
     useSettingsStore.setState({ dealPriceMode: 'withShipping' });
     expect(rows(await render()).slice(0, 3)).toEqual([
-      '$39.99+ shipping',
       '$44.99$39.99 + $5.00 shipping',
       '$50.89$43.99 + $6.90 shipping',
+      '$39.99+ shipping',
     ]);
   });
 
@@ -170,8 +171,8 @@ describe('DealsSection price mode', () => {
     useSettingsStore.setState({ dealPriceMode: 'withoutShipping' });
     expect(rows(await render()).slice(0, 3)).toEqual([
       '$39.99$44.99 incl. shipping',
-      '$39.99shipping unknown',
       '$43.99$50.89 incl. shipping',
+      '$39.99shipping unknown',
     ]);
   });
 
@@ -354,6 +355,9 @@ describe('DealsSection price memory (I12)', () => {
   // The fixture's top with-shipping deal has unknown shipping, which is not
   // remembered (M21); these tests use the offers with known shipping.
   const known: PriceInfo = { ...info, items: info.items.map((it) => ({ ...it, offers: it.offers.filter((o) => o.shipping !== null) })) };
+  // Only stores whose shipping is unknown: with known-shipping offers present,
+  // an unknown-shipping one is never the top deal (H4).
+  const unknownOnly: PriceInfo = { ...info, items: info.items.map((it) => ({ ...it, offers: it.offers.filter((o) => o.shipping === null) })) };
   const topDeal = () => bestDeals(known, region.languages, 5, region.destination, 'withShipping', true)[0];
   const top = () => dealPrice(topDeal(), 'withShipping');
   const seed = async (
@@ -398,7 +402,7 @@ describe('DealsSection price memory (I12)', () => {
 
   it('with shipping, an unknown-shipping top deal is not remembered and says nothing (M21)', async () => {
     await seed(50, Date.now() - 2 * DAY);
-    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    getPricesMock.mockResolvedValue({ value: unknownOnly, savedAt: Date.now(), stale: false });
     const tree = await render();
     expect(textOf(tree)).toContain('+ shipping'); // the top deal's shipping is unknown
     expect(textOf(tree)).not.toContain('↓');

@@ -435,7 +435,9 @@ describe('bestDeals', () => {
 
   it('puts in-stock offers first, cheapest total first, in the user\'s languages', () => {
     const deals = bestDeals(info, ['GB'], 4);
-    expect(deals.map((d) => d.total)).toEqual([39.99, 44.99, 50.51, 50.89]);
+    // 39.99 and 50.51 have unknown shipping, so they follow the known totals (H4).
+    expect(deals.map((d) => d.total)).toEqual([44.99, 50.89, 39.99, 50.51]);
+    expect(deals.map((d) => d.shipping === null)).toEqual([false, false, true, true]);
     expect(deals.every((d) => d.itemName === 'Catan')).toBe(true);
     expect(deals[0]).toMatchObject({ itemId: 949, stock: 'in_stock' });
   });
@@ -687,10 +689,18 @@ describe('deal price modes', () => {
       expect(ids(i, 'withShipping', 'US')).toEqual(['2', '1', '5', '4']);
     });
 
-    it('ranks an unknown-shipping offer by its product price in both modes', () => {
+    it('ranks unknown-shipping offers last in their group, in both modes (H4)', () => {
       const unk = { ...offer(6, 12, 0), shipping_known: false };
-      expect(ids(info([A, B, unk]), 'withShipping')).toEqual(['6', '2', '1']);
-      expect(ids(info([A, B, unk]), 'withoutShipping')).toEqual(['1', '6', '2']);
+      const missingFlag = { ...offer(7, 5, 0), shipping_known: undefined as unknown as boolean };
+      expect(ids(info([A, B, unk, missingFlag]), 'withShipping')).toEqual(['2', '1', '7', '6']);
+      expect(ids(info([A, B, unk, missingFlag]), 'withoutShipping')).toEqual(['1', '2', '7', '6']);
+    });
+
+    it('unknown shipping still ranks above a worse stock or a foreign store', () => {
+      const unk = { ...offer(6, 12, 0), shipping_known: false };
+      const foreign = offer(5, 5, 0, 'GB');
+      const oos = offer(4, 1, 0, 'US', 'N');
+      expect(ids(info([oos, foreign, unk, B]), 'withShipping', 'US')).toEqual(['2', '6', '5', '4']);
     });
   });
 });
