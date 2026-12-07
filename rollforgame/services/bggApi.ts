@@ -18,14 +18,14 @@ export class BGGError extends Error {
   }
 }
 
-async function fetchBGG(url: string): Promise<BGGResult> {
+async function fetchBGG(url: string, timeoutMs = 30000): Promise<BGGResult> {
   const headers: Record<string, string> = {};
   // Only ever send the token to BGG itself.
   if (url.startsWith(`${BASE_URL}/`)) {
     headers['Authorization'] = `Bearer ${getBggToken()}`;
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     // The timer covers the body too, so a stalled response.text() cannot hang.
     const response = await fetch(url, { headers, signal: controller.signal });
@@ -78,11 +78,11 @@ export function backoffMs(attempt: number, random: () => number = Math.random): 
   return Math.round(base / 2 + random() * (base / 2));
 }
 
-async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<string> {
+async function fetchWithRetry(url: string, retries = MAX_RETRIES, timeoutMs?: number): Promise<string> {
   let lastError: unknown = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const xml = checkBGGResponse(await fetchBGG(url));
+      const xml = checkBGGResponse(await fetchBGG(url, timeoutMs));
       if (xml !== null) return xml;
       lastError = new BGGError('BGG collection still queued after max retries', 202);
     } catch (err) {
@@ -131,9 +131,15 @@ export async function fetchThingDetails(ids: string[]): Promise<BGGThingItem[]> 
   return results;
 }
 
-export async function searchGames(query: string): Promise<{ id: string; name: string; year: string }[]> {
+export type SearchOptions = { retries?: number; timeoutMs?: number };
+
+/** Defaults are the usual patient retry loop; callers can ask to fail fast. */
+export async function searchGames(
+  query: string,
+  options: SearchOptions = {}
+): Promise<{ id: string; name: string; year: string }[]> {
   const url = `${BASE_URL}/search?query=${encodeURIComponent(query)}&type=boardgame,boardgameexpansion&exact=0`;
-  const xml = await fetchWithRetry(url);
+  const xml = await fetchWithRetry(url, options.retries ?? MAX_RETRIES, options.timeoutMs);
 
   const { XMLParser } = await import('fast-xml-parser');
   const parser = new XMLParser({

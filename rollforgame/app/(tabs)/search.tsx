@@ -18,6 +18,8 @@ import { PoweredByBgg } from '@/components/PoweredByBgg';
 
 const DEBOUNCE_MS = 120;
 const MAX_RESULTS = 40;
+// The online fallback should fail fast when offline: one 8 s attempt, no retry loop.
+const ONLINE_OPTIONS = { retries: 0, timeoutMs: 8000 };
 
 type OnlineResult = { id: string; name: string; year: string };
 type Online =
@@ -64,7 +66,7 @@ export default function SearchScreen() {
     const q = trimmed;
     setOnline({ status: 'loading', query: q });
     try {
-      const found = await searchBggOnline(q);
+      const found = await searchBggOnline(q, ONLINE_OPTIONS);
       setOnline({ status: 'done', query: q, results: found.filter((r) => r.id) });
     } catch {
       setOnline({ status: 'error', query: q });
@@ -163,7 +165,7 @@ export default function SearchScreen() {
                 {onlineForQuery?.status === 'error' && (
                   <TouchableOpacity onPress={searchOnline} className="py-3 items-center">
                     <Text className="text-textSecondary text-sm text-center">
-                      Couldn't reach BGG. <Text className="text-primary font-semibold">Retry</Text>
+                      Couldn't reach BGG. Check your connection. <Text className="text-primary font-semibold">Retry</Text>
                     </Text>
                   </TouchableOpacity>
                 )}

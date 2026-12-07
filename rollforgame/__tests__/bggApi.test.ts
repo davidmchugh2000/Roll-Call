@@ -3,6 +3,7 @@ import {
   backoffMs,
   BGGError,
   fetchCollection,
+  searchGames,
   hasAllDetails,
   mergeCollectionWithDetails,
 } from '@/services/bggApi';
@@ -133,5 +134,45 @@ describe('hasAllDetails', () => {
     const existing = new Map([['2', game('2')]]);
     expect(hasAllDetails(['1', '2'], [thingItem('1')], existing)).toBe(true);
     expect(hasAllDetails(['1', '3'], [thingItem('1')], existing)).toBe(false);
+  });
+});
+
+describe('searchGames options', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+    jest.useRealTimers();
+  });
+
+  it('fails fast with retries: 0 when offline', async () => {
+    const fetchMock = jest.fn(() => Promise.reject(new Error('Network request failed')));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    await expect(searchGames('catan', { retries: 0, timeoutMs: 8000 })).rejects.toThrow('Network request failed');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('aborts a stalled request after timeoutMs', async () => {
+    jest.useFakeTimers();
+    global.fetch = jest.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_res, rej) => {
+          init?.signal?.addEventListener('abort', () => rej(new Error('Aborted')));
+        })
+    ) as unknown as typeof fetch;
+    const p = searchGames('catan', { retries: 0, timeoutMs: 8000 });
+    const assertion = expect(p).rejects.toThrow('Aborted');
+    await jest.advanceTimersByTimeAsync(8000);
+    await assertion;
+  });
+
+  it('keeps the default retry behavior without options', async () => {
+    jest.useFakeTimers();
+    const fetchMock = jest.fn(() => Promise.reject(new Error('down')));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const p = searchGames('catan');
+    const assertion = expect(p).rejects.toThrow('down');
+    await jest.runAllTimersAsync();
+    await assertion;
+    expect(fetchMock).toHaveBeenCalledTimes(8);
   });
 });
