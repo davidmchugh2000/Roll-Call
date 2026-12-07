@@ -265,6 +265,14 @@ export function mainItemUrl(info: PriceInfo, deals: Deal[]): string {
   return deals[0]?.itemUrl ?? info.items.find((i) => i.offers.length)?.url ?? info.items[0]?.url ?? info.siteUrl;
 }
 
+/** "US" -> the US flag emoji; '' for anything that is not a 2-letter code. */
+export function countryFlag(country: string): string {
+  if (!/^[A-Za-z]{2}$/.test(country)) return '';
+  const base = 0x1f1e6 - 65;
+  const up = country.toUpperCase();
+  return String.fromCodePoint(base + up.charCodeAt(0), base + up.charCodeAt(1));
+}
+
 export function formatPrice(amount: number, currency: string, locale?: string): string {
   try {
     return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amount);

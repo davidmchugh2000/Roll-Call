@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createDeviceCache, cachedFetch } from '@/services/deviceCache';
+import { createDeviceCache, cachedFetch, formatAge } from '@/services/deviceCache';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -97,5 +97,17 @@ describe('cachedFetch', () => {
         throw new Error('offline');
       })
     ).rejects.toThrow('offline');
+  });
+});
+
+describe('formatAge', () => {
+  it('describes how old cached data is', () => {
+    const t = 10_000_000_000;
+    expect(formatAge(t, t + 20_000)).toBe('just now');
+    expect(formatAge(t, t + 5 * 60_000)).toBe('5 min ago');
+    expect(formatAge(t, t + 3 * 3_600_000)).toBe('3 h ago');
+    expect(formatAge(t, t + 24 * 3_600_000)).toBe('1 day ago');
+    expect(formatAge(t, t + 72 * 3_600_000)).toBe('3 days ago');
+    expect(formatAge(t + 1000, t)).toBe('just now');
   });
 });

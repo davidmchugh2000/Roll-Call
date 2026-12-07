@@ -8,6 +8,7 @@ import {
   bestDeals,
   mainItemUrl,
   formatPrice,
+  countryFlag,
   priceUrl,
   fetchPrices,
   getPrices,
@@ -171,6 +172,15 @@ describe('bestDeals', () => {
     const deals = bestDeals(info, ['GB']);
     expect(mainItemUrl(info, deals)).toContain('/item/show/949/catan');
     expect(mainItemUrl({ ...info, items: [] }, [])).toBe('https://boardgameprices.com');
+  });
+});
+
+describe('countryFlag', () => {
+  it('turns country codes into flags', () => {
+    expect(countryFlag('US')).toBe('🇺🇸');
+    expect(countryFlag('gb')).toBe('🇬🇧');
+    expect(countryFlag('')).toBe('');
+    expect(countryFlag('USA')).toBe('');
   });
 });
 

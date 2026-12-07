@@ -98,3 +98,14 @@ export async function cachedFetch<T>(
     throw err;
   }
 }
+
+/** "just now", "5 min ago", "3 h ago", "2 days ago". */
+export function formatAge(savedAt: number, now: number = Date.now()): string {
+  const min = Math.max(0, Math.floor((now - savedAt) / 60000));
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.floor(h / 24);
+  return `${d} ${d === 1 ? 'day' : 'days'} ago`;
+}
