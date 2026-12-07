@@ -23,6 +23,16 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] Old link `rollforgame://catalog/13` opens the same page as `rollforgame://game/13`
 - [ ] The page still feels uncluttered in every theme
 
+## Game page: Roll something similar
+- [ ] A game with mechanics or a weight (searched, owned, a friend's) shows a small "Roll something similar" text link with a shuffle icon under its facts; a custom game with no weight has none
+- [ ] Tapping it shows a roll result card (same look as Roll) with a reason line such as "Shares Engine Building and Hand Management · similar weight"; the pick feels close to the game (try Wingspan, Catan, a heavy game)
+- [ ] Tapping again ("Roll another similar") gives a different game among the closest few, and does not repeat until they were all shown
+- [ ] Tapping the card opens that game's page on top
+- [ ] It draws from the Roll pool: with Roll filters set (e.g. 6 players) it respects them; with a friend picked in Who's playing, that friend's games can come up
+- [ ] Nothing close: "Nothing close enough in your games with these filters." with "Clear filters", which resets Roll's filters (and Who's playing) and tries again; with no filters set it just says "Nothing close enough in your games."
+- [ ] Works in airplane mode (no network needed)
+- [ ] The page still feels uncluttered with the link there
+
 ## Game page: Players card
 - [ ] One "Players" card replaces the old Players / Best with / Recommended chips; header "Players · 1–5" on the left, "Best 3–4" on the right (Wingspan)
 - [ ] One column per count: yes votes grow up from a short line (best solid, recommended outlined on top), not-recommended votes hang below the line in red; a count's bars match BGG's poll page roughly (all counts on one scale, the busiest count fills the height)
@@ -82,3 +92,13 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 ## Branding
 - [ ] "Powered by BGG" is visible on the Search tab and the game page
 - [ ] "Powered by BGG" in Settings is readable on the dark background
+
+## Settings: privacy and deleting data
+- [ ] About has a "Privacy policy" link; it opens the browser (the URL is a placeholder until the real policy is hosted, so expect a dead page for now)
+- [ ] "Delete all my data" is the last row of Settings, in red, alone
+- [ ] Tapping it asks "Delete all my data?" with "This removes your username, saved collections, friends, preferences, exclusions and cached prices from this phone. It can't be undone." and Cancel / Delete (red on iOS)
+- [ ] Cancel changes nothing
+- [ ] Delete lands on Roll's first-run username field; Collection and Friends are empty; Settings shows no username; the theme is back to Midnight; Roll filters are reset
+- [ ] Force-quit and reopen after Delete: still first-run, nothing comes back (no old collection, friends, exclusions or preferences)
+- [ ] Opening a game you viewed before Delete fetches its details and prices again (the caches were cleared)
+- [ ] During a sync (Save & Sync, then tap Delete at once) it says to wait for the sync instead

@@ -39,6 +39,25 @@ So each deal row says "Store in <country>" with the flag, and the footer says "B
 | Custom-game delete | New on this page (the store action existed but no screen used it). Fact in Jest. | Delete asks first, then the game is gone from Collection. |
 | Friend games show no preferences | Product guess: preferences are for games in your collection. Before, friend games had the preferences editor. | Does anyone miss setting preferences on a friend's game? |
 
+## Roll something similar (game page)
+
+| Item | Status | What to look for |
+| --- | --- | --- |
+| Scoring (services/similar.ts) | Fact in Jest for the maths, exclusions, top-5 random bounds and empty cases. Guesses: **the mix** (mechanics Jaccard 0.6, weight 0.25, play time 0.15; parts the source game has no data for are left out and the rest scaled up; a candidate missing data scores 0 on that part; time alone never counts); **nothing alike** at a weight gap of 1.5 or a 4x play time ratio; **"similar" cut-off 0.4**; random among the **top 5**, weighted by score squared; reason line says "similar weight" within 0.5 and "similar length" within 1.5x, and names at most two shared mechanics ("and N more"). BGG categories are not used: collection games don't keep them. | Do picks feel like the game? Too few results (lower the 0.4 cut-off) or odd ones (raise it)? Is the reason line clear? |
+| Pool | Fact in Jest: the Roll pool (hooks/useRollPool.ts, shared with Roll), so your enabled games plus picked friends' games, with every Roll filter. The game itself, its base, its expansions and other expansions of its base are left out. | Is it surprising that filters set on Roll (like 6 players) narrow the similar pick on a game page? "Clear filters" resets Who's playing too. |
+| No repeats | Only within the game page while it is open: Roll's "no repeats" and "Not this one" live in the Roll screen, not a store, so the similar pick does not see them. | A game passed on in Roll can come up as similar. |
+| Mechanics source | Fact in code: the page's BGG details when loaded, else the saved collection's mechanisms. The player's own weight (preferences) is used for both sides. | n/a |
+
+## Settings: privacy policy and Delete all my data
+
+| Item | Status | What to look for |
+| --- | --- | --- |
+| Privacy policy URL | **Placeholder** (`PRIVACY_POLICY_URL` in services/links.ts, `https://example.com/...PLACEHOLDER`). Must be replaced with the real hosted policy before App Store review. | The link opens the browser. |
+| Which keys are deleted | Fact in Jest: every key the app writes starts with `@rfg/` (a test writes through every writer and checks), and Delete removes all of them and only them. If `getAllKeys` fails it calls `AsyncStorage.clear()` instead. | After Delete and a restart, nothing old comes back. |
+| Order of reset and removal | Guess that it is safe on a phone: stores reset first (filters and theme write their defaults back through zustand persist), then the keys are removed, then the filter and theme keys are removed again. Relies on AsyncStorage running writes in order (it does on iOS's serial queue). | After Delete and a restart, Roll filters and theme are at defaults (they would be anyway). |
+| A sync running during Delete | Guarded: Delete asks to wait while the collection or a friend is syncing. A sync starting between the check and the delete (a second or so) could still write back; unlikely. | n/a |
+| Where Delete lands | `router.replace('/')`, the Roll tab, which shows first-run setup with no username. Guess that it works from the Settings tab on a device. | You end on Roll's username field, not on a blank Settings. |
+
 ## Region and formatting
 
 | Item | Status | What to look for |
