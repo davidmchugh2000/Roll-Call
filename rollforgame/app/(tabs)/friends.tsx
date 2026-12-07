@@ -12,6 +12,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useFriendsStore } from '@/stores/friendsStore';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { friendShareMessage } from '@/services/friendLink';
+import { shareText } from '@/services/share';
+import { SHARE_ICON } from '@/components/ShareGameButton';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import type { GameEntry } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
@@ -34,6 +39,7 @@ export default function FriendsScreen() {
   const setAllFriendGamesEnabled = useFriendsStore((s) => s.setAllFriendGamesEnabled);
   const removeFriendGame = useFriendsStore((s) => s.removeFriendGame);
   const syncFriend = useFriendsStore((s) => s.syncFriend);
+  const myUsername = useSettingsStore((s) => s.bggUsername);
 
   const [input, setInput] = useState('');
   const [adding, setAdding] = useState(false);
@@ -85,7 +91,19 @@ export default function FriendsScreen() {
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
         ListHeaderComponent={
           <View className="pt-6 pb-3">
-            <Heading className="text-textPrimary text-2xl mb-1">Friends</Heading>
+            <View className="flex-row items-center justify-between mb-1">
+              <Heading className="text-textPrimary text-2xl">Friends</Heading>
+              {myUsername ? (
+                <IconButton
+                  accessibilityLabel="Share my username"
+                  accessibilityHint="Sends a link that adds you as a friend in Roll For Game"
+                  onPress={() => shareText(friendShareMessage(myUsername))}
+                  size={28}
+                >
+                  <Ionicons name={SHARE_ICON} size={20} color={theme.colors.link} />
+                </IconButton>
+              ) : null}
+            </View>
             <Text className="text-textMuted text-xs mb-4">
               Add a friend's BGG username to include their collection in your rolls.
             </Text>

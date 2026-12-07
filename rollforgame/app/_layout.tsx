@@ -28,6 +28,10 @@ function filtersHydrated(): Promise<void> {
   });
 }
 
+// A deep link opened from cold (rollforgame://game/13, rollforgame://friend/sam)
+// still has the tabs underneath, so Back has somewhere to go.
+export const unstable_settings = { initialRouteName: '(tabs)' };
+
 export default function RootLayout() {
   const loadSettings = useSettingsStore((s) => s.loadSettings);
   const bggUsername = useSettingsStore((s) => s.bggUsername);
@@ -118,6 +122,7 @@ export default function RootLayout() {
           name="game/[id]"
           options={{ presentation: 'modal', headerShown: false }}
         />
+        <Stack.Screen name="friend/[name]" options={{ presentation: 'modal', headerShown: false }} />
       </Stack>
     </ThemeRoot>
   );
