@@ -14,14 +14,9 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { complexityLabel } from '@/services/xmlParser';
 import type { ComplexityLabel } from '@/types/bgg';
-
-const COMPLEXITY_COLORS: Record<ComplexityLabel, string> = {
-  Light: '#10B981',
-  'Medium Light': '#06B6D4',
-  Medium: '#F59E0B',
-  'Medium Heavy': '#F97316',
-  Heavy: '#EF4444',
-};
+import { useAppTheme } from '@/theme/useAppTheme';
+import { complexityColor } from '@/theme/themes';
+import { Heading, cardShape, chipShape, controlShape, primaryButtonShape } from '@/components/Themed';
 
 const COMPLEXITY_LABELS: ComplexityLabel[] = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 const COMPLEXITY_LABEL_WEIGHTS: Record<ComplexityLabel, number> = {
@@ -68,6 +63,8 @@ function formatTime(min: number, max: number): string {
 }
 
 export default function GameDetailScreen() {
+  const theme = useAppTheme();
+  const c = theme.colors;
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
 
@@ -101,7 +98,7 @@ export default function GameDetailScreen() {
       <SafeAreaView className="flex-1 bg-background items-center justify-center">
         <Text className="text-textSecondary">Game not found.</Text>
         <TouchableOpacity onPress={() => router.back()} className="mt-4">
-          <Text className="text-primary">Go back</Text>
+          <Text className="text-link">Go back</Text>
         </TouchableOpacity>
       </SafeAreaView>
     );
@@ -110,7 +107,7 @@ export default function GameDetailScreen() {
   const manualWeight = manualComplexity != null ? COMPLEXITY_LABEL_WEIGHTS[manualComplexity] : null;
   const effectiveWeight = manualWeight ?? game.averageWeight;
   const effectiveLabel = manualComplexity ?? (effectiveWeight > 0 ? complexityLabel(effectiveWeight) : game.complexityLabel);
-  const complexityColor = COMPLEXITY_COLORS[effectiveLabel];
+  const weightColor = complexityColor(theme, effectiveLabel);
 
   const hasPrefCounts = selectedCounts.length > 0;
   const hasPrefs = hasPrefCounts || playtime != null || manualComplexity != null;
@@ -178,14 +175,14 @@ export default function GameDetailScreen() {
               <Switch
                 value={game.enabled}
                 onValueChange={() => toggleGame(game.bggId)}
-                trackColor={{ false: '#262626', true: '#06B6D4' }}
-                thumbColor="#fff"
+                trackColor={{ false: c.surfaceAlt, true: c.primary }}
+                thumbColor={c.knob}
               />
             </View>
           </View>
 
           {/* Title */}
-          <Text className="text-textPrimary text-2xl font-bold mb-0.5">{game.title}</Text>
+          <Heading className="text-textPrimary text-2xl mb-0.5">{game.title}</Heading>
           {game.yearPublished > 0 && (
             <Text className="text-textMuted text-sm mb-4">{game.yearPublished}</Text>
           )}
@@ -202,7 +199,7 @@ export default function GameDetailScreen() {
               <StatChip
                 label={manualComplexity != null ? 'Complexity (manual)' : 'Complexity'}
                 value={effectiveLabel}
-                color={complexityColor}
+                color={weightColor}
               />
             )}
           </View>
@@ -213,9 +210,9 @@ export default function GameDetailScreen() {
               <View className="flex-row items-center justify-between mb-2">
                 <Text className="text-textSecondary text-sm font-semibold">Community Player Count</Text>
                 <View className="flex-row gap-3">
-                  <Text className="text-xs" style={{ color: '#10B981' }}>● Best</Text>
-                  <Text className="text-xs" style={{ color: '#06B6D4' }}>● Rec</Text>
-                  <Text className="text-xs" style={{ color: '#EF4444' }}>● Not Rec</Text>
+                  <Text className="text-xs" style={{ color: c.success }}>● Best</Text>
+                  <Text className="text-xs" style={{ color: c.primary }}>● Rec</Text>
+                  <Text className="text-xs" style={{ color: c.danger }}>● Not Rec</Text>
                 </View>
               </View>
               {game.playerPollData.map((poll) => {
@@ -228,9 +225,9 @@ export default function GameDetailScreen() {
                   <View key={poll.numPlayers} className="flex-row items-center mb-1.5 gap-2">
                     <Text className="text-textMuted text-xs w-6 text-right">{poll.numPlayers}</Text>
                     <View className="flex-1 flex-row h-3 rounded-full overflow-hidden bg-surfaceAlt">
-                      {bestPct > 0 && <View style={{ width: `${bestPct}%`, backgroundColor: '#10B981' }} />}
-                      {recPct > 0 && <View style={{ width: `${recPct}%`, backgroundColor: '#06B6D4' }} />}
-                      {notRecPct > 0 && <View style={{ width: `${notRecPct}%`, backgroundColor: '#EF4444' }} />}
+                      {bestPct > 0 && <View style={{ width: `${bestPct}%`, backgroundColor: c.success }} />}
+                      {recPct > 0 && <View style={{ width: `${recPct}%`, backgroundColor: c.primary }} />}
+                      {notRecPct > 0 && <View style={{ width: `${notRecPct}%`, backgroundColor: c.danger }} />}
                     </View>
                   </View>
                 );
@@ -243,7 +240,7 @@ export default function GameDetailScreen() {
             <View className="mb-5">
               <Text className="text-textSecondary text-sm font-semibold mb-2">Your Expansions</Text>
               {ownedExpansions.map((exp) => (
-                <View key={exp.bggId} className="bg-surface rounded-xl px-4 py-3 mb-1 border border-border">
+                <View key={exp.bggId} className="bg-surface px-4 py-3 mb-1 border-border" style={cardShape(theme)}>
                   <Text className="text-textPrimary text-sm">{exp.title}</Text>
                 </View>
               ))}
@@ -279,21 +276,21 @@ export default function GameDetailScreen() {
                     key={n}
                     onPress={() => toggleCount(n)}
                     style={{
-                      paddingHorizontal: 16, paddingVertical: 8, borderRadius: 99, borderWidth: 1,
-                      backgroundColor: active ? '#06B6D4' : 'transparent',
-                      borderColor: active ? '#06B6D4' : '#2A2A2A',
+                      paddingHorizontal: 16, paddingVertical: 8, ...chipShape(theme),
+                      backgroundColor: active ? c.primary : 'transparent',
+                      borderColor: active ? c.strong : c.border,
                     }}
                   >
-                    <Text style={{ fontSize: 14, fontWeight: '600', color: active ? '#000' : '#A3A3A3' }}>{n}</Text>
+                    <Text style={{ fontSize: 14, fontWeight: '600', color: active ? c.onPrimary : c.textSecondary }}>{n}</Text>
                   </TouchableOpacity>
                 );
               })}
               {hasPrefCounts && (
                 <TouchableOpacity
                   onPress={() => setSelectedCounts([])}
-                  style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 99, borderWidth: 1, borderColor: '#2A2A2A' }}
+                  style={{ paddingHorizontal: 16, paddingVertical: 8, ...chipShape(theme), borderColor: c.border }}
                 >
-                  <Text style={{ fontSize: 14, fontWeight: '600', color: '#737373' }}>Clear</Text>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: c.textMuted }}>Clear</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -307,24 +304,24 @@ export default function GameDetailScreen() {
               <TouchableOpacity
                 onPress={() => setPlaytime(null)}
                 style={{
-                  paddingHorizontal: 16, paddingVertical: 8, borderRadius: 99, borderWidth: 1,
-                  backgroundColor: playtime === null ? '#06B6D4' : 'transparent',
-                  borderColor: playtime === null ? '#06B6D4' : '#2A2A2A',
+                  paddingHorizontal: 16, paddingVertical: 8, ...chipShape(theme),
+                  backgroundColor: playtime === null ? c.primary : 'transparent',
+                  borderColor: playtime === null ? c.strong : c.border,
                 }}
               >
-                <Text style={{ fontSize: 14, fontWeight: '600', color: playtime === null ? '#000' : '#A3A3A3' }}>None</Text>
+                <Text style={{ fontSize: 14, fontWeight: '600', color: playtime === null ? c.onPrimary : c.textSecondary }}>None</Text>
               </TouchableOpacity>
               {PREF_TIME_OPTIONS.map(({ label, value }) => (
                 <TouchableOpacity
                   key={value}
                   onPress={() => setPlaytime(playtime === value ? null : value)}
                   style={{
-                    paddingHorizontal: 16, paddingVertical: 8, borderRadius: 99, borderWidth: 1,
-                    backgroundColor: playtime === value ? '#06B6D4' : 'transparent',
-                    borderColor: playtime === value ? '#06B6D4' : '#2A2A2A',
+                    paddingHorizontal: 16, paddingVertical: 8, ...chipShape(theme),
+                    backgroundColor: playtime === value ? c.primary : 'transparent',
+                    borderColor: playtime === value ? c.strong : c.border,
                   }}
                 >
-                  <Text style={{ fontSize: 14, fontWeight: '600', color: playtime === value ? '#000' : '#A3A3A3' }}>{label}</Text>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: playtime === value ? c.onPrimary : c.textSecondary }}>{label}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -338,27 +335,27 @@ export default function GameDetailScreen() {
               <TouchableOpacity
                 onPress={() => setManualComplexity(null)}
                 style={{
-                  paddingHorizontal: 16, paddingVertical: 8, borderRadius: 99, borderWidth: 1,
-                  backgroundColor: manualComplexity === null ? '#06B6D4' : 'transparent',
-                  borderColor: manualComplexity === null ? '#06B6D4' : '#2A2A2A',
+                  paddingHorizontal: 16, paddingVertical: 8, ...chipShape(theme),
+                  backgroundColor: manualComplexity === null ? c.primary : 'transparent',
+                  borderColor: manualComplexity === null ? c.strong : c.border,
                 }}
               >
-                <Text style={{ fontSize: 14, fontWeight: '600', color: manualComplexity === null ? '#000' : '#A3A3A3' }}>None</Text>
+                <Text style={{ fontSize: 14, fontWeight: '600', color: manualComplexity === null ? c.onPrimary : c.textSecondary }}>None</Text>
               </TouchableOpacity>
               {COMPLEXITY_LABELS.map((label) => {
                 const active = manualComplexity === label;
-                const color = COMPLEXITY_COLORS[label];
+                const color = complexityColor(theme, label);
                 return (
                   <TouchableOpacity
                     key={label}
                     onPress={() => setManualComplexity(active ? null : label)}
                     style={{
-                      paddingHorizontal: 16, paddingVertical: 8, borderRadius: 99, borderWidth: 1,
+                      paddingHorizontal: 16, paddingVertical: 8, ...chipShape(theme),
                       backgroundColor: active ? color : 'transparent',
-                      borderColor: active ? color : '#2A2A2A',
+                      borderColor: active ? color : c.border,
                     }}
                   >
-                    <Text style={{ fontSize: 14, fontWeight: '600', color: active ? '#000' : '#A3A3A3' }}>{label}</Text>
+                    <Text style={{ fontSize: 14, fontWeight: '600', color: active ? c.onPrimary : c.textSecondary }}>{label}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -368,11 +365,11 @@ export default function GameDetailScreen() {
             <TouchableOpacity
               onPress={handleSavePrefs}
               style={{
-                backgroundColor: saved ? '#10B981' : '#06B6D4',
-                borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginBottom: 8,
+                backgroundColor: saved ? c.success : c.primary,
+                ...primaryButtonShape(theme), borderColor: saved ? c.success : c.strong, paddingVertical: 14, alignItems: 'center', marginBottom: 8,
               }}
             >
-              <Text style={{ color: '#000', fontWeight: 'bold', fontSize: 15 }}>
+              <Text style={{ color: c.onPrimary, fontWeight: 'bold', fontSize: 15 }}>
                 {saved ? 'Saved ✓' : 'Save Preferences'}
               </Text>
             </TouchableOpacity>
@@ -400,7 +397,8 @@ export default function GameDetailScreen() {
             <View className="border-t border-border pt-5 mb-8">
               <TouchableOpacity
                 onPress={handleRemove}
-                className="bg-surface border border-border rounded-xl px-4 py-4 items-center"
+                className="bg-surface border-border px-4 py-4 items-center"
+                style={controlShape(theme)}
               >
                 <Text className="text-danger font-semibold">Remove Game…</Text>
               </TouchableOpacity>
@@ -413,10 +411,11 @@ export default function GameDetailScreen() {
 }
 
 function StatChip({ label, value, color }: { label: string; value: string; color?: string }) {
+  const theme = useAppTheme();
   return (
-    <View className="bg-surface rounded-xl px-3 py-2 border border-border">
+    <View className="bg-surface px-3 py-2 border-border" style={cardShape(theme)}>
       <Text className="text-textMuted text-xs mb-0.5">{label}</Text>
-      <Text className="font-semibold text-sm" style={{ color: color ?? '#F5F5F5' }}>
+      <Text className="font-semibold text-sm" style={{ color: color ?? theme.colors.textPrimary }}>
         {value}
       </Text>
     </View>

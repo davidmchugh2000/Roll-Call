@@ -19,17 +19,20 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { complexityLabel } from '@/services/xmlParser';
 import type { GameEntry, GamePref, ComplexityLabel } from '@/types/bgg';
+import { useAppTheme } from '@/theme/useAppTheme';
+import { Heading, chipShape, controlShape, primaryButtonShape } from '@/components/Themed';
 
 const COMPLEXITY_ORDER = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
 type SortKey = 'name' | 'complexity' | 'players' | 'time';
 
 function ToggleSwitch({ value, onValueChange }: { value: boolean; onValueChange: () => void }) {
+  const theme = useAppTheme();
   return (
     <TouchableOpacity onPress={onValueChange} activeOpacity={0.8}
-      style={{ width: 42, height: 24, borderRadius: 12, backgroundColor: value ? '#06B6D4' : '#2A2A2A', justifyContent: 'center', paddingHorizontal: 2 }}
+      style={{ width: 42, height: 24, borderRadius: 12, backgroundColor: value ? theme.colors.primary : theme.colors.surfaceAlt, justifyContent: 'center', paddingHorizontal: 2 }}
     >
-      <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: '#fff', alignSelf: value ? 'flex-end' : 'flex-start' }} />
+      <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: theme.colors.knob, alignSelf: value ? 'flex-end' : 'flex-start' }} />
     </TouchableOpacity>
   );
 }
@@ -46,6 +49,7 @@ function formatPlayers(min: number, max: number): string {
 }
 
 export default function CollectionScreen() {
+  const theme = useAppTheme();
   const router = useRouter();
   const bggUsername = useSettingsStore((s) => s.bggUsername);
   const games = useCollectionStore((s) => s.games);
@@ -113,20 +117,20 @@ export default function CollectionScreen() {
       {/* Header */}
       <View className="px-4 pt-6 pb-3">
         <View className="flex-row items-center justify-between mb-1">
-          <Text className="text-textPrimary text-2xl font-bold">Collection</Text>
+          <Heading className="text-textPrimary text-2xl">Collection</Heading>
           <View className="flex-row items-center" style={{ gap: 12 }}>
             <TouchableOpacity
               onPress={() => setShowAddModal(true)}
               className="bg-primary rounded-full items-center justify-center"
               style={{ width: 28, height: 28 }}
             >
-              <Text className="text-black font-bold text-lg leading-none">+</Text>
+              <Text className="text-onPrimary font-bold text-lg leading-none">+</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={handleRefresh} disabled={fetchStatus === 'loading'}>
               {fetchStatus === 'loading' ? (
-                <ActivityIndicator color="#06B6D4" size="small" />
+                <ActivityIndicator color={theme.colors.primary} size="small" />
               ) : (
-                <Text className="text-primary text-sm font-semibold">Refresh</Text>
+                <Text className="text-link text-sm font-semibold">Refresh</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -137,9 +141,10 @@ export default function CollectionScreen() {
 
         {/* Search bar */}
         <TextInput
-          className="bg-surface text-textPrimary rounded-xl px-4 py-3 mb-3 border border-border"
+          className="bg-surface text-textPrimary px-4 py-3 mb-3 border-border"
+          style={controlShape(theme)}
           placeholder="Search games…"
-          placeholderTextColor="#737373"
+          placeholderTextColor={theme.colors.textMuted}
           value={search}
           onChangeText={setSearch}
         />
@@ -150,13 +155,14 @@ export default function CollectionScreen() {
             <TouchableOpacity
               key={key}
               onPress={() => setSortKey(key)}
-              className={`px-3 py-1 rounded-full border ${
-                sortKey === key ? 'bg-primary border-primary' : 'bg-background border-border'
+              className={`px-3 py-1 ${
+                sortKey === key ? 'bg-primary border-strong' : 'bg-background border-border'
               }`}
+              style={chipShape(theme)}
             >
               <Text
                 className={`text-xs font-semibold ${
-                  sortKey === key ? 'text-black' : 'text-textSecondary'
+                  sortKey === key ? 'text-onPrimary' : 'text-textSecondary'
                 }`}
               >
                 {key === 'name' ? 'A–Z' : key === 'complexity' ? 'Weight' : key === 'players' ? 'Players' : 'Time'}
@@ -233,6 +239,7 @@ function AddCustomGameModal({
   onClose: () => void;
   onAdd: (game: GameEntry) => void;
 }) {
+  const theme = useAppTheme();
   const [title, setTitle] = useState('');
   const [minPlayers, setMinPlayers] = useState('1');
   const [maxPlayers, setMaxPlayers] = useState('4');
@@ -317,9 +324,10 @@ function AddCustomGameModal({
               {/* Title */}
               <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">Title</Text>
               <TextInput
-                className="bg-surface text-textPrimary rounded-xl px-4 py-3 border border-border mb-4"
+                className="bg-surface text-textPrimary px-4 py-3 border-border mb-4"
+                style={controlShape(theme)}
                 placeholder="Game title"
-                placeholderTextColor="#737373"
+                placeholderTextColor={theme.colors.textMuted}
                 value={title}
                 onChangeText={setTitle}
                 autoFocus
@@ -331,9 +339,10 @@ function AddCustomGameModal({
                 <View className="flex-1">
                   <Text className="text-textSecondary text-xs mb-1">Min</Text>
                   <TextInput
-                    className="bg-surface text-textPrimary rounded-xl px-4 py-3 border border-border"
+                    className="bg-surface text-textPrimary px-4 py-3 border-border"
+                    style={controlShape(theme)}
                     placeholder="1"
-                    placeholderTextColor="#737373"
+                    placeholderTextColor={theme.colors.textMuted}
                     value={minPlayers}
                     onChangeText={setMinPlayers}
                     keyboardType="number-pad"
@@ -342,9 +351,10 @@ function AddCustomGameModal({
                 <View className="flex-1">
                   <Text className="text-textSecondary text-xs mb-1">Max</Text>
                   <TextInput
-                    className="bg-surface text-textPrimary rounded-xl px-4 py-3 border border-border"
+                    className="bg-surface text-textPrimary px-4 py-3 border-border"
+                    style={controlShape(theme)}
                     placeholder="4"
-                    placeholderTextColor="#737373"
+                    placeholderTextColor={theme.colors.textMuted}
                     value={maxPlayers}
                     onChangeText={setMaxPlayers}
                     keyboardType="number-pad"
@@ -358,9 +368,10 @@ function AddCustomGameModal({
                 <View className="flex-1">
                   <Text className="text-textSecondary text-xs mb-1">Min</Text>
                   <TextInput
-                    className="bg-surface text-textPrimary rounded-xl px-4 py-3 border border-border"
+                    className="bg-surface text-textPrimary px-4 py-3 border-border"
+                    style={controlShape(theme)}
                     placeholder="30"
-                    placeholderTextColor="#737373"
+                    placeholderTextColor={theme.colors.textMuted}
                     value={minPlaytime}
                     onChangeText={setMinPlaytime}
                     keyboardType="number-pad"
@@ -369,9 +380,10 @@ function AddCustomGameModal({
                 <View className="flex-1">
                   <Text className="text-textSecondary text-xs mb-1">Max</Text>
                   <TextInput
-                    className="bg-surface text-textPrimary rounded-xl px-4 py-3 border border-border"
+                    className="bg-surface text-textPrimary px-4 py-3 border-border"
+                    style={controlShape(theme)}
                     placeholder="60"
-                    placeholderTextColor="#737373"
+                    placeholderTextColor={theme.colors.textMuted}
                     value={maxPlaytime}
                     onChangeText={setMaxPlaytime}
                     keyboardType="number-pad"
@@ -387,12 +399,12 @@ function AddCustomGameModal({
                     key={opt.label}
                     onPress={() => setComplexityIndex(i)}
                     style={{
-                      paddingHorizontal: 12, paddingVertical: 6, borderRadius: 99, borderWidth: 1,
-                      backgroundColor: complexityIndex === i ? '#06B6D4' : 'transparent',
-                      borderColor: complexityIndex === i ? '#06B6D4' : '#2A2A2A',
+                      paddingHorizontal: 12, paddingVertical: 6, ...chipShape(theme),
+                      backgroundColor: complexityIndex === i ? theme.colors.primary : 'transparent',
+                      borderColor: complexityIndex === i ? theme.colors.strong : theme.colors.border,
                     }}
                   >
-                    <Text style={{ fontSize: 13, fontWeight: '600', color: complexityIndex === i ? '#000' : '#A3A3A3' }}>
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: complexityIndex === i ? theme.colors.onPrimary : theme.colors.textSecondary }}>
                       {opt.label}
                     </Text>
                   </TouchableOpacity>
@@ -400,10 +412,11 @@ function AddCustomGameModal({
               </View>
 
               <TouchableOpacity
-                className="bg-primary rounded-xl py-4 items-center"
+                className="bg-primary py-4 items-center"
+                style={primaryButtonShape(theme)}
                 onPress={handleSave}
               >
-                <Text className="text-black font-bold text-base">Add to Collection</Text>
+                <Text className="text-onPrimary font-bold text-base">Add to Collection</Text>
               </TouchableOpacity>
             </View>
           </ScrollView>
@@ -474,6 +487,7 @@ function GameRow({
   expansionsOpen?: boolean;
   isExpansion?: boolean;
 }) {
+  const theme = useAppTheme();
   const uri = thumbUri(game.thumbnail);
   const prefCounts = pref?.preferredPlayerCounts ??
     (pref?.preferredPlayerCount != null ? [pref.preferredPlayerCount] : null);
@@ -482,13 +496,12 @@ function GameRow({
   return (
     <View
       style={{
-        backgroundColor: '#1A1A1A',
-        borderRadius: 12,
+        backgroundColor: theme.colors.surface,
+        ...controlShape(theme),
         marginBottom: 4,
         flexDirection: 'row',
         alignItems: 'center',
-        borderWidth: 1,
-        borderColor: '#2A2A2A',
+        borderColor: theme.colors.border,
         overflow: 'hidden',
         opacity: game.enabled ? 1 : 0.5,
       }}
@@ -502,7 +515,7 @@ function GameRow({
         {uri ? (
           <Image source={{ uri }} style={{ width: 64, height: 64 }} resizeMode="cover" />
         ) : (
-          <View style={{ width: 64, height: 64, backgroundColor: '#262626', alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 64, height: 64, backgroundColor: theme.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ fontSize: 24 }}>🎲</Text>
           </View>
         )}
@@ -522,7 +535,7 @@ function GameRow({
           </Text>
           {expansionCount > 0 && (
             <TouchableOpacity onPress={onExpandPress} style={{ marginTop: 3 }}>
-              <Text className="text-primary text-xs">
+              <Text className="text-link text-xs">
                 {expansionCount} expansion{expansionCount > 1 ? 's' : ''} {expansionsOpen ? '▲' : '▼'}
               </Text>
             </TouchableOpacity>
@@ -531,7 +544,7 @@ function GameRow({
 
         {/* Prefs indicator dot */}
         {hasPref && (
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#06B6D4', marginRight: 8 }} />
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.primary, marginRight: 8 }} />
         )}
       </TouchableOpacity>
 

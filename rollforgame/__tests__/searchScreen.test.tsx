@@ -3,6 +3,9 @@ import SearchScreen from '@/app/(tabs)/search';
 import { searchGames } from '@/services/bggApi';
 import * as search from '@/services/search';
 
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,

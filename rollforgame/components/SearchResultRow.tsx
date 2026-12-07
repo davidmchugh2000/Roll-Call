@@ -1,4 +1,6 @@
 import { Text, TouchableOpacity, View } from 'react-native';
+import { useAppTheme } from '@/theme/useAppTheme';
+import { cardShape } from '@/components/Themed';
 
 type Props = {
   name: string;
@@ -9,11 +11,13 @@ type Props = {
 };
 
 export function SearchResultRow({ name, year, rank, onPress }: Props) {
+  const theme = useAppTheme();
   return (
     <TouchableOpacity
       onPress={onPress}
       accessibilityRole="button"
-      className="flex-row items-center bg-surface rounded-xl px-4 py-3 mb-2 border border-border"
+      className="flex-row items-center bg-surface px-4 py-3 mb-2 border-border"
+      style={cardShape(theme)}
     >
       <View className="flex-1 pr-3">
         <Text className="text-textPrimary text-base font-semibold" numberOfLines={2}>

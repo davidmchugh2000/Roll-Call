@@ -15,6 +15,8 @@ import { getCatalogIndex, searchCatalog, type SearchResult } from '@/services/se
 import { searchGames as searchBggOnline } from '@/services/bggApi';
 import { SearchResultRow } from '@/components/SearchResultRow';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
+import { useAppTheme } from '@/theme/useAppTheme';
+import { Heading, controlShape } from '@/components/Themed';
 
 const DEBOUNCE_MS = 120;
 const MAX_QUERY_LENGTH = 100;
@@ -30,6 +32,7 @@ type Online =
   | { status: 'error'; query: string };
 
 export default function SearchScreen() {
+  const theme = useAppTheme();
   const router = useRouter();
   const [query, setQuery] = useState('');
   // The query these results are for, so "No ranked games match" is not shown
@@ -104,14 +107,14 @@ export default function SearchScreen() {
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <View className="px-4 pt-6 pb-3">
-        <Text className="text-textPrimary text-2xl font-bold mb-1">Search</Text>
+        <Heading className="text-textPrimary text-2xl mb-1">Search</Heading>
         <Text className="text-textMuted text-xs mb-4">Find any ranked game on BoardGameGeek</Text>
-        <View className="flex-row items-center bg-surface rounded-xl border border-border">
+        <View className="flex-row items-center bg-surface border-border" style={controlShape(theme)}>
           <TextInput
             ref={inputRef}
             className="flex-1 text-textPrimary px-4 py-3"
             placeholder="Game name…"
-            placeholderTextColor="#737373"
+            placeholderTextColor={theme.colors.textMuted}
             value={query}
             onChangeText={setQuery}
             autoCorrect={false}
@@ -159,7 +162,7 @@ export default function SearchScreen() {
                   onPress={() => setAttempt((n) => n + 1)}
                   className="mt-3 bg-surfaceAlt rounded-full px-4 py-2"
                 >
-                  <Text className="text-primary font-semibold text-sm">Retry</Text>
+                  <Text className="text-link font-semibold text-sm">Retry</Text>
                 </TouchableOpacity>
               </View>
             ) : resultsReady ? (
@@ -190,14 +193,14 @@ export default function SearchScreen() {
                 ))}
                 {!onlineForQuery && (
                   <TouchableOpacity onPress={searchOnline} className="py-3 items-center">
-                    <Text className="text-primary text-sm font-semibold">
+                    <Text className="text-link text-sm font-semibold">
                       Not here? Search all of BGG for “{trimmed}”
                     </Text>
                   </TouchableOpacity>
                 )}
                 {onlineForQuery?.status === 'loading' && (
                   <View className="py-3 items-center">
-                    <ActivityIndicator color="#06B6D4" />
+                    <ActivityIndicator color={theme.colors.primary} />
                   </View>
                 )}
                 {onlineForQuery?.status === 'done' && onlineExtras.length === 0 && (
@@ -206,7 +209,7 @@ export default function SearchScreen() {
                 {onlineForQuery?.status === 'error' && (
                   <TouchableOpacity onPress={searchOnline} className="py-3 items-center">
                     <Text className="text-textSecondary text-sm text-center">
-                      Couldn't reach BGG. Check your connection. <Text className="text-primary font-semibold">Retry</Text>
+                      Couldn't reach BGG. Check your connection. <Text className="text-link font-semibold">Retry</Text>
                     </Text>
                   </TouchableOpacity>
                 )}

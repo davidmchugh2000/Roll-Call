@@ -16,8 +16,11 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { AppearancePicker } from '@/components/AppearancePicker';
+import { useAppTheme } from '@/theme/useAppTheme';
+import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
 
 export default function SettingsScreen() {
+  const theme = useAppTheme();
   const bggUsername = useSettingsStore((s) => s.bggUsername);
   const notRecommendedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
   const setBggUsername = useSettingsStore((s) => s.setBggUsername);
@@ -76,7 +79,7 @@ export default function SettingsScreen() {
     <SafeAreaView className="flex-1 bg-background">
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
         <View className="px-4 pt-6">
-          <Text className="text-textPrimary text-2xl font-bold mb-6">Settings</Text>
+          <Heading className="text-textPrimary text-2xl mb-6">Settings</Heading>
 
           {/* Appearance */}
           <SectionHeader title="Appearance" />
@@ -86,23 +89,25 @@ export default function SettingsScreen() {
 
           {/* BGG Account section */}
           <SectionHeader title="BoardGameGeek Account" />
-          <View className="bg-surface rounded-xl p-4 border border-border mb-6">
+          <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
             <Text className="text-textSecondary text-sm mb-2">BGG Username</Text>
             <TextInput
-              className="bg-background text-textPrimary rounded-xl px-4 py-3 border border-border mb-3"
+              className="bg-background text-textPrimary px-4 py-3 border-border mb-3"
+              style={controlShape(theme)}
               placeholder="your-bgg-username"
-              placeholderTextColor="#737373"
+              placeholderTextColor={theme.colors.textMuted}
               value={usernameInput}
               onChangeText={setUsernameInput}
               autoCapitalize="none"
               autoCorrect={false}
             />
             <TouchableOpacity
-              className="bg-primary rounded-xl px-4 py-3 items-center"
+              className="bg-primary px-4 py-3 items-center"
+              style={primaryButtonShape(theme)}
               onPress={handleSaveAccount}
               disabled={fetchStatus === 'loading'}
             >
-              <Text className="text-black font-semibold">
+              <Text className="text-onPrimary font-semibold">
                 {fetchStatus === 'loading' ? 'Syncing…' : 'Save & Sync'}
               </Text>
             </TouchableOpacity>
@@ -114,7 +119,7 @@ export default function SettingsScreen() {
 
           {/* Roll settings */}
           <SectionHeader title="Roll Settings" />
-          <View className="bg-surface rounded-xl p-4 border border-border mb-6">
+          <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
             <Text className="text-textSecondary text-sm mb-1">
               Not Recommended threshold: <Text className="text-textPrimary font-semibold">{notRecommendedThreshold}%</Text>
             </Text>
@@ -137,7 +142,7 @@ export default function SettingsScreen() {
 
           {/* Deals */}
           <SectionHeader title="Deals" />
-          <View className="bg-surface rounded-xl p-4 border border-border mb-6">
+          <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
             <View className="flex-row items-center justify-between">
               <View className="flex-1 pr-3">
                 <Text className="text-textPrimary font-semibold">Prices include shipping</Text>
@@ -150,8 +155,8 @@ export default function SettingsScreen() {
               <Switch
                 value={dealPriceMode === 'withShipping'}
                 onValueChange={(on) => setDealPriceMode(on ? 'withShipping' : 'withoutShipping')}
-                trackColor={{ false: '#262626', true: '#06B6D4' }}
-                thumbColor="#fff"
+                trackColor={{ false: theme.colors.surfaceAlt, true: theme.colors.primary }}
+                thumbColor={theme.colors.knob}
                 accessibilityLabel="Prices include shipping"
               />
             </View>
@@ -159,7 +164,7 @@ export default function SettingsScreen() {
 
           {/* Cache section */}
           <SectionHeader title="Data" />
-          <View className="bg-surface rounded-xl p-4 border border-border mb-6">
+          <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
             <TouchableOpacity
               className="flex-row items-center justify-between"
               onPress={handleClearCache}
@@ -171,7 +176,7 @@ export default function SettingsScreen() {
                   Re-fetch your collection from BGG now
                 </Text>
               </View>
-              <Text className="text-primary text-sm font-semibold">
+              <Text className="text-link text-sm font-semibold">
                 {fetchStatus === 'loading' ? 'Syncing…' : 'Sync'}
               </Text>
             </TouchableOpacity>
@@ -184,13 +189,13 @@ export default function SettingsScreen() {
                 onPress={() => setExcludedExpanded((v) => !v)}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
               >
-                <Text style={{ color: '#737373', fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
                   Excluded Games ({blacklistedIds.length})
                 </Text>
-                <Text style={{ color: '#737373', fontSize: 11 }}>{excludedExpanded ? '▲' : '▼'}</Text>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>{excludedExpanded ? '▲' : '▼'}</Text>
               </TouchableOpacity>
               {excludedExpanded && (
-              <View className="bg-surface rounded-xl p-4 border border-border mb-6">
+              <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
                 <Text className="text-textSecondary text-sm mb-3">
                   These games are permanently excluded and won't return on sync.
                 </Text>
@@ -204,13 +209,13 @@ export default function SettingsScreen() {
                       key={id}
                       style={{
                         flexDirection: 'row', alignItems: 'center',
-                        paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#2A2A2A',
+                        paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: theme.colors.border,
                       }}
                     >
                       {uri ? (
                         <Image source={{ uri }} style={{ width: 40, height: 40, borderRadius: 6, marginRight: 10 }} resizeMode="cover" />
                       ) : (
-                        <View style={{ width: 40, height: 40, borderRadius: 6, backgroundColor: '#262626', marginRight: 10, alignItems: 'center', justifyContent: 'center' }}>
+                        <View style={{ width: 40, height: 40, borderRadius: 6, backgroundColor: theme.colors.surfaceAlt, marginRight: 10, alignItems: 'center', justifyContent: 'center' }}>
                           <Text style={{ fontSize: 18 }}>🎲</Text>
                         </View>
                       )}
@@ -219,9 +224,9 @@ export default function SettingsScreen() {
                       </Text>
                       <TouchableOpacity
                         onPress={() => unblacklistGame(id)}
-                        style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#2A2A2A', marginLeft: 8 }}
+                        style={{ paddingHorizontal: 12, paddingVertical: 6, ...controlShape(theme), borderColor: theme.colors.border, marginLeft: 8 }}
                       >
-                        <Text className="text-primary text-xs font-semibold">Restore</Text>
+                        <Text className="text-link text-xs font-semibold">Restore</Text>
                       </TouchableOpacity>
                     </View>
                   );
@@ -256,13 +261,13 @@ export default function SettingsScreen() {
                 onPress={() => setExcludedFriendExpanded((v) => !v)}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
               >
-                <Text style={{ color: '#737373', fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
                   Excluded Friend Games ({allRemovedFriendEntries.length})
                 </Text>
-                <Text style={{ color: '#737373', fontSize: 11 }}>{excludedFriendExpanded ? '▲' : '▼'}</Text>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>{excludedFriendExpanded ? '▲' : '▼'}</Text>
               </TouchableOpacity>
               {excludedFriendExpanded && (
-              <View className="bg-surface rounded-xl p-4 border border-border mb-6">
+              <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
                 <Text className="text-textSecondary text-sm mb-3">
                   These games are hidden from friends' collections and won't return on sync.
                 </Text>
@@ -275,13 +280,13 @@ export default function SettingsScreen() {
                       key={`${username}-${game.bggId}`}
                       style={{
                         flexDirection: 'row', alignItems: 'center',
-                        paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#2A2A2A',
+                        paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: theme.colors.border,
                       }}
                     >
                       {uri ? (
                         <Image source={{ uri }} style={{ width: 40, height: 40, borderRadius: 6, marginRight: 10 }} resizeMode="cover" />
                       ) : (
-                        <View style={{ width: 40, height: 40, borderRadius: 6, backgroundColor: '#262626', marginRight: 10, alignItems: 'center', justifyContent: 'center' }}>
+                        <View style={{ width: 40, height: 40, borderRadius: 6, backgroundColor: theme.colors.surfaceAlt, marginRight: 10, alignItems: 'center', justifyContent: 'center' }}>
                           <Text style={{ fontSize: 18 }}>🎲</Text>
                         </View>
                       )}
@@ -291,9 +296,9 @@ export default function SettingsScreen() {
                       </View>
                       <TouchableOpacity
                         onPress={() => restoreFriendGame(username, game.bggId)}
-                        style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#2A2A2A', marginLeft: 8 }}
+                        style={{ paddingHorizontal: 12, paddingVertical: 6, ...controlShape(theme), borderColor: theme.colors.border, marginLeft: 8 }}
                       >
-                        <Text className="text-primary text-xs font-semibold">Restore</Text>
+                        <Text className="text-link text-xs font-semibold">Restore</Text>
                       </TouchableOpacity>
                     </View>
                   );
@@ -305,7 +310,7 @@ export default function SettingsScreen() {
 
           {/* About section */}
           <SectionHeader title="About" />
-          <View className="bg-surface rounded-xl p-4 border border-border">
+          <View className="bg-surface p-4 border-border" style={cardShape(theme)}>
             <Text className="text-textSecondary text-sm">A small passion project — because my buddies and I can never decide on a game.</Text>
             <Text className="text-textSecondary text-sm mt-2">Roll For Game v1.0.0</Text>
             <TouchableOpacity className="mt-4 items-center" onPress={() => Linking.openURL('https://boardgamegeek.com')}>
@@ -343,6 +348,7 @@ function SimpleSlider({
   step: number;
   onChange: (v: number) => void;
 }) {
+  const theme = useAppTheme();
   const trackWidthRef = useRef(0);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -374,8 +380,8 @@ function SimpleSlider({
       onLayout={(e) => { trackWidthRef.current = e.nativeEvent.layout.width; }}
       {...panResponder.panHandlers}
     >
-      <View style={{ height: 4, backgroundColor: '#2A2A2A', borderRadius: 2 }}>
-        <View style={{ height: 4, width: `${pct * 100}%`, backgroundColor: '#06B6D4', borderRadius: 2 }} />
+      <View style={{ height: 4, backgroundColor: theme.colors.surfaceAlt, borderRadius: 2 }}>
+        <View style={{ height: 4, width: `${pct * 100}%`, backgroundColor: theme.colors.primary, borderRadius: 2 }} />
       </View>
       <View
         pointerEvents="none"
@@ -385,7 +391,7 @@ function SimpleSlider({
           transform: [{ translateX: -10 }],
           width: 20,
           height: 20,
-          backgroundColor: '#06B6D4',
+          backgroundColor: theme.colors.primary,
           borderRadius: 10,
           top: 10,
         }}

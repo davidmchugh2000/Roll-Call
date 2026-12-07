@@ -18,12 +18,15 @@ import {
 } from '@/services/prices';
 import { formatAge } from '@/services/deviceCache';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useAppTheme } from '@/theme/useAppTheme';
+import type { ThemeColors } from '@/theme/themes';
+import { cardShape } from '@/components/Themed';
 
-const STOCK_LABEL: Record<StockStatus, { text: string; color: string }> = {
-  in_stock: { text: 'In stock', color: '#10B981' },
-  preorder: { text: 'Pre-order', color: '#F59E0B' },
-  unknown: { text: 'Stock unknown', color: '#A3A3A3' },
-  out_of_stock: { text: 'Out of stock', color: '#EF4444' },
+const STOCK_LABEL: Record<StockStatus, { text: string; color: (c: ThemeColors) => string }> = {
+  in_stock: { text: 'In stock', color: (c) => c.success },
+  preorder: { text: 'Pre-order', color: (c) => c.warning },
+  unknown: { text: 'Stock unknown', color: (c) => c.textSecondary },
+  out_of_stock: { text: 'Out of stock', color: (c) => c.danger },
 };
 
 type State =
@@ -54,6 +57,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [logoFailed, setLogoFailed] = useState(false);
   const mode = useSettingsStore((s) => s.dealPriceMode);
+  const theme = useAppTheme();
 
   const load = useCallback(() => {
     let cancelled = false;
@@ -88,7 +92,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
             accessibilityLabel={`Prices from ${state.info.sitename}`}
             // Their logo is made for light backgrounds.
             className="rounded-lg px-2 py-1"
-            style={{ backgroundColor: '#F5F5F5' }}
+            style={{ backgroundColor: state.info.logo && !isSvgUrl(state.info.logo) && !logoFailed ? theme.colors.knob : theme.colors.surfaceAlt }}
           >
             {state.info.logo && !isSvgUrl(state.info.logo) && !logoFailed ? (
               <Image
@@ -98,7 +102,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
                 onError={() => setLogoFailed(true)}
               />
             ) : (
-              <Text className="text-xs font-bold" style={{ color: '#0D0D0D' }}>
+              <Text className="text-xs font-bold text-textPrimary">
                 {state.info.sitename}
               </Text>
             )}
@@ -107,16 +111,16 @@ export function DealsSection({ bggId }: { bggId: string }) {
       </View>
 
       {state.status === 'loading' && (
-        <View className="bg-surface rounded-xl border border-border py-6 items-center">
-          <ActivityIndicator color="#06B6D4" />
+        <View className="bg-surface border-border py-6 items-center" style={cardShape(theme)}>
+          <ActivityIndicator color={theme.colors.primary} />
         </View>
       )}
 
       {state.status === 'error' && (
-        <View className="bg-surface rounded-xl border border-border p-4 items-center">
+        <View className="bg-surface border-border p-4 items-center" style={cardShape(theme)}>
           <Text className="text-textSecondary text-sm text-center">{state.message}</Text>
           <TouchableOpacity onPress={load} className="mt-3 bg-surfaceAlt rounded-full px-4 py-2">
-            <Text className="text-primary font-semibold text-sm">Retry</Text>
+            <Text className="text-link font-semibold text-sm">Retry</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -125,14 +129,14 @@ export function DealsSection({ bggId }: { bggId: string }) {
         <>
           {state.stale && (
             <TouchableOpacity onPress={load} className="mb-2" accessibilityLabel="Prices are out of date. Retry">
-              <Text className="text-xs" style={{ color: '#F59E0B' }}>
+              <Text className="text-xs" style={{ color: theme.colors.warning }}>
                 Prices from {formatAge(state.savedAt)}, couldn't refresh.{' '}
-                <Text className="text-primary font-semibold">Retry</Text>
+                <Text className="text-link font-semibold">Retry</Text>
               </Text>
             </TouchableOpacity>
           )}
           {deals.length === 0 ? (
-            <View className="bg-surface rounded-xl border border-border p-4">
+            <View className="bg-surface border-border p-4" style={cardShape(theme)}>
               <Text className="text-textSecondary text-sm">No deals found in {regionLabel(region)}.</Text>
             </View>
           ) : (
@@ -153,7 +157,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
             accessibilityRole="link"
             className="py-2"
           >
-            <Text className="text-primary text-sm font-semibold">
+            <Text className="text-link text-sm font-semibold">
               See all prices on {state.info.sitename} →
             </Text>
           </TouchableOpacity>
@@ -179,6 +183,7 @@ function DealRow({
   mode: DealPriceMode;
   showEdition: boolean;
 }) {
+  const theme = useAppTheme();
   const stock = STOCK_LABEL[deal.stock];
   const { main, detail } = dealPriceText(deal, mode, currency, locale);
   const flag = countryFlag(deal.country);
@@ -188,7 +193,7 @@ function DealRow({
       onPress={() => open(deal.link)}
       accessibilityRole="link"
       accessibilityLabel={`${main}, ${detail}, ${stock.text}`}
-      className="flex-row items-center bg-surface rounded-xl px-4 py-3 mb-2 border border-border"
+      className="flex-row items-center bg-surface px-4 py-3 mb-2 border-border" style={cardShape(theme)}
     >
       <View className="flex-1 pr-3">
         <Text className="text-textPrimary text-base font-bold">{main}</Text>
@@ -203,10 +208,10 @@ function DealRow({
         )}
       </View>
       <View className="items-end">
-        <Text className="text-xs font-semibold" style={{ color: stock.color }}>
+        <Text className="text-xs font-semibold" style={{ color: stock.color(theme.colors) }}>
           {stock.text}
         </Text>
-        <Text className="text-primary text-xs mt-1">Shop →</Text>
+        <Text className="text-link text-xs mt-1">Shop →</Text>
       </View>
     </TouchableOpacity>
   );

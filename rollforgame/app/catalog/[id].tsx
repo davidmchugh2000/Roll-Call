@@ -15,20 +15,16 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { DealsSection } from '@/components/DealsSection';
 import { InfoChip } from '@/components/InfoChip';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
+import { useAppTheme } from '@/theme/useAppTheme';
+import { complexityColor } from '@/theme/themes';
+import { Heading, cardShape } from '@/components/Themed';
 import type { ComplexityLabel } from '@/types/bgg';
-
-const COMPLEXITY_COLORS: Record<ComplexityLabel, string> = {
-  Light: '#10B981',
-  'Medium Light': '#06B6D4',
-  Medium: '#F59E0B',
-  'Medium Heavy': '#F97316',
-  Heavy: '#EF4444',
-};
 
 type Load = { status: 'loading' } | { status: 'ready'; stale: boolean; savedAt: number } | { status: 'error' };
 
 /** A game page for any BGG game (from Search), with deals. */
 export default function CatalogGameScreen() {
+  const theme = useAppTheme();
   const params = useLocalSearchParams<{ id: string; name?: string; year?: string }>();
   const id = String(params.id ?? '');
   // A mangled deep link: there is nothing to load for it.
@@ -78,7 +74,7 @@ export default function CatalogGameScreen() {
         ) : (
           <View className="w-full h-56 bg-surface items-center justify-center">
             {load.status === 'loading' && validId ? (
-              <ActivityIndicator color="#06B6D4" />
+              <ActivityIndicator color={theme.colors.primary} />
             ) : (
               <Text className="text-5xl">🎲</Text>
             )}
@@ -93,7 +89,7 @@ export default function CatalogGameScreen() {
             <Text className="text-textSecondary font-semibold">← Back</Text>
           </TouchableOpacity>
 
-          <Text className="text-textPrimary text-2xl font-bold mb-0.5">{name}</Text>
+          <Heading className="text-textPrimary text-2xl mb-0.5">{name}</Heading>
           <View className="flex-row items-center mb-4" style={{ gap: 8 }}>
             {year !== 0 && <Text className="text-textMuted text-sm">{year < 0 ? `${-year} BC` : year}</Text>}
             {indexed && (
@@ -118,7 +114,7 @@ export default function CatalogGameScreen() {
               className="mb-4"
             >
               <Text className="text-textMuted text-sm">
-                Expansion for <Text className="text-primary font-semibold">{details.baseGame.name}</Text>
+                Expansion for <Text className="text-link font-semibold">{details.baseGame.name}</Text>
               </Text>
             </TouchableOpacity>
           )}
@@ -131,7 +127,7 @@ export default function CatalogGameScreen() {
                 <InfoChip
                   label="Complexity"
                   value={`${details.complexity} · ${details.weight.toFixed(1)}`}
-                  color={COMPLEXITY_COLORS[details.complexity]}
+                  color={complexityColor(theme, details.complexity)}
                 />
               )}
               {details.bestWith.length > 0 && <InfoChip label="Best with" value={details.bestWith.join(', ')} />}
@@ -139,18 +135,18 @@ export default function CatalogGameScreen() {
           )}
 
           {!validId && (
-            <View className="bg-surface rounded-xl border border-border p-4 mb-5 items-center">
+            <View className="bg-surface border-border p-4 mb-5 items-center" style={cardShape(theme)}>
               <Text className="text-textSecondary text-sm text-center">This game link isn't valid.</Text>
             </View>
           )}
 
           {validId && load.status === 'error' && !details && (
-            <View className="bg-surface rounded-xl border border-border p-4 mb-5 items-center">
+            <View className="bg-surface border-border p-4 mb-5 items-center" style={cardShape(theme)}>
               <Text className="text-textSecondary text-sm text-center">
                 Couldn't load this game from BGG. Check your connection.
               </Text>
               <TouchableOpacity onPress={fetchDetails} className="mt-3 bg-surfaceAlt rounded-full px-4 py-2">
-                <Text className="text-primary font-semibold text-sm">Retry</Text>
+                <Text className="text-link font-semibold text-sm">Retry</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -162,14 +158,14 @@ export default function CatalogGameScreen() {
           )}
 
           {inCollection && (
-            <View className="bg-surface rounded-xl border border-border p-3 mb-5 flex-row items-center justify-between">
+            <View className="bg-surface border-border p-3 mb-5 flex-row items-center justify-between" style={cardShape(theme)}>
               <Text className="text-textPrimary text-sm font-semibold">✓ In your collection</Text>
               <TouchableOpacity
                 onPress={() => router.push(`/game/${id}`)}
                 className="bg-surfaceAlt rounded-full px-4 py-2"
                 accessibilityLabel="Open in your collection"
               >
-                <Text className="text-primary font-semibold text-sm">Open →</Text>
+                <Text className="text-link font-semibold text-sm">Open →</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -184,7 +180,7 @@ export default function CatalogGameScreen() {
               </Text>
               {details.description.length > 400 && (
                 <TouchableOpacity onPress={() => setExpanded((e) => !e)} className="pt-2">
-                  <Text className="text-primary text-sm font-semibold">{expanded ? 'Show less' : 'Show more'}</Text>
+                  <Text className="text-link text-sm font-semibold">{expanded ? 'Show less' : 'Show more'}</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -204,7 +200,7 @@ export default function CatalogGameScreen() {
           )}
 
           <TouchableOpacity onPress={() => Linking.openURL(bggUrl).catch(() => undefined)} className="py-3">
-            <Text className="text-primary text-sm font-semibold">View on BoardGameGeek →</Text>
+            <Text className="text-link text-sm font-semibold">View on BoardGameGeek →</Text>
           </TouchableOpacity>
 
           <PoweredByBgg />
