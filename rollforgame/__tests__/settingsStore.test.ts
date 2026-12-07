@@ -10,7 +10,7 @@ const saved = async () => JSON.parse((await AsyncStorage.getItem(KEY)) ?? '{}');
 
 beforeEach(async () => {
   await AsyncStorage.clear();
-  useSettingsStore.setState({ bggUsername: '', notRecommendedThreshold: 40, cacheMaxAgeHours: 24, dealPriceMode: 'withShipping' });
+  useSettingsStore.setState({ bggUsername: '', notRecommendedThreshold: 40, cacheMaxAgeHours: 24, dealPriceMode: 'withShipping', dealsLocalOnly: true });
 });
 
 describe('settingsStore dealPriceMode', () => {
@@ -47,5 +47,43 @@ describe('settingsStore dealPriceMode', () => {
     await AsyncStorage.setItem(KEY, JSON.stringify({ dealPriceMode: 'cheapest' }));
     await useSettingsStore.getState().loadSettings();
     expect(useSettingsStore.getState().dealPriceMode).toBe('withShipping');
+  });
+});
+
+describe('settingsStore dealsLocalOnly', () => {
+  it('defaults to only stores in the user\'s country', () => {
+    expect(useSettingsStore.getState().dealsLocalOnly).toBe(true);
+  });
+
+  it('saves the choice along with the other settings', async () => {
+    await useSettingsStore.getState().setDealPriceMode('withoutShipping');
+    await useSettingsStore.getState().setDealsLocalOnly(false);
+    expect(useSettingsStore.getState().dealsLocalOnly).toBe(false);
+    expect(await saved()).toMatchObject({ dealPriceMode: 'withoutShipping', dealsLocalOnly: false });
+  });
+
+  it('keeps the choice when another setting is saved afterwards', async () => {
+    await useSettingsStore.getState().setDealsLocalOnly(false);
+    await useSettingsStore.getState().setCacheMaxAgeHours(48);
+    expect(await saved()).toMatchObject({ cacheMaxAgeHours: 48, dealsLocalOnly: false });
+  });
+
+  it('loads a saved false', async () => {
+    await AsyncStorage.setItem(KEY, JSON.stringify({ dealsLocalOnly: false }));
+    await useSettingsStore.getState().loadSettings();
+    expect(useSettingsStore.getState().dealsLocalOnly).toBe(false);
+  });
+
+  it('tolerates settings saved before it existed (on, other values kept)', async () => {
+    useSettingsStore.setState({ dealsLocalOnly: false });
+    await AsyncStorage.setItem(KEY, JSON.stringify({ bggUsername: 'dave', dealPriceMode: 'withoutShipping', cacheMaxAgeHours: 12 }));
+    await useSettingsStore.getState().loadSettings();
+    expect(useSettingsStore.getState()).toMatchObject({ bggUsername: 'dave', dealPriceMode: 'withoutShipping', dealsLocalOnly: true });
+  });
+
+  it('ignores a value that is not a boolean', async () => {
+    await AsyncStorage.setItem(KEY, JSON.stringify({ dealsLocalOnly: 'no' }));
+    await useSettingsStore.getState().loadSettings();
+    expect(useSettingsStore.getState().dealsLocalOnly).toBe(true);
   });
 });
