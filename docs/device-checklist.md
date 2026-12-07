@@ -96,9 +96,9 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 ## Settings: privacy and deleting data
 - [ ] About shows "Privacy policy (coming soon)" in grey, not tappable, until `PRIVACY_POLICY_URL` is set; once set, "Privacy policy" is a link that opens the browser
 - [ ] "Delete all my data" is the last row of Settings, in red, alone
-- [ ] Tapping it asks "Delete all my data?" with "This removes your username, saved collections, friends, preferences, exclusions and cached prices from this phone. It can't be undone." and Cancel / Delete (red on iOS)
+- [ ] Tapping it asks "Delete all my data?" with "This removes your username, saved collections, friends, play log, recent searches, preferences, exclusions and cached prices from this phone. It can't be undone." and Cancel / Delete (red on iOS)
 - [ ] Cancel changes nothing
-- [ ] Delete lands on Roll's first-run username field; Collection and Friends are empty; Settings shows no username; the theme is back to Midnight; Roll filters are reset
+- [ ] Delete lands on Roll's first-run username field; Collection and Friends are empty; Search shows no recent searches; the play log is empty; Settings shows no username; the theme is back to Midnight; Roll filters are reset
 - [ ] Force-quit and reopen after Delete: still first-run, nothing comes back (no old collection, friends, exclusions or preferences)
 - [ ] Opening a game you viewed before Delete fetches its details and prices again (the caches were cleared)
 - [ ] During a sync (Save & Sync, then tap Delete at once) Delete still goes ahead; when the sync would have finished, nothing comes back (Collection stays empty, no username)

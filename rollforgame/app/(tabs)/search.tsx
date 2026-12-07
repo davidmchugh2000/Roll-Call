@@ -20,13 +20,8 @@ import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, controlShape } from '@/components/Themed';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
-import {
-  addRecent,
-  loadRecentSearches,
-  ownersIndex,
-  ownershipBadge,
-  saveRecentSearches,
-} from '@/services/recentSearches';
+import { useRecentSearchesStore } from '@/stores/recentSearchesStore';
+import { ownersIndex, ownershipBadge } from '@/services/recentSearches';
 
 const DEBOUNCE_MS = 120;
 const MAX_QUERY_LENGTH = 100;
@@ -56,7 +51,10 @@ export default function SearchScreen() {
   const onlineRequest = useRef(0);
   const [online, setOnline] = useState<Online>({ status: 'idle' });
   const inputRef = useRef<TextInput>(null);
-  const [recent, setRecent] = useState<string[]>([]);
+  const recent = useRecentSearchesStore((s) => s.recent);
+  const loadRecent = useRecentSearchesStore((s) => s.loadRecent);
+  const noteSearch = useRecentSearchesStore((s) => s.noteSearch);
+  const clearRecent = useRecentSearchesStore((s) => s.clearRecent);
   const games = useCollectionStore((s) => s.games);
   const friends = useFriendsStore((s) => s.friends);
   const ownedIds = useMemo(() => new Set(games.map((g) => g.bggId)), [games]);
@@ -64,20 +62,8 @@ export default function SearchScreen() {
   const badgeFor = (id: string) => ownershipBadge(id, ownedIds, owners);
 
   useEffect(() => {
-    let alive = true;
-    loadRecentSearches().then((list) => {
-      // A search opened before loading finished is kept in front.
-      if (alive) setRecent((now) => now.reduceRight((acc, q) => addRecent(acc, q), list));
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const updateRecent = (next: string[]) => {
-    setRecent(next);
-    saveRecentSearches(next);
-  };
+    void loadRecent();
+  }, [loadRecent]);
 
   // Build the index once the tab has rendered, so the first keystroke is fast.
   useEffect(() => {
@@ -122,7 +108,7 @@ export default function SearchScreen() {
   const openGame = (id: string, name: string, year: number | string) => {
     Keyboard.dismiss();
     // A search counts as recent once it led to a game.
-    if (trimmed) updateRecent(addRecent(recent, trimmed));
+    if (trimmed) noteSearch(trimmed);
     router.push({ pathname: '/game/[id]', params: { id, name, year: String(year || '') } });
   };
 
@@ -213,7 +199,7 @@ export default function SearchScreen() {
                   Recent searches
                 </Text>
                 <TouchableOpacity
-                  onPress={() => updateRecent([])}
+                  onPress={clearRecent}
                   hitSlop={12}
                   accessibilityRole="button"
                   accessibilityLabel="Clear recent searches"

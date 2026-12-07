@@ -6,6 +6,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { RECENT_SEARCHES_KEY } from '@/services/recentSearches';
+import { useRecentSearchesStore } from '@/stores/recentSearchesStore';
+import { deleteAllMyData } from '@/stores/deleteAllData';
 import { game } from './helpers/fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -194,6 +196,7 @@ describe('Search badges and recent searches', () => {
     mockPush.mockReset();
     await act(async () => { useCollectionStore.setState({ games: [] }); });
     await act(async () => { useFriendsStore.setState({ friends: [] }); });
+    await act(async () => { useRecentSearchesStore.setState(useRecentSearchesStore.getInitialState(), true); });
   });
   afterEach(() => jest.useRealTimers());
 
@@ -240,6 +243,29 @@ describe('Search badges and recent searches', () => {
       jest.advanceTimersByTime(200);
     });
     expect(textOf(tree)).toContain('Catan1995');
+  });
+
+  it('Delete all my data clears them, on screen and saved, and they do not come back (M20)', async () => {
+    await AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(['azul', 'catan']));
+    const tree = await render();
+    expect(textOf(tree)).toContain('azul');
+
+    // The Search tab stays mounted while Settings deletes everything.
+    await act(async () => {
+      await deleteAllMyData();
+    });
+    expect(textOf(tree)).not.toContain('Recent searches');
+    expect(await AsyncStorage.getItem(RECENT_SEARCHES_KEY)).toBeNull();
+
+    // The next search that opens a game is the only recent one.
+    await type(tree, 'pandemic');
+    await act(async () => pressByText(tree, 'Pandemic'));
+    await act(async () => {
+      for (let i = 0; i < 5; i++) await new Promise((r) => process.nextTick(r));
+    });
+    expect(JSON.parse((await AsyncStorage.getItem(RECENT_SEARCHES_KEY)) ?? '[]')).toEqual(['pandemic']);
+    await type(tree, '');
+    expect(textOf(tree)).not.toContain('azul');
   });
 
   it('Clear empties the list', async () => {

@@ -18,6 +18,8 @@ import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { rememberPrice, resetPriceMemoryCache, PRICE_MEMORY_KEY } from '@/services/priceMemory';
 import { savePlays } from '@/services/plays';
 import { saveRollHistory } from '@/services/rollStyle';
+import { useRecentSearchesStore } from '@/stores/recentSearchesStore';
+import { saveRecentSearches } from '@/services/recentSearches';
 import { colItem, game, thingItem } from './helpers/fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -57,7 +59,7 @@ beforeEach(async () => {
   mocked.fetchExpansions.mockResolvedValue([]);
   mocked.fetchThingDetails.mockResolvedValue([]);
   resetPriceMemoryCache();
-  for (const s of [useSettingsStore, useCollectionStore, useFriendsStore, useFilterStore, useThemeStore, usePlaysStore, useRollHistoryStore] as const) {
+  for (const s of [useSettingsStore, useCollectionStore, useFriendsStore, useFilterStore, useThemeStore, usePlaysStore, useRollHistoryStore, useRecentSearchesStore] as const) {
     (s.setState as (x: unknown, r: true) => void)(s.getInitialState(), true);
   }
   await flush();
@@ -115,10 +117,11 @@ describe('D: a new sync after a wipe', () => {
   });
 });
 
-describe('D: wipe while the play log, roll history or price memory is loading', () => {
+describe('D: wipe while the play log, roll history, price memory or recent searches are loading', () => {
   it('none of them come back', async () => {
     await savePlays({ '1': { count: 1, last: 1000, recent: [1000] } });
     await saveRollHistory(['1']);
+    await saveRecentSearches(['azul']);
     await AsyncStorage.setItem(
       PRICE_MEMORY_KEY,
       JSON.stringify({ v: 1, games: { '1': { used: 1, variants: { 'USD|US|withShipping|local': { low: 9, lowAt: 1, high: 9, seen: 1 } } } } })
@@ -127,11 +130,13 @@ describe('D: wipe while the play log, roll history or price memory is loading', 
     const plays = usePlaysStore.getState().loadPlays();
     const history = useRollHistoryStore.getState().loadHistory();
     const price = rememberPrice('2', variant, 20, 2000);
+    const recent = useRecentSearchesStore.getState().loadRecent();
     await deleteAllMyData();
-    await Promise.all([plays, history, price]);
+    await Promise.all([plays, history, price, recent]);
     await flush();
     expect(usePlaysStore.getState().plays).toEqual({});
     expect(useRollHistoryStore.getState().history).toEqual([]);
+    expect(useRecentSearchesStore.getState().recent).toEqual([]);
     expect(await appKeys()).toEqual([]);
     // The next price seen starts a new memory without the old game.
     await rememberPrice('3', variant, 30, 3000);
