@@ -22,6 +22,13 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] A game with no offers shows "No deals found in <your region>."
 - [ ] Airplane mode with prices cached over 3 hours ago: old prices show "Prices from N h ago, couldn't refresh." and Retry works once back online
 
+## Deals: shipping setting
+- [ ] Settings has a "Deals" section with a "Prices include shipping" switch, on by default
+- [ ] On: each deal's big number is the total, with "$product + $shipping shipping" underneath (or "+ shipping" when unknown, "Free shipping" when free)
+- [ ] Off: the big number is the product price, with "$total incl. shipping" underneath (or "shipping unknown")
+- [ ] Flipping the switch and going back to a catalog page changes the numbers and can reorder the list (cheapest by the shown price, after in-stock and home-country stores)
+- [ ] The choice is still there after force-quitting and reopening the app
+
 ## Offline and cache
 - [ ] Airplane mode: a game you viewed before still opens with cached details
 - [ ] Airplane mode: a game you never viewed shows the error message and Retry, not an endless spinner
