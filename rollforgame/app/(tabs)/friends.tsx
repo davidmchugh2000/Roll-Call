@@ -141,7 +141,7 @@ export default function FriendsScreen() {
                       ? 'Loading…'
                       : item.fetchStatus === 'error'
                       ? 'Error loading collection'
-                      : `${baseGames.length} games`}
+                      : `${baseGames.length} games${item.lastUpdated ? ` · updated ${formatAgo(item.lastUpdated)}` : ''}`}
                   </Text>
                 </View>
 
@@ -303,4 +303,13 @@ function ToggleSwitch({ value, onValueChange }: { value: boolean; onValueChange:
       />
     </TouchableOpacity>
   );
+}
+
+/** "just now", "5 min ago", "3 h ago", "2 d ago". */
+function formatAgo(timestamp: number): string {
+  const min = Math.floor((Date.now() - timestamp) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} h ago`;
+  return `${Math.floor(min / (24 * 60))} d ago`;
 }

@@ -172,6 +172,13 @@ export async function clearFriendCollection(username: string): Promise<void> {
   await AsyncStorage.removeItem(KEYS.friendTimestamp(username));
 }
 
+/** Ms since a friend's collection was last fully synced, or null if never. */
+export async function getFriendCollectionAge(username: string): Promise<number | null> {
+  const ts = await AsyncStorage.getItem(KEYS.friendTimestamp(username));
+  if (!ts) return null;
+  return Date.now() - parseInt(ts, 10);
+}
+
 export async function isFriendCollectionStale(username: string): Promise<boolean> {
   const ts = await AsyncStorage.getItem(KEYS.friendTimestamp(username));
   if (!ts) return true;

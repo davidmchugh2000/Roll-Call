@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as api from '@/services/bggApi';
-import { useFriendsStore } from '@/stores/friendsStore';
+import { useFriendsStore, FRIEND_SYNC_GAP_MS, AUTO_REFRESH_RETRY_MS } from '@/stores/friendsStore';
 import { loadFriendCollection, saveFriendCollection } from '@/services/cache';
 import { colItem, thingItem, game } from './helpers/fixtures';
 
@@ -102,5 +102,73 @@ describe('addFriend / removeFriend', () => {
     await useFriendsStore.getState().addFriend(BOB);
     await useFriendsStore.getState().removeFriend(BOB);
     expect(await loadFriendCollection(BOB)).toBeNull();
+  });
+});
+
+describe('staying fresh (Q4)', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const age = (user: string, ms: number) =>
+    AsyncStorage.setItem(`@rfg/friend/${user}/timestamp`, String(Date.now() - ms));
+  const synced = () => mocked.fetchCollection.mock.calls.map((c) => c[0]);
+  let timeoutSpy: jest.SpyInstance;
+
+  beforeEach(async () => {
+    bggHas('1', '2');
+    await useFriendsStore.getState().addFriend(BOB);
+    await useFriendsStore.getState().addFriend('cat');
+    await useFriendsStore.getState().addFriend('dan');
+    mocked.fetchCollection.mockClear();
+    // Run the pause between friends at once, but record it.
+    timeoutSpy = jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void) => {
+      fn();
+      return 0;
+    }) as never);
+  });
+
+  afterEach(() => timeoutSpy.mockRestore());
+
+  it('keeps lastUpdated across a restart', async () => {
+    const before = useFriendsStore.getState().friends.find((f) => f.username === BOB)!.lastUpdated;
+    expect(before).not.toBeNull();
+    await restart();
+    const after = useFriendsStore.getState().friends.find((f) => f.username === BOB)!.lastUpdated;
+    expect(after).not.toBeNull();
+    expect(Math.abs(after! - before!)).toBeLessThan(1000);
+  });
+
+  it('syncs only stale friends, one at a time with a pause, and carries on after an error', async () => {
+    await age(BOB, DAY + 1000);
+    await age('dan', DAY + 1000);
+    mocked.fetchCollection.mockImplementation(async (user: string) => {
+      if (user === BOB) throw new Error('BGG down');
+      return [colItem('1')];
+    });
+    await useFriendsStore.getState().syncAllFriends();
+    expect(synced()).toEqual([BOB, 'dan']);
+    expect(timeoutSpy.mock.calls.filter((c) => c[1] === FRIEND_SYNC_GAP_MS)).toHaveLength(1);
+    const status = Object.fromEntries(useFriendsStore.getState().friends.map((f) => [f.username, f.fetchStatus]));
+    expect(status).toEqual({ [BOB]: 'error', cat: 'success', dan: 'success' });
+  });
+
+  it('joins a running refresh and waits before retrying', async () => {
+    await age(BOB, DAY + 1000);
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 10 * DAY);
+    const store = useFriendsStore.getState();
+    await Promise.all([store.refreshStaleFriends(), store.refreshStaleFriends()]);
+    expect(synced()).toEqual([BOB, 'cat', 'dan']);
+
+    // Half an hour later BOB is stale again (say his saved data was
+    // incomplete), but the last automatic try was too recent.
+    clock.mockReturnValue(now + 10 * DAY + 30 * 60 * 1000);
+    await age(BOB, DAY + 1000);
+    mocked.fetchCollection.mockClear();
+    await store.refreshStaleFriends();
+    expect(synced()).toEqual([]);
+
+    clock.mockReturnValue(now + 10 * DAY + AUTO_REFRESH_RETRY_MS + 1);
+    await store.refreshStaleFriends();
+    expect(synced()).toEqual([BOB]);
+    clock.mockRestore();
   });
 });

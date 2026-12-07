@@ -1,5 +1,6 @@
 import '../global.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { Stack } from 'expo-router';
 import { useFonts } from 'expo-font';
 import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
@@ -36,15 +37,34 @@ export default function RootLayout() {
     return unsub;
   }, [themeReady]);
 
+  // Resolves once saved friends are loaded, so a refresh never sees an empty list.
+  const friendsLoaded = useRef<Promise<void> | null>(null);
+
+  // Syncs whatever is stale (24 h), in the background: your collection
+  // first, then friends one at a time. Both stores guard against overlap.
+  async function backgroundRefresh() {
+    await friendsLoaded.current;
+    const username = useSettingsStore.getState().bggUsername;
+    if (username) await syncCollection(username);
+    await useFriendsStore.getState().refreshStaleFriends();
+  }
+
   // On app start: load persisted settings and friends from AsyncStorage.
   // bggUsername is '' until loadSettings() resolves, so collection hydration
   // is handled by the [bggUsername] effect below once it becomes available.
   useEffect(() => {
-    async function init() {
-      await loadSettings();
-      await loadFriends();
-    }
-    init();
+    friendsLoaded.current = loadFriends();
+    loadSettings().then(() => {
+      if (!useSettingsStore.getState().bggUsername) backgroundRefresh();
+    });
+  }, []);
+
+  // Coming back to the app: refresh anything that went stale meanwhile.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') backgroundRefresh();
+    });
+    return () => sub.remove();
   }, []);
 
   // Whenever the username becomes available (first load or change), hydrate
@@ -52,7 +72,7 @@ export default function RootLayout() {
   useEffect(() => {
     if (bggUsername) {
       loadFromCache(bggUsername);
-      syncCollection(bggUsername); // non-blocking background sync
+      backgroundRefresh(); // non-blocking background sync
     }
   }, [bggUsername]);
 

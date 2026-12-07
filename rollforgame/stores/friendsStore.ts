@@ -12,6 +12,7 @@ import {
   saveFriendCollection,
   loadFriendCollection,
   isFriendCollectionStale,
+  getFriendCollectionAge,
   clearFriendCollection,
   saveRemovedFriendGames,
   loadRemovedFriendGames,
@@ -36,12 +37,29 @@ type FriendsStore = {
   restoreFriendGame: (username: string, bggId: string) => Promise<void>;
   setAllFriendGamesEnabled: (username: string, enabled: boolean) => Promise<void>;
   syncFriend: (username: string, force?: boolean) => Promise<void>;
+  /** Syncs every friend whose saved collection is stale, one at a time. */
   syncAllFriends: () => Promise<void>;
+  /**
+   * Background refresh for launch and foreground: runs syncAllFriends unless
+   * one is running or one started within AUTO_REFRESH_RETRY_MS. Never throws.
+   */
+  refreshStaleFriends: () => Promise<void>;
   getAllFriendGames: () => GameEntry[];
   loadFriends: () => Promise<void>;
 };
 
 const FRIENDS_KEY = '@rfg/friends';
+
+/** Pause between friends' syncs, to go easy on BGG's rate limits. */
+export const FRIEND_SYNC_GAP_MS = 2000;
+/** After an automatic refresh, wait this long before trying another (e.g. BGG was down). */
+export const AUTO_REFRESH_RETRY_MS = 60 * 60 * 1000;
+
+// One syncAllFriends at a time; a second call joins the running one.
+let syncAllInFlight: Promise<void> | null = null;
+let lastAutoRefresh = 0;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const useFriendsStore = create<FriendsStore>((set, get) => ({
   friends: [],
@@ -58,12 +76,15 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     const friends: FriendEntry[] = [];
 
     for (const { username, enabled } of saved) {
-      const games = (await loadFriendCollection(username)) ?? [];
+      const [games, age] = await Promise.all([
+        loadFriendCollection(username),
+        getFriendCollectionAge(username),
+      ]);
       friends.push({
         username,
         enabled,
-        games,
-        lastUpdated: null,
+        games: games ?? [],
+        lastUpdated: age != null ? Date.now() - age : null,
         fetchStatus: 'idle',
       });
     }
@@ -233,9 +254,37 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     }
   },
 
-  syncAllFriends: async () => {
-    for (const friend of get().friends) {
-      await get().syncFriend(friend.username);
+  syncAllFriends: () => {
+    if (syncAllInFlight) return syncAllInFlight;
+    const run = async () => {
+      let synced = false;
+      for (const { username } of get().friends) {
+        // Skip friends removed meanwhile, and fresh ones without a network call.
+        if (!get().friends.some((f) => f.username === username)) continue;
+        if (!(await isFriendCollectionStale(username))) continue;
+        if (synced) await sleep(FRIEND_SYNC_GAP_MS);
+        synced = true;
+        try {
+          await get().syncFriend(username, true);
+        } catch {
+          // fetchStatus is 'error' for this friend; carry on with the rest.
+        }
+      }
+    };
+    syncAllInFlight = run().finally(() => {
+      syncAllInFlight = null;
+    });
+    return syncAllInFlight;
+  },
+
+  refreshStaleFriends: async () => {
+    if (syncAllInFlight) return syncAllInFlight;
+    if (Date.now() - lastAutoRefresh < AUTO_REFRESH_RETRY_MS) return;
+    lastAutoRefresh = Date.now();
+    try {
+      await get().syncAllFriends();
+    } catch {
+      // Background refresh: saved collections stay as they are.
     }
   },
 
