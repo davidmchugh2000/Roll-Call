@@ -5,7 +5,6 @@ import {
   FlatList,
   TextInput,
   TouchableOpacity,
-  Switch,
   Alert,
   ActivityIndicator,
   Image,
@@ -14,6 +13,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useFriendsStore } from '@/stores/friendsStore';
 import type { GameEntry } from '@/types/bgg';
+import { useAppTheme } from '@/theme/useAppTheme';
+import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
 
 function thumbUri(url: string): string {
   if (!url) return '';
@@ -21,11 +22,13 @@ function thumbUri(url: string): string {
 }
 
 export default function FriendsScreen() {
+  const theme = useAppTheme();
   const friends = useFriendsStore((s) => s.friends);
   const addFriend = useFriendsStore((s) => s.addFriend);
   const removeFriend = useFriendsStore((s) => s.removeFriend);
-  const toggleFriend = useFriendsStore((s) => s.toggleFriend);
   const toggleFriendGame = useFriendsStore((s) => s.toggleFriendGame);
+  const setAllFriendGamesEnabled = useFriendsStore((s) => s.setAllFriendGamesEnabled);
+  const removeFriendGame = useFriendsStore((s) => s.removeFriendGame);
   const syncFriend = useFriendsStore((s) => s.syncFriend);
 
   const [input, setInput] = useState('');
@@ -78,7 +81,7 @@ export default function FriendsScreen() {
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
         ListHeaderComponent={
           <View className="pt-6 pb-3">
-            <Text className="text-textPrimary text-2xl font-bold mb-1">Friends</Text>
+            <Heading className="text-textPrimary text-2xl mb-1">Friends</Heading>
             <Text className="text-textMuted text-xs mb-4">
               Add a friend's BGG username to include their collection in your rolls.
             </Text>
@@ -86,9 +89,10 @@ export default function FriendsScreen() {
             {/* Add friend input */}
             <View className="flex-row mb-6" style={{ gap: 8 }}>
               <TextInput
-                className="flex-1 bg-surface text-textPrimary rounded-xl px-4 py-3 border border-border"
+                className="flex-1 bg-surface text-textPrimary px-4 py-3 border-border"
+                style={controlShape(theme)}
                 placeholder="BGG username…"
-                placeholderTextColor="#737373"
+                placeholderTextColor={theme.colors.textMuted}
                 value={input}
                 onChangeText={setInput}
                 autoCapitalize="none"
@@ -97,14 +101,15 @@ export default function FriendsScreen() {
                 returnKeyType="done"
               />
               <TouchableOpacity
-                className="bg-primary rounded-xl px-4 items-center justify-center"
+                className="bg-primary px-4 items-center justify-center"
+                style={primaryButtonShape(theme)}
                 onPress={handleAdd}
                 disabled={adding || !input.trim()}
               >
                 {adding ? (
-                  <ActivityIndicator color="#000" size="small" />
+                  <ActivityIndicator color={theme.colors.onPrimary} size="small" />
                 ) : (
-                  <Text className="text-black font-semibold">Add</Text>
+                  <Text className="text-onPrimary font-semibold">Add</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -128,7 +133,7 @@ export default function FriendsScreen() {
           return (
             <View className="mb-3">
               {/* Friend row */}
-              <View className="bg-surface rounded-xl px-4 py-3 border border-border flex-row items-center">
+              <View className="bg-surface px-4 py-3 border-border flex-row items-center" style={cardShape(theme)}>
                 <View className="flex-1">
                   <Text className="text-textPrimary font-semibold">{item.username}</Text>
                   <Text className="text-textMuted text-xs mt-0.5">
@@ -147,19 +152,11 @@ export default function FriendsScreen() {
                   disabled={item.fetchStatus === 'loading'}
                 >
                   {item.fetchStatus === 'loading' ? (
-                    <ActivityIndicator color="#06B6D4" size="small" />
+                    <ActivityIndicator color={theme.colors.primary} size="small" />
                   ) : (
-                    <Text className="text-primary text-xs font-semibold">Sync</Text>
+                    <Text className="text-link text-xs font-semibold">Sync</Text>
                   )}
                 </TouchableOpacity>
-
-                {/* Include in roll toggle */}
-                <Switch
-                  value={item.enabled}
-                  onValueChange={() => toggleFriend(item.username)}
-                  trackColor={{ false: '#262626', true: '#06B6D4' }}
-                  thumbColor="#fff"
-                />
 
                 {/* Remove */}
                 <TouchableOpacity onPress={() => handleRemove(item.username)} className="ml-3">
@@ -171,23 +168,31 @@ export default function FriendsScreen() {
               {baseGames.length > 0 && (
                 <TouchableOpacity
                   onPress={() => toggleExpanded(item.username)}
-                  className="flex-row items-center justify-center py-2"
+                  className="flex-row items-center justify-center"
+                  style={{ paddingVertical: 12 }}
                 >
-                  <Text className="text-primary text-xs font-semibold mr-1">
+                  <Text className="text-link text-xs font-semibold mr-1">
                     {isExpanded ? 'Hide games' : `View ${baseGames.length} games`}
                   </Text>
-                  <Text className="text-primary text-xs">{isExpanded ? '▲' : '▼'}</Text>
+                  <Text className="text-link text-xs">{isExpanded ? '▲' : '▼'}</Text>
                 </TouchableOpacity>
               )}
 
               {/* Expanded game list */}
               {isExpanded && (
                 <View className="mt-1">
+                  <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 6 }}>
+                    <ToggleSwitch
+                      value={item.games.length > 0 && item.games.every((g) => g.enabled)}
+                      onValueChange={() => setAllFriendGamesEnabled(item.username, !item.games.every((g) => g.enabled))}
+                    />
+                  </View>
                   {baseGames.length > 6 && (
                     <TextInput
-                      className="bg-surface text-textPrimary rounded-xl px-4 py-2 mb-2 border border-border text-sm"
+                      className="bg-surface text-textPrimary px-4 py-2 mb-2 border-border text-sm"
+                      style={controlShape(theme)}
                       placeholder="Search…"
-                      placeholderTextColor="#737373"
+                      placeholderTextColor={theme.colors.textMuted}
                       value={search}
                       onChangeText={(v) =>
                         setSearchByFriend((prev) => ({ ...prev, [item.username]: v }))
@@ -198,7 +203,9 @@ export default function FriendsScreen() {
                     <FriendGameRow
                       key={game.bggId}
                       game={game}
+                      username={item.username}
                       onToggle={() => toggleFriendGame(item.username, game.bggId)}
+                      onRemove={() => removeFriendGame(item.username, game.bggId)}
                     />
                   ))}
                   {filtered.length === 0 && (
@@ -214,21 +221,33 @@ export default function FriendsScreen() {
   );
 }
 
-function FriendGameRow({ game, onToggle }: { game: GameEntry; onToggle: () => void }) {
+function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry; username: string; onToggle: () => void; onRemove: () => void }) {
+  const theme = useAppTheme();
   const uri = thumbUri(game.thumbnail);
   const router = useRouter();
+
+  const handleRemove = () => {
+    Alert.alert(
+      'Remove Game',
+      `Remove "${game.title}" from ${username}'s games?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: onRemove },
+      ]
+    );
+  };
+
   return (
     <View
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#1A1A1A',
-        borderRadius: 12,
+        backgroundColor: theme.colors.surface,
+        ...controlShape(theme),
         marginBottom: 4,
-        borderWidth: 1,
-        borderColor: '#2A2A2A',
+        borderColor: theme.colors.border,
         overflow: 'hidden',
-        opacity: game.enabled ? 1 : 0.5,
+        opacity: game.enabled ? 1 : 0.45,
       }}
     >
       <TouchableOpacity
@@ -239,7 +258,7 @@ function FriendGameRow({ game, onToggle }: { game: GameEntry; onToggle: () => vo
         {uri ? (
           <Image source={{ uri }} style={{ width: 56, height: 56 }} resizeMode="cover" />
         ) : (
-          <View style={{ width: 56, height: 56, backgroundColor: '#262626', alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 56, height: 56, backgroundColor: theme.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ fontSize: 20 }}>🎲</Text>
           </View>
         )}
@@ -252,14 +271,36 @@ function FriendGameRow({ game, onToggle }: { game: GameEntry; onToggle: () => vo
           </Text>
         </View>
       </TouchableOpacity>
-      <View style={{ justifyContent: 'center', alignSelf: 'center', paddingRight: 8 }}>
-        <Switch
-          value={game.enabled}
-          onValueChange={onToggle}
-          trackColor={{ false: '#262626', true: '#06B6D4' }}
-          thumbColor="#fff"
-        />
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 10, gap: 10 }}>
+        <ToggleSwitch value={game.enabled} onValueChange={onToggle} />
+        <TouchableOpacity onPress={handleRemove} style={{ padding: 6 }}>
+          <Text style={{ color: theme.colors.danger, fontSize: 14 }}>✕</Text>
+        </TouchableOpacity>
       </View>
     </View>
+  );
+}
+
+function ToggleSwitch({ value, onValueChange }: { value: boolean; onValueChange: () => void }) {
+  const theme = useAppTheme();
+  return (
+    <TouchableOpacity
+      onPress={onValueChange}
+      activeOpacity={0.8}
+      style={{
+        width: 42, height: 24, borderRadius: 12,
+        backgroundColor: value ? theme.colors.primary : theme.colors.surfaceAlt,
+        justifyContent: 'center',
+        paddingHorizontal: 2,
+      }}
+    >
+      <View
+        style={{
+          width: 20, height: 20, borderRadius: 10,
+          backgroundColor: theme.colors.knob,
+          alignSelf: value ? 'flex-end' : 'flex-start',
+        }}
+      />
+    </TouchableOpacity>
   );
 }

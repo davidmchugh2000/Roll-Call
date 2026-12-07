@@ -8,13 +8,23 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "test": "jest",
+    "encode-token": "node scripts/encode-bgg-token.js",
+    "build-search-index": "node scripts/build-search-index.js",
     "postinstall": "node -e \"const fs=require('fs'),path=require('path');const d=path.join(__dirname,'node_modules/expo/node_modules/@expo');fs.mkdirSync(d,{recursive:true});const link=path.join(d,'metro-config');if(!fs.existsSync(link))fs.symlinkSync(path.join(__dirname,'node_modules/@expo/metro-config'),link,'dir');\""
   },
   "dependencies": {
+    "@expo-google-fonts/cinzel": "^0.4.2",
+    "@expo-google-fonts/fraunces": "^0.4.1",
+    "@expo-google-fonts/fredoka": "^0.4.1",
+    "@expo-google-fonts/space-grotesk": "^0.4.1",
+    "@expo/vector-icons": "^15.0.3",
+    "@miblanchard/react-native-slider": "^2.6.0",
     "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-navigation/native": "7.1.33",
     "babel-preset-expo": "~54.0.10",
     "expo": "~54.0.0",
     "expo-constants": "~18.0.13",
+    "expo-font": "~14.0.11",
     "expo-linking": "~8.0.11",
     "expo-router": "~6.0.23",
     "expo-status-bar": "~3.0.9",
@@ -42,12 +52,14 @@
   "jest": {
     "preset": "jest-expo",
     "moduleNameMapper": {
+      "^@/secrets$": "<rootDir>/__tests__/helpers/secrets.stub.ts",
       "^@/(.*)$": "<rootDir>/$1"
     },
     "testPathIgnorePatterns": [
       "/node_modules/",
       "/ios/",
-      "/android/"
+      "/android/",
+      "/__tests__/helpers/"
     ]
   }
 }

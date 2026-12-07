@@ -5,19 +5,29 @@ module.exports = {
   presets: [require('nativewind/preset')],
   theme: {
     extend: {
+      // Every color follows the active theme: values come from CSS variables
+      // set by theme/ThemeRoot.tsx from theme/themes.ts. Add new colors there.
       colors: {
-        background: '#0D0D0D',    // near black
-        surface: '#1A1A1A',       // dark grey
-        surfaceAlt: '#262626',    // medium grey
-        primary: '#06B6D4',       // cyan-500
-        primaryDark: '#0891B2',   // cyan-600
-        accent: '#2DD4BF',        // teal-400
-        textPrimary: '#F5F5F5',   // near white
-        textSecondary: '#A3A3A3', // neutral-400
-        textMuted: '#737373',     // neutral-500
-        danger: '#EF4444',        // red-500
-        success: '#10B981',       // emerald-500
-        border: '#2A2A2A',        // dark border
+        background: 'rgb(var(--color-background) / <alpha-value>)',
+        surface: 'rgb(var(--color-surface) / <alpha-value>)',
+        surfaceAlt: 'rgb(var(--color-surfaceAlt) / <alpha-value>)',
+        tabBar: 'rgb(var(--color-tabBar) / <alpha-value>)',
+        border: 'rgb(var(--color-border) / <alpha-value>)',
+        primary: 'rgb(var(--color-primary) / <alpha-value>)',
+        primaryDark: 'rgb(var(--color-primaryDark) / <alpha-value>)',
+        onPrimary: 'rgb(var(--color-onPrimary) / <alpha-value>)',
+        accent: 'rgb(var(--color-accent) / <alpha-value>)',
+        onAccent: 'rgb(var(--color-onAccent) / <alpha-value>)',
+        link: 'rgb(var(--color-link) / <alpha-value>)',
+        textPrimary: 'rgb(var(--color-textPrimary) / <alpha-value>)',
+        textSecondary: 'rgb(var(--color-textSecondary) / <alpha-value>)',
+        textMuted: 'rgb(var(--color-textMuted) / <alpha-value>)',
+        danger: 'rgb(var(--color-danger) / <alpha-value>)',
+        success: 'rgb(var(--color-success) / <alpha-value>)',
+        warning: 'rgb(var(--color-warning) / <alpha-value>)',
+        weightLight: 'rgb(var(--color-weightLight) / <alpha-value>)',
+        weightMedium: 'rgb(var(--color-weightMedium) / <alpha-value>)',
+        weightHeavy: 'rgb(var(--color-weightHeavy) / <alpha-value>)',
       },
     },
   },

@@ -248,3 +248,70 @@ describe('filterGames', () => {
     expect(filterGames([game()], {}, { ...anyFilters, playerCount: 10 })).toEqual([]);
   });
 });
+
+describe('filterGames: v1.1 rules', () => {
+  const ids = (games: GameEntry[]) => games.map((g) => g.bggId);
+  const withExp = { ...anyFilters, includeExpansions: true };
+
+  it('mechanism filter keeps games with any selected mechanism; empty means any', () => {
+    const games = [
+      game({ bggId: 'a', mechanisms: ['Dice Rolling', 'Drafting'] }),
+      game({ bggId: 'b', mechanisms: ['Worker Placement'] }),
+      game({ bggId: 'c' }), // old cache entry with no mechanisms
+    ];
+    expect(ids(filterGames(games, {}, { ...anyFilters, mechanismFilter: ['Drafting'] }))).toEqual(['a']);
+    expect(
+      ids(filterGames(games, {}, { ...anyFilters, mechanismFilter: ['Drafting', 'Worker Placement'] }))
+    ).toEqual(['a', 'b']);
+    expect(ids(filterGames(games, {}, { ...anyFilters, mechanismFilter: [] }))).toEqual(['a', 'b', 'c']);
+  });
+
+  it('widens a base game\'s player range with its owned expansions', () => {
+    const games = [
+      game({ bggId: 'base', minPlayers: 3, maxPlayers: 4, expansionIds: ['ext', 'notOwned'] }),
+      game({ bggId: 'ext', isExpansion: true, parentGameId: 'base', minPlayers: 5, maxPlayers: 6 }),
+    ];
+    expect(ids(filterGames(games, {}, { ...anyFilters, playerCount: 6 }))).toEqual(['base']);
+    expect(ids(filterGames(games, {}, { ...anyFilters, playerCount: 2 }))).toEqual([]);
+  });
+
+  it('a disabled owned expansion still widens the range (as in v1.1)', () => {
+    const games = [
+      game({ bggId: 'base', maxPlayers: 4, expansionIds: ['ext'] }),
+      game({ bggId: 'ext', isExpansion: true, parentGameId: 'base', minPlayers: 5, maxPlayers: 6, enabled: false }),
+    ];
+    expect(ids(filterGames(games, {}, { ...anyFilters, playerCount: 6 }))).toEqual(['base']);
+  });
+
+  it('never rolls a player count extension on its own, even with includeExpansions', () => {
+    const games = [
+      game({ bggId: 'base', maxPlayers: 4, expansionIds: ['ext', 'big'] }),
+      game({ bggId: 'ext', isExpansion: true, parentGameId: 'base', minPlayers: 5, maxPlayers: 6 }),
+      game({ bggId: 'big', isExpansion: true, parentGameId: 'base', minPlayers: 2, maxPlayers: 4 }),
+    ];
+    expect(ids(filterGames(games, {}, withExp))).toEqual(['base', 'big']);
+  });
+
+  it('finds the parent through expansionIds when parentGameId is not in the collection', () => {
+    const games = [
+      game({ bggId: 'base', maxPlayers: 4, expansionIds: ['ext'] }),
+      game({ bggId: 'ext', isExpansion: true, parentGameId: undefined, minPlayers: 5, maxPlayers: 6 }),
+    ];
+    expect(ids(filterGames(games, {}, withExp))).toEqual(['base']);
+  });
+
+  it('never rolls an expansion of an expansion', () => {
+    const games = [
+      game({ bggId: 'base', expansionIds: ['exp'] }),
+      game({ bggId: 'exp', isExpansion: true, parentGameId: 'base', expansionIds: ['expexp'] }),
+      game({ bggId: 'expexp', isExpansion: true, parentGameId: 'exp' }),
+    ];
+    expect(ids(filterGames(games, {}, withExp))).toEqual(['base', 'exp']);
+  });
+
+  it('rolls an expansion whose parent is unknown when includeExpansions is set', () => {
+    const games = [game({ bggId: 'orphan', isExpansion: true, parentGameId: 'missing' })];
+    expect(ids(filterGames(games, {}, withExp))).toEqual(['orphan']);
+    expect(ids(filterGames(games, {}, anyFilters))).toEqual([]);
+  });
+});

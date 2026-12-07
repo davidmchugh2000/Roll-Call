@@ -4,24 +4,38 @@ import {
   Text,
   FlatList,
   TouchableOpacity,
-  Switch,
   TextInput,
   Alert,
-  ActivityIndicator,
   Image,
   Modal,
   ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { searchGames, fetchThingDetails, mergeCollectionWithDetails } from '@/services/bggApi';
-import type { GameEntry, GamePref } from '@/types/bgg';
+import { complexityLabel } from '@/services/xmlParser';
+import type { GameEntry, GamePref, ComplexityLabel } from '@/types/bgg';
+import { useAppTheme } from '@/theme/useAppTheme';
+import { Heading, chipShape, controlShape, primaryButtonShape } from '@/components/Themed';
 
 const COMPLEXITY_ORDER = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
 type SortKey = 'name' | 'complexity' | 'players' | 'time';
+
+function ToggleSwitch({ value, onValueChange }: { value: boolean; onValueChange: () => void }) {
+  const theme = useAppTheme();
+  return (
+    <TouchableOpacity onPress={onValueChange} activeOpacity={0.8}
+      style={{ width: 42, height: 24, borderRadius: 12, backgroundColor: value ? theme.colors.primary : theme.colors.surfaceAlt, justifyContent: 'center', paddingHorizontal: 2 }}
+    >
+      <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: theme.colors.knob, alignSelf: value ? 'flex-end' : 'flex-start' }} />
+    </TouchableOpacity>
+  );
+}
 
 function thumbUri(url: string): string {
   if (!url) return '';
@@ -35,25 +49,25 @@ function formatPlayers(min: number, max: number): string {
 }
 
 export default function CollectionScreen() {
+  const theme = useAppTheme();
   const router = useRouter();
   const bggUsername = useSettingsStore((s) => s.bggUsername);
   const games = useCollectionStore((s) => s.games);
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
   const toggleGame = useCollectionStore((s) => s.toggleGame);
-  const addGame = useCollectionStore((s) => s.addGame);
+  const setEnabledForAll = useCollectionStore((s) => s.setEnabledForAll);
+  const addCustomGame = useCollectionStore((s) => s.addCustomGame);
   const gamePrefs = useCollectionStore((s) => s.gamePrefs);
 
   const [search, setSearch] = useState('');
-  const [showExpansions, setShowExpansions] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [showAddModal, setShowAddModal] = useState(false);
 
   const grouped = useMemo(() => {
     const filtered = games.filter((g) => {
       const matchesSearch = g.title.toLowerCase().includes(search.toLowerCase());
-      const matchesType = showExpansions ? true : !g.isExpansion;
-      return matchesSearch && matchesType;
+      return matchesSearch && !g.isExpansion;
     });
 
     const baseGames = filtered.filter((g) => !g.isExpansion);
@@ -89,7 +103,7 @@ export default function CollectionScreen() {
       base,
       expansions: expansionMap.get(base.bggId) ?? [],
     }));
-  }, [games, search, showExpansions, sortKey]);
+  }, [games, search, sortKey]);
 
   const handleRefresh = () => {
     if (bggUsername) syncCollection(bggUsername, true);
@@ -103,33 +117,34 @@ export default function CollectionScreen() {
       {/* Header */}
       <View className="px-4 pt-6 pb-3">
         <View className="flex-row items-center justify-between mb-1">
-          <Text className="text-textPrimary text-2xl font-bold">Collection</Text>
+          <Heading className="text-textPrimary text-2xl">Collection</Heading>
           <View className="flex-row items-center" style={{ gap: 12 }}>
             <TouchableOpacity
               onPress={() => setShowAddModal(true)}
               className="bg-primary rounded-full items-center justify-center"
               style={{ width: 28, height: 28 }}
             >
-              <Text className="text-black font-bold text-lg leading-none">+</Text>
+              <Text className="text-onPrimary font-bold text-lg leading-none">+</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={handleRefresh} disabled={fetchStatus === 'loading'}>
               {fetchStatus === 'loading' ? (
-                <ActivityIndicator color="#06B6D4" size="small" />
+                <ActivityIndicator color={theme.colors.primary} size="small" />
               ) : (
-                <Text className="text-primary text-sm font-semibold">Refresh</Text>
+                <Text className="text-link text-sm font-semibold">Refresh</Text>
               )}
             </TouchableOpacity>
           </View>
         </View>
         <Text className="text-textMuted text-xs mb-4">
-          {enabledCount} of {ownedCount} games active · Tap a game to manage it
+          {enabledCount} of {ownedCount} games active
         </Text>
 
         {/* Search bar */}
         <TextInput
-          className="bg-surface text-textPrimary rounded-xl px-4 py-3 mb-3 border border-border"
+          className="bg-surface text-textPrimary px-4 py-3 mb-3 border-border"
+          style={controlShape(theme)}
           placeholder="Search games…"
-          placeholderTextColor="#737373"
+          placeholderTextColor={theme.colors.textMuted}
           value={search}
           onChangeText={setSearch}
         />
@@ -140,13 +155,14 @@ export default function CollectionScreen() {
             <TouchableOpacity
               key={key}
               onPress={() => setSortKey(key)}
-              className={`px-3 py-1 rounded-full border ${
-                sortKey === key ? 'bg-primary border-primary' : 'bg-background border-border'
+              className={`px-3 py-1 ${
+                sortKey === key ? 'bg-primary border-strong' : 'bg-background border-border'
               }`}
+              style={chipShape(theme)}
             >
               <Text
                 className={`text-xs font-semibold ${
-                  sortKey === key ? 'text-black' : 'text-textSecondary'
+                  sortKey === key ? 'text-onPrimary' : 'text-textSecondary'
                 }`}
               >
                 {key === 'name' ? 'A–Z' : key === 'complexity' ? 'Weight' : key === 'players' ? 'Players' : 'Time'}
@@ -155,14 +171,12 @@ export default function CollectionScreen() {
           ))}
         </View>
 
-        {/* Expansions toggle */}
+        {/* All on/off */}
         <View className="flex-row items-center justify-between">
-          <Text className="text-textSecondary text-sm">Show expansions</Text>
-          <Switch
-            value={showExpansions}
-            onValueChange={setShowExpansions}
-            trackColor={{ false: '#262626', true: '#06B6D4' }}
-            thumbColor="#fff"
+          <Text className="text-textSecondary text-sm">Enable all</Text>
+          <ToggleSwitch
+            value={enabledCount === ownedCount && ownedCount > 0}
+            onValueChange={() => setEnabledForAll(enabledCount < ownedCount)}
           />
         </View>
       </View>
@@ -194,82 +208,95 @@ export default function CollectionScreen() {
         )}
       />
 
-      {/* Add Game Modal */}
-      <AddGameModal
+      {/* Add Custom Game Modal */}
+      <AddCustomGameModal
         visible={showAddModal}
         onClose={() => setShowAddModal(false)}
         onAdd={(game) => {
-          addGame(game);
+          addCustomGame(game);
           setShowAddModal(false);
         }}
-        existingIds={new Set(games.map((g) => g.bggId))}
       />
     </SafeAreaView>
   );
 }
 
-function AddGameModal({
+const COMPLEXITY_OPTIONS: { label: string; weight: number }[] = [
+  { label: 'Unknown', weight: 0 },
+  { label: 'Light', weight: 1.5 },
+  { label: 'Medium Light', weight: 2.25 },
+  { label: 'Medium', weight: 2.8 },
+  { label: 'Medium Heavy', weight: 3.5 },
+  { label: 'Heavy', weight: 4.2 },
+];
+
+function AddCustomGameModal({
   visible,
   onClose,
   onAdd,
-  existingIds,
 }: {
   visible: boolean;
   onClose: () => void;
   onAdd: (game: GameEntry) => void;
-  existingIds: Set<string>;
 }) {
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<{ id: string; name: string; year: string }[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [adding, setAdding] = useState<string | null>(null);
+  const theme = useAppTheme();
+  const [title, setTitle] = useState('');
+  const [minPlayers, setMinPlayers] = useState('1');
+  const [maxPlayers, setMaxPlayers] = useState('4');
+  const [minPlaytime, setMinPlaytime] = useState('');
+  const [maxPlaytime, setMaxPlaytime] = useState('');
+  const [complexityIndex, setComplexityIndex] = useState(0);
 
-  const handleSearch = async () => {
-    if (!query.trim()) return;
-    setSearching(true);
-    try {
-      const res = await searchGames(query.trim());
-      setResults(res);
-    } catch {
-      Alert.alert('Search failed', 'Could not search BGG. Please try again.');
-    } finally {
-      setSearching(false);
+  const handleSave = () => {
+    const trimmed = title.trim();
+    if (!trimmed) {
+      Alert.alert('Title required', 'Please enter a game title.');
+      return;
     }
-  };
+    const minP = Math.max(1, parseInt(minPlayers, 10) || 1);
+    const maxP = Math.max(minP, parseInt(maxPlayers, 10) || minP);
+    const minT = parseInt(minPlaytime, 10) || 0;
+    const maxT = Math.max(minT, parseInt(maxPlaytime, 10) || minT);
+    const weight = COMPLEXITY_OPTIONS[complexityIndex].weight;
+    const label: ComplexityLabel = weight > 0 ? complexityLabel(weight) : 'Light';
 
-  const handleAdd = async (id: string, name: string) => {
-    setAdding(id);
-    try {
-      const details = await fetchThingDetails([id]);
-      const merged = mergeCollectionWithDetails(
-        [{
-          objectid: id,
-          subtype: 'boardgame',
-          name,
-          yearpublished: '0',
-          thumbnail: '',
-          image: '',
-          minplayers: '1',
-          maxplayers: '1',
-          minplaytime: '0',
-          maxplaytime: '0',
-          averageweight: '0',
-          own: true,
-        }],
-        details,
-        'own'
-      );
-      if (merged.length > 0) onAdd(merged[0]);
-    } catch {
-      Alert.alert('Error', 'Could not fetch game details.');
-    } finally {
-      setAdding(null);
-    }
+    const game: GameEntry = {
+      bggId: `custom-${Date.now()}`,
+      title: trimmed,
+      thumbnail: '',
+      image: '',
+      minPlayers: minP,
+      maxPlayers: maxP,
+      minPlaytime: minT,
+      maxPlaytime: maxT,
+      averageWeight: weight,
+      complexityLabel: label,
+      playerPollData: [],
+      yearPublished: 0,
+      description: '',
+      isExpansion: false,
+      expansionIds: [],
+      mechanisms: [],
+      enabled: true,
+      source: 'custom',
+    };
+    onAdd(game);
+    // Reset form
+    setTitle('');
+    setMinPlayers('1');
+    setMaxPlayers('4');
+    setMinPlaytime('');
+    setMaxPlaytime('');
+    setComplexityIndex(0);
   };
 
   const handleClose = () => {
-    setQuery('');
-    setResults([]);
+    setTitle('');
+    setMinPlayers('1');
+    setMaxPlayers('4');
+    setMinPlaytime('');
+    setMaxPlaytime('');
+    setComplexityIndex(0);
     onClose();
   };
 
@@ -281,73 +308,119 @@ function AddGameModal({
       onRequestClose={handleClose}
     >
       <SafeAreaView className="flex-1 bg-background">
-        <View className="px-4 pt-4 pb-3 flex-row items-center justify-between">
-          <Text className="text-textPrimary text-xl font-bold">Add Game</Text>
-          <TouchableOpacity onPress={handleClose}>
-            <Text className="text-primary text-sm font-semibold">Done</Text>
-          </TouchableOpacity>
-        </View>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={{ flex: 1 }}
+        >
+          <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+            <View className="px-4 pt-4 pb-3 flex-row items-center justify-between">
+              <Text className="text-textPrimary text-xl font-bold">Add Custom Game</Text>
+              <TouchableOpacity onPress={handleClose}>
+                <Text className="text-textMuted text-sm font-semibold">Cancel</Text>
+              </TouchableOpacity>
+            </View>
 
-        <View className="px-4 flex-row mb-4" style={{ gap: 8 }}>
-          <TextInput
-            className="flex-1 bg-surface text-textPrimary rounded-xl px-4 py-3 border border-border"
-            placeholder="Search BGG…"
-            placeholderTextColor="#737373"
-            value={query}
-            onChangeText={setQuery}
-            onSubmitEditing={handleSearch}
-            returnKeyType="search"
-            autoFocus
-          />
-          <TouchableOpacity
-            className="bg-primary rounded-xl px-4 py-3 justify-center"
-            onPress={handleSearch}
-            disabled={searching}
-          >
-            {searching ? (
-              <ActivityIndicator color="#000" size="small" />
-            ) : (
-              <Text className="text-black font-semibold">Search</Text>
-            )}
-          </TouchableOpacity>
-        </View>
+            <View className="px-4">
+              {/* Title */}
+              <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">Title</Text>
+              <TextInput
+                className="bg-surface text-textPrimary px-4 py-3 border-border mb-4"
+                style={controlShape(theme)}
+                placeholder="Game title"
+                placeholderTextColor={theme.colors.textMuted}
+                value={title}
+                onChangeText={setTitle}
+                autoFocus
+              />
 
-        <FlatList
-          data={results}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
-          renderItem={({ item }) => {
-            const already = existingIds.has(item.id);
-            return (
-              <View className="bg-surface rounded-xl px-4 py-3 mb-2 flex-row items-center border border-border">
-                <View className="flex-1 mr-3">
-                  <Text className="text-textPrimary font-semibold" numberOfLines={2}>{item.name}</Text>
-                  {item.year ? <Text className="text-textMuted text-xs mt-0.5">{item.year}</Text> : null}
+              {/* Players */}
+              <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">Players</Text>
+              <View className="flex-row mb-4" style={{ gap: 12 }}>
+                <View className="flex-1">
+                  <Text className="text-textSecondary text-xs mb-1">Min</Text>
+                  <TextInput
+                    className="bg-surface text-textPrimary px-4 py-3 border-border"
+                    style={controlShape(theme)}
+                    placeholder="1"
+                    placeholderTextColor={theme.colors.textMuted}
+                    value={minPlayers}
+                    onChangeText={setMinPlayers}
+                    keyboardType="number-pad"
+                  />
                 </View>
-                {already ? (
-                  <Text className="text-textMuted text-xs">In library</Text>
-                ) : (
-                  <TouchableOpacity
-                    className="bg-primary rounded-full px-3 py-1"
-                    onPress={() => handleAdd(item.id, item.name)}
-                    disabled={adding === item.id}
-                  >
-                    {adding === item.id ? (
-                      <ActivityIndicator color="#000" size="small" />
-                    ) : (
-                      <Text className="text-black font-semibold text-sm">Add</Text>
-                    )}
-                  </TouchableOpacity>
-                )}
+                <View className="flex-1">
+                  <Text className="text-textSecondary text-xs mb-1">Max</Text>
+                  <TextInput
+                    className="bg-surface text-textPrimary px-4 py-3 border-border"
+                    style={controlShape(theme)}
+                    placeholder="4"
+                    placeholderTextColor={theme.colors.textMuted}
+                    value={maxPlayers}
+                    onChangeText={setMaxPlayers}
+                    keyboardType="number-pad"
+                  />
+                </View>
               </View>
-            );
-          }}
-          ListEmptyComponent={
-            !searching && results.length === 0 && query.length > 0 ? (
-              <Text className="text-textMuted text-center mt-8">No results. Try a different search.</Text>
-            ) : null
-          }
-        />
+
+              {/* Playtime */}
+              <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">Playtime (min)</Text>
+              <View className="flex-row mb-4" style={{ gap: 12 }}>
+                <View className="flex-1">
+                  <Text className="text-textSecondary text-xs mb-1">Min</Text>
+                  <TextInput
+                    className="bg-surface text-textPrimary px-4 py-3 border-border"
+                    style={controlShape(theme)}
+                    placeholder="30"
+                    placeholderTextColor={theme.colors.textMuted}
+                    value={minPlaytime}
+                    onChangeText={setMinPlaytime}
+                    keyboardType="number-pad"
+                  />
+                </View>
+                <View className="flex-1">
+                  <Text className="text-textSecondary text-xs mb-1">Max</Text>
+                  <TextInput
+                    className="bg-surface text-textPrimary px-4 py-3 border-border"
+                    style={controlShape(theme)}
+                    placeholder="60"
+                    placeholderTextColor={theme.colors.textMuted}
+                    value={maxPlaytime}
+                    onChangeText={setMaxPlaytime}
+                    keyboardType="number-pad"
+                  />
+                </View>
+              </View>
+
+              {/* Complexity */}
+              <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">Complexity</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 24 }}>
+                {COMPLEXITY_OPTIONS.map((opt, i) => (
+                  <TouchableOpacity
+                    key={opt.label}
+                    onPress={() => setComplexityIndex(i)}
+                    style={{
+                      paddingHorizontal: 12, paddingVertical: 6, ...chipShape(theme),
+                      backgroundColor: complexityIndex === i ? theme.colors.primary : 'transparent',
+                      borderColor: complexityIndex === i ? theme.colors.strong : theme.colors.border,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: complexityIndex === i ? theme.colors.onPrimary : theme.colors.textSecondary }}>
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <TouchableOpacity
+                className="bg-primary py-4 items-center"
+                style={primaryButtonShape(theme)}
+                onPress={handleSave}
+              >
+                <Text className="text-onPrimary font-bold text-base">Add to Collection</Text>
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
   );
@@ -414,6 +487,7 @@ function GameRow({
   expansionsOpen?: boolean;
   isExpansion?: boolean;
 }) {
+  const theme = useAppTheme();
   const uri = thumbUri(game.thumbnail);
   const prefCounts = pref?.preferredPlayerCounts ??
     (pref?.preferredPlayerCount != null ? [pref.preferredPlayerCount] : null);
@@ -422,13 +496,12 @@ function GameRow({
   return (
     <View
       style={{
-        backgroundColor: '#1A1A1A',
-        borderRadius: 12,
+        backgroundColor: theme.colors.surface,
+        ...controlShape(theme),
         marginBottom: 4,
         flexDirection: 'row',
         alignItems: 'center',
-        borderWidth: 1,
-        borderColor: '#2A2A2A',
+        borderColor: theme.colors.border,
         overflow: 'hidden',
         opacity: game.enabled ? 1 : 0.5,
       }}
@@ -442,7 +515,7 @@ function GameRow({
         {uri ? (
           <Image source={{ uri }} style={{ width: 64, height: 64 }} resizeMode="cover" />
         ) : (
-          <View style={{ width: 64, height: 64, backgroundColor: '#262626', alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 64, height: 64, backgroundColor: theme.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ fontSize: 24 }}>🎲</Text>
           </View>
         )}
@@ -458,10 +531,11 @@ function GameRow({
             {pref?.preferredPlaytime != null ? ` · ★${pref.preferredPlaytime}m` : ''}
             {pref?.manualWeight != null ? ` · w${pref.manualWeight.toFixed(1)}` : ''}
             {isExpansion ? ' · Expansion' : ''}
+            {game.source === 'custom' ? ' · Custom' : ''}
           </Text>
           {expansionCount > 0 && (
             <TouchableOpacity onPress={onExpandPress} style={{ marginTop: 3 }}>
-              <Text className="text-primary text-xs">
+              <Text className="text-link text-xs">
                 {expansionCount} expansion{expansionCount > 1 ? 's' : ''} {expansionsOpen ? '▲' : '▼'}
               </Text>
             </TouchableOpacity>
@@ -470,18 +544,13 @@ function GameRow({
 
         {/* Prefs indicator dot */}
         {hasPref && (
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#06B6D4', marginRight: 8 }} />
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.primary, marginRight: 8 }} />
         )}
       </TouchableOpacity>
 
-      {/* Switch — stays outside touchable */}
+      {/* Toggle — stays outside touchable */}
       <View style={{ paddingRight: 12 }}>
-        <Switch
-          value={game.enabled}
-          onValueChange={() => onToggle(game.bggId)}
-          trackColor={{ false: '#262626', true: '#06B6D4' }}
-          thumbColor="#fff"
-        />
+        <ToggleSwitch value={game.enabled} onValueChange={() => onToggle(game.bggId)} />
       </View>
     </View>
   );
