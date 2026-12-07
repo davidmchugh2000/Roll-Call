@@ -24,22 +24,28 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] The page still feels uncluttered in every theme
 
 ## Game page: Players card
-- [ ] One "Players" card replaces the old Players / Best with / Recommended chips; "Best 3–4" sits on the right of its header (Wingspan)
-- [ ] One small chip per count in the box: filled = best, outlined = good, faded = not recommended or too few votes; the legend line under them reads "Filled = best · outlined = good · faded = not recommended"
-- [ ] Codenames (2–8) reads "Best 4, 6 or 8" with 2 and 3 faded; an "8+" chip appears only when voters like 8+
-- [ ] A party game with a huge box range (e.g. Telestrations 4–12, or one up to 99) ends in one "N+" chip instead of a long row
-- [ ] A custom game shows its range as outlined chips, no "Best" text and no legend; a game with no player numbers shows no card
-- [ ] The chips stay readable in every theme, faded ones included; VoiceOver/TalkBack reads the card as one sentence ("2 to 8 players. Best with 4, 6 or 8. …")
+- [ ] One "Players" card replaces the old Players / Best with / Recommended chips; header "Players · 1–5" on the left, "Best 3–4" on the right (Wingspan)
+- [ ] One column per count: yes votes grow up from a short line (best solid, recommended outlined on top), not-recommended votes hang below the line in red; a count's bars match BGG's poll page roughly (all counts on one scale, the busiest count fills the height)
+- [ ] Best counts have a tinted column and a bold number; not-recommended counts (more no than yes) have their number struck through; counts with under 5 votes are faded
+- [ ] Codenames (2–8) reads "Best 4, 6 or 8", 2 and 3 struck through with long red bars; an "8+" column appears only when voters like 8+
+- [ ] The legend under the bars reads "Best · Good · Not recommended (below the line)" and wraps rather than being cut off on a narrow phone (iPhone SE)
+- [ ] A party game with a huge box range (e.g. Telestrations 4–12, or one up to 99) ends in one "N+" column instead of a long row, and the columns still fit the card
+- [ ] A searched game viewed before this update (cached details without the raw poll) shows full-height bars: solid for best, outlined for good, the rest faded, no red and no "below the line" in the legend; once the cached details are refetched (after a week) it shows real bars
+- [ ] A custom game shows only "Players · 2–5", no bars, no "Best" and no legend; a game with no player numbers shows no card
+- [ ] The red reads as "bad" in every theme, and is told apart from Pop's orange-red primary by direction (below the line)
+- [ ] VoiceOver/TalkBack reads the card as one sentence ("2 to 8 players. Best with 4, 6 or 8. Recommended with 4 to 8+. Not recommended with 2 to 3.")
 
 ## Game page: Complexity sheet
 - [ ] The Complexity chip has a small chevron; tapping it slides a sheet up from the bottom; Done, tapping the dimmed area and Android back all close it
-- [ ] The title reads e.g. "Complexity · Wingspan · 2.45 of 5 · Medium Light" and wraps instead of being cut off
-- [ ] The curve (thin bars) peaks on the light side with a tail to 5; this game's bar and line are in the accent color with its name above
-- [ ] Up to 5 of your games show as dots under the curve (your best-ranked ones); labels never overlap (one is dropped instead); a game you rated yourself in preferences has a hollow dot and "your rating"
-- [ ] The sentence reads e.g. "Heavier than 4 of your 10 games. Closest on your shelf: Catan and Pandemic."; with no games of your own the sheet shows just the curve and this game
-- [ ] The caption says the curve is an estimate until scripts/build-weight-curve.js has been rerun with real BGG data; afterwards "Curve: about 5,000 top-ranked BGG games."
-- [ ] Axis labels "1 Light", "3", "5 Heavy" line up under the bars; everything follows the theme (try Daylight and Dungeon)
-- [ ] With VoiceOver/TalkBack the chip says "Complexity Medium Light, 2.5 of 5. Show how it compares"
+- [ ] A grab handle, the title "Complexity" and under it e.g. "Wingspan · 2.45 of 5 · Medium Light"
+- [ ] "EFFORT TO LEARN" top left; the ramp rises slowly then steeply from left to right, its area a faint fill under a stronger line, with no visible gaps or steps between the thin columns
+- [ ] Dashed lines at weight 2 and 3.5; under the line "Light / quick teach", "Medium / one rules read", "Heavy / an evening to learn", the band this game is in a little brighter
+- [ ] This game is an accent-colored point on the ramp with "Wingspan 2.45" above it on an accent line; for a heavy game (e.g. Mage Knight 4.3) the label moves beside the point and stays inside the chart
+- [ ] Up to 5 of your games (best-ranked ones) are dots on the ramp; labels never overlap each other, the dots or the ramp line (a crowded label is dropped, its dot stays); labels stacked higher have a thin line down to their dot; a game you rated yourself says "your rating" under its name
+- [ ] The sentence reads e.g. "A small step up from Catan. Terraforming Mars is a much bigger climb." with the names in bold; the heaviest game on your shelf says "Nothing on your shelf is heavier."; the lightest "Lighter than anything on your shelf."; with no games of your own it reads e.g. "Medium: one rules read."
+- [ ] The footnote reads "Each point of BGG weight feels like more work than the last, so the curve gets steeper. Dots: your 5 most popular games."
+- [ ] Everything follows the theme (try Daylight and Dungeon); on a narrow phone (iPhone SE) the band words wrap rather than overlap
+- [ ] With VoiceOver/TalkBack the chip says "Complexity Medium Light, 2.5 of 5. Show how it compares"; the chart reads one summary ("Effort to learn rises steeply with BGG complexity. Wingspan sits at 2.45, low on the curve: one rules read. Your games: …")
 
 ## Deals
 - [ ] The Deals section loads prices in your region and currency (check the flag and currency symbol)
