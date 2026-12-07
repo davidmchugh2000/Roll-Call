@@ -58,6 +58,17 @@ Everything in the search and deals feature has been tested in Jest (Node, mocked
 | Keyboard behaviour: `keyboardShouldPersistTaps`, dismiss on drag, tapping a result | Guess. | One tap opens the game while the keyboard is up. |
 | Online "Search all of BGG" | Existing. 8 s, no retry. | Airplane mode shows "Couldn't reach BGG" with a working Retry. |
 
+## Themes
+
+| Item | Status | What to look for |
+| --- | --- | --- |
+| Theme colors via NativeWind `vars()` on the root view | Fact on web (screenshots of all five themes); guess on iOS/Android. | Switching theme in Settings › Appearance repaints every tab, the game page, the catalog page and the Mechanism modal at once. Nothing stays cyan-on-black. |
+| Saved theme on restart | Fact in tests (AsyncStorage). | Pick Tabletop, kill the app, reopen: it opens in Tabletop with no flash of Midnight. |
+| Match system | Guess on device. | With Match system picked, switching the phone between light and dark mode flips Daylight/Midnight. |
+| Heading fonts (Space Grotesk, Fraunces, Fredoka, Cinzel) | Fact on web; guess on device. | Screen titles use the theme's font; if a font fails it falls back to the system font, not blank text. |
+| Meeple Pop hard shadow (`boxShadow`) | Guess, needs the new architecture (Expo 54 default). | Cards and the Roll button show a solid offset shadow on both platforms. |
+| Status bar text | Guess. | Dark text on Daylight and Meeple Pop, light text on the dark themes. |
+
 ## Not covered anywhere
 
 - iOS and Android layout, dark theme contrast, safe areas, long names wrapping.
