@@ -9,11 +9,13 @@ import {
   getCatalogDetails,
   getCachedCatalogDetails,
   isCatalogDetails,
+  cleanPlayerPoll,
   CatalogDetailsError,
   FETCH_TIMEOUT_MS,
 } from '@/services/catalogDetails';
 import { fetchThingDetails } from '@/services/bggApi';
 import { thingItem } from './helpers/fixtures';
+import type { BGGThingItem } from '@/types/bgg';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -206,9 +208,46 @@ describe('isCatalogDetails', () => {
   it('accepts real details and rejects other shapes', () => {
     const good = toCatalogDetails(thingItem('5'));
     expect(isCatalogDetails(good)).toBe(true);
-    for (const bad of [null, 'x', [], {}, { ...good, bestWith: null }, { ...good, year: '2020' }, { ...good, name: 5 }]) {
+    for (const bad of [null, 'x', [], {}, { ...good, bestWith: null }, { ...good, year: '2020' }, { ...good, name: 5 }, { ...good, playerPollData: 'x' }]) {
       expect(isCatalogDetails(bad)).toBe(false);
     }
+  });
+
+  it('accepts details cached before the raw poll was kept', () => {
+    const { playerPollData: _poll, ...old } = toCatalogDetails(thingItem('5'));
+    expect(isCatalogDetails(old)).toBe(true);
+  });
+});
+
+describe('raw player poll in details', () => {
+  it('keeps the vote counts for the player count bars', () => {
+    const d = toCatalogDetails(
+      thingItem('266192', {
+        playerPollData: [
+          { numPlayers: '1', best: 120, recommended: 640, notRecommended: 400 },
+          { numPlayers: '3', best: 1240, recommended: 600, notRecommended: 60 },
+        ],
+      })
+    );
+    expect(d.playerPollData).toEqual([
+      { numPlayers: '1', best: 120, recommended: 640, notRecommended: 400 },
+      { numPlayers: '3', best: 1240, recommended: 600, notRecommended: 60 },
+    ]);
+    expect(d.bestWith).toEqual(['3']);
+  });
+
+  it('drops broken entries and copes with no poll', () => {
+    const broken = [
+      { numPlayers: ' 2 ', best: 5, recommended: 1.7, notRecommended: 0 },
+      { numPlayers: '', best: 1, recommended: 1, notRecommended: 1 },
+      { numPlayers: '3', best: -1, recommended: 1, notRecommended: 1 },
+      { numPlayers: '4', best: NaN, recommended: 1, notRecommended: 1 },
+      { numPlayers: '5', best: '3', recommended: 1, notRecommended: 1 },
+      null,
+    ] as unknown as BGGThingItem['playerPollData'];
+    expect(cleanPlayerPoll(broken)).toEqual([{ numPlayers: '2', best: 5, recommended: 1, notRecommended: 0 }]);
+    expect(cleanPlayerPoll(undefined)).toEqual([]);
+    expect(toCatalogDetails(thingItem('5', { playerPollData: undefined as unknown as BGGThingItem['playerPollData'] })).playerPollData).toEqual([]);
   });
 });
 

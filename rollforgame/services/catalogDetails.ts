@@ -12,6 +12,8 @@ export const DETAILS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_CACHED = 100;
 const MAX_DESCRIPTION = 4000;
 const MAX_NAMES = 6;
+/** BGG's poll stops a little past the box's max; this only guards against junk. */
+const MAX_POLL_ENTRIES = 40;
 /**
  * How long to wait for BGG in total. fetchThingDetails retries for minutes
  * when offline; screens should hear about a failure well before that. A guess.
@@ -44,6 +46,12 @@ export type CatalogDetails = {
   bestWith: string[];
   /** Player counts more voters recommend than not. */
   recommendedWith: string[];
+  /**
+   * The raw "suggested number of players" votes, for the player count bars.
+   * Optional: details cached before it was kept don't have it, and the card
+   * falls back to bestWith / recommendedWith.
+   */
+  playerPollData?: PlayerPollEntry[];
   designers: string[];
   categories: string[];
   mechanics: string[];
@@ -121,6 +129,24 @@ export function playerCountSummary(
   return { bestWith, recommendedWith };
 }
 
+/** Poll entries worth keeping: a player count and three vote counts that are numbers. */
+export function cleanPlayerPoll(poll: unknown): PlayerPollEntry[] {
+  if (!Array.isArray(poll)) return [];
+  const votes = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null);
+  const out: PlayerPollEntry[] = [];
+  for (const p of poll.slice(0, MAX_POLL_ENTRIES)) {
+    if (!p || typeof p !== 'object') continue;
+    const e = p as Record<string, unknown>;
+    const numPlayers = String(e.numPlayers ?? '').trim();
+    const best = votes(e.best);
+    const recommended = votes(e.recommended);
+    const notRecommended = votes(e.notRecommended);
+    if (!numPlayers || best === null || recommended === null || notRecommended === null) continue;
+    out.push({ numPlayers, best, recommended, notRecommended });
+  }
+  return out;
+}
+
 const int = (s: unknown, fallback = 0) => {
   const n = parseInt(String(s ?? ''), 10);
   return Number.isFinite(n) ? n : fallback;
@@ -143,6 +169,7 @@ export function toCatalogDetails(thing: BGGThingItem): CatalogDetails {
   const [minPlayers, maxPlayers] = ordered(count(thing.minplayers), count(thing.maxplayers));
   const [minPlaytime, maxPlaytime] = ordered(count(thing.minplaytime), count(thing.maxplaytime));
   const name = Array.isArray(thing.name) ? thing.name[0] : thing.name;
+  const poll = cleanPlayerPoll(thing.playerPollData);
   return {
     id: String(thing.id),
     name: typeof name === 'string' ? name : '',
@@ -156,7 +183,8 @@ export function toCatalogDetails(thing: BGGThingItem): CatalogDetails {
     weight,
     complexity: weight > 0 ? complexityLabel(weight) : null,
     description: trimText(decodeEntities(typeof thing.description === 'string' ? thing.description : ''), MAX_DESCRIPTION),
-    ...playerCountSummary(Array.isArray(thing.playerPollData) ? thing.playerPollData : []),
+    ...playerCountSummary(poll),
+    playerPollData: poll,
     designers: linkNames('boardgamedesigner'),
     categories: linkNames('boardgamecategory'),
     mechanics: linkNames('boardgamemechanic'),
@@ -176,7 +204,8 @@ export function isCatalogDetails(v: unknown): v is CatalogDetails {
     typeof d.image === 'string' &&
     ['year', 'minPlayers', 'maxPlayers', 'minPlaytime', 'maxPlaytime', 'weight'].every((k) => typeof d[k] === 'number') &&
     ['bestWith', 'recommendedWith', 'designers', 'categories', 'mechanics'].every((k) => Array.isArray(d[k])) &&
-    typeof d.isExpansion === 'boolean'
+    typeof d.isExpansion === 'boolean' &&
+    (d.playerPollData === undefined || Array.isArray(d.playerPollData))
   );
 }
 
