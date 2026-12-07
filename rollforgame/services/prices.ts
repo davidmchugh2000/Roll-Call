@@ -341,18 +341,68 @@ export function offerCount(info: PriceInfo): number {
 
 const STOCK_ORDER: Record<StockStatus, number> = { in_stock: 0, preorder: 1, unknown: 2, out_of_stock: 3 };
 
+/** Which price is the big number on a deal, and what "cheapest" means. */
+export type DealPriceMode = 'withShipping' | 'withoutShipping';
+export const DEFAULT_DEAL_PRICE_MODE: DealPriceMode = 'withShipping';
+
+/** `v` when it is a known mode, else the default (for settings saved by older versions). */
+export function toDealPriceMode(v: unknown): DealPriceMode {
+  return v === 'withShipping' || v === 'withoutShipping' ? v : DEFAULT_DEAL_PRICE_MODE;
+}
+
+/**
+ * The number an offer is ranked and headlined by: the total (product +
+ * shipping + fees) or the product price alone. When the store's shipping is
+ * unknown the total is just the product (plus fees), so both modes agree.
+ */
+export function dealPrice(offer: Pick<PriceOffer, 'total' | 'product'>, mode: DealPriceMode): number {
+  return mode === 'withShipping' ? offer.total : offer.product;
+}
+
+/**
+ * The two lines of price text for a deal row. `main` is the big number in the
+ * chosen mode; `detail` always says what the other mode would show:
+ *   withShipping:    "$38.42"  /  "$13.83 + $24.59 shipping"
+ *   withoutShipping: "$13.83"  /  "$38.42 incl. shipping"
+ * Free shipping reads "Free shipping"; unknown shipping reads "+ shipping"
+ * under a total (it is not in the number) and "shipping unknown" under a
+ * product price.
+ */
+export function dealPriceText(
+  offer: Pick<PriceOffer, 'total' | 'product' | 'shipping'>,
+  mode: DealPriceMode,
+  currency: string,
+  locale?: string
+): { main: string; detail: string } {
+  const fmt = (n: number) => formatPrice(n, currency, locale);
+  const main = fmt(dealPrice(offer, mode));
+  if (offer.shipping === null) return { main, detail: mode === 'withShipping' ? '+ shipping' : 'shipping unknown' };
+  if (offer.shipping === 0) return { main, detail: 'Free shipping' };
+  return {
+    main,
+    detail: mode === 'withShipping' ? `${fmt(offer.product)} + ${fmt(offer.shipping)} shipping` : `${fmt(offer.total)} incl. shipping`,
+  };
+}
+
 /**
  * The best few offers across all editions: editions in the user's languages
  * (or with no language listed) when there are any, then in-stock first, then
  * (when `destination` is given) stores in that country before foreign ones,
- * then cheapest total. Out-of-stock offers only fill up the list when nothing
+ * then cheapest price in `mode` (the total by default, or the product price
+ * alone). Out-of-stock offers only fill up the list when nothing
  * else is left.
  *
  * Product guess: a cheaper foreign store can have worse real-world terms
  * (customs, returns, slower shipping), so a home store wins even when it
  * costs more. See docs/untested-on-phone.md.
  */
-export function bestDeals(info: PriceInfo, languages: string[], limit = 5, destination?: string): Deal[] {
+export function bestDeals(
+  info: PriceInfo,
+  languages: string[],
+  limit = 5,
+  destination?: string,
+  mode: DealPriceMode = DEFAULT_DEAL_PRICE_MODE
+): Deal[] {
   const all: Deal[] = info.items.flatMap((item) =>
     item.offers.map((o) => ({ ...o, itemId: item.id, itemName: item.name, itemUrl: item.url, languages: item.languages }))
   );
@@ -363,7 +413,7 @@ export function bestDeals(info: PriceInfo, languages: string[], limit = 5, desti
   const foreign = (d: Deal) => (home && d.country !== home ? 1 : 0);
   return pool
     .slice()
-    .sort((a, b) => STOCK_ORDER[a.stock] - STOCK_ORDER[b.stock] || foreign(a) - foreign(b) || a.total - b.total)
+    .sort((a, b) => STOCK_ORDER[a.stock] - STOCK_ORDER[b.stock] || foreign(a) - foreign(b) || dealPrice(a, mode) - dealPrice(b, mode))
     .slice(0, limit);
 }
 

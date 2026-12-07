@@ -6,6 +6,9 @@ import {
   stockStatus,
   parsePriceResponse,
   bestDeals,
+  dealPrice,
+  dealPriceText,
+  toDealPriceMode,
   isSvgUrl,
   mainItemUrl,
   formatPrice,
@@ -449,6 +452,101 @@ describe('bestDeals with a destination country', () => {
     const before = JSON.stringify(i);
     bestDeals(i, ['GB'], 5, 'US');
     expect(JSON.stringify(i)).toBe(before);
+  });
+});
+
+describe('deal price modes', () => {
+  // The example from the product owner: $13.83 product + $24.59 shipping.
+  const known = { total: 38.42, product: 13.83, shipping: 24.59 };
+  const free = { total: 20, product: 20, shipping: 0 };
+  const unknown = { total: 20, product: 20, shipping: null };
+  const text = (o: Parameters<typeof dealPriceText>[0], m: 'withShipping' | 'withoutShipping') =>
+    dealPriceText(o, m, 'USD', 'en-US');
+
+  it('headlines the total with shipping and breaks it down underneath', () => {
+    expect(text(known, 'withShipping')).toEqual({ main: '$38.42', detail: '$13.83 + $24.59 shipping' });
+  });
+
+  it('headlines the product price without shipping and shows the total underneath', () => {
+    expect(text(known, 'withoutShipping')).toEqual({ main: '$13.83', detail: '$38.42 incl. shipping' });
+  });
+
+  it('says "Free shipping" in both modes', () => {
+    expect(text(free, 'withShipping')).toEqual({ main: '$20.00', detail: 'Free shipping' });
+    expect(text(free, 'withoutShipping')).toEqual({ main: '$20.00', detail: 'Free shipping' });
+  });
+
+  it('says shipping is missing when it is unknown, in both modes', () => {
+    expect(text(unknown, 'withShipping')).toEqual({ main: '$20.00', detail: '+ shipping' });
+    expect(text(unknown, 'withoutShipping')).toEqual({ main: '$20.00', detail: 'shipping unknown' });
+  });
+
+  it('picks the price for a mode', () => {
+    expect(dealPrice(known, 'withShipping')).toBe(38.42);
+    expect(dealPrice(known, 'withoutShipping')).toBe(13.83);
+  });
+
+  it('reads saved values, falling back to withShipping for anything else', () => {
+    expect(toDealPriceMode('withoutShipping')).toBe('withoutShipping');
+    expect(toDealPriceMode('withShipping')).toBe('withShipping');
+    expect(toDealPriceMode(undefined)).toBe('withShipping');
+    expect(toDealPriceMode('cheap')).toBe('withShipping');
+    expect(toDealPriceMode(null)).toBe('withShipping');
+  });
+
+  describe('sorting', () => {
+    const offer = (n: number, product: number, shipping: number, country = 'US', stock = 'Y') => ({
+      link: `https://boardgameprices.com/item/go?id=${n}`,
+      price: product + shipping,
+      product,
+      shipping,
+      stock,
+      shipping_known: true,
+      country,
+    });
+    const info = (prices: ReturnType<typeof offer>[]) =>
+      parsePriceResponse(
+        {
+          currency: 'USD',
+          sitename: 'BGP',
+          url: 'https://boardgameprices.com',
+          logo: '',
+          items: [{ id: 1, name: 'Catan', url: 'https://boardgameprices.com/item/show/1/catan', external_id: '13', versions: { lang: ['GB'] }, prices }],
+        },
+        '13'
+      );
+    // A: cheap product, dear shipping. B: dear product, free shipping. C: in between.
+    const A = offer(1, 10, 20);
+    const B = offer(2, 25, 0);
+    const C = offer(3, 15, 12);
+    const ids = (i: PriceInfo, mode: 'withShipping' | 'withoutShipping', dest?: string) =>
+      bestDeals(i, ['GB'], 10, dest, mode).map((d) => d.link.slice(-1));
+
+    it('defaults to the total', () => {
+      expect(bestDeals(info([A, B, C]), ['GB'], 10).map((d) => d.link.slice(-1))).toEqual(['2', '3', '1']);
+    });
+
+    it('sorts by total with shipping', () => {
+      expect(ids(info([A, B, C]), 'withShipping')).toEqual(['2', '3', '1']);
+    });
+
+    it('sorts by product price without shipping', () => {
+      expect(ids(info([A, B, C]), 'withoutShipping')).toEqual(['1', '3', '2']);
+    });
+
+    it('still ranks stock and home country ahead of the price in either mode', () => {
+      const oos = offer(4, 1, 0, 'US', 'N');
+      const foreign = offer(5, 5, 0, 'GB');
+      const i = info([oos, foreign, A, B]);
+      expect(ids(i, 'withoutShipping', 'US')).toEqual(['1', '2', '5', '4']);
+      expect(ids(i, 'withShipping', 'US')).toEqual(['2', '1', '5', '4']);
+    });
+
+    it('ranks an unknown-shipping offer by its product price in both modes', () => {
+      const unk = { ...offer(6, 12, 0), shipping_known: false };
+      expect(ids(info([A, B, unk]), 'withShipping')).toEqual(['6', '2', '1']);
+      expect(ids(info([A, B, unk]), 'withoutShipping')).toEqual(['1', '6', '2']);
+    });
   });
 });
 
