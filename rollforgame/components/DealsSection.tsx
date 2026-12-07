@@ -8,6 +8,8 @@ import {
   formatPrice,
   getPrices,
   mainItemUrl,
+  regionLabel,
+  PricesError,
   type Deal,
   type PriceInfo,
   type StockStatus,
@@ -23,8 +25,20 @@ const STOCK_LABEL: Record<StockStatus, { text: string; color: string }> = {
 
 type State =
   | { status: 'loading' }
-  | { status: 'error' }
+  | { status: 'error'; message: string }
   | { status: 'ready'; info: PriceInfo; savedAt: number; stale: boolean };
+
+function errorMessage(err: unknown): string {
+  switch (err instanceof PricesError ? err.kind : 'network') {
+    case 'format':
+    case 'http':
+      return "BoardGamePrices didn't give us usable prices just now. Try again in a bit.";
+    case 'invalid':
+      return "This game's prices aren't available.";
+    default:
+      return "Couldn't load prices. Check your connection and try again.";
+  }
+}
 
 function open(url: string) {
   Linking.openURL(url).catch(() => undefined);
@@ -44,8 +58,8 @@ export function DealsSection({ bggId }: { bggId: string }) {
       .then((res) => {
         if (!cancelled) setState({ status: 'ready', info: res.value, savedAt: res.savedAt, stale: res.stale });
       })
-      .catch(() => {
-        if (!cancelled) setState({ status: 'error' });
+      .catch((err) => {
+        if (!cancelled) setState({ status: 'error', message: errorMessage(err) });
       });
     return () => {
       cancelled = true;
@@ -96,9 +110,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
 
       {state.status === 'error' && (
         <View className="bg-surface rounded-xl border border-border p-4 items-center">
-          <Text className="text-textSecondary text-sm text-center">
-            Couldn't load prices. Check your connection and try again.
-          </Text>
+          <Text className="text-textSecondary text-sm text-center">{state.message}</Text>
           <TouchableOpacity onPress={load} className="mt-3 bg-surfaceAlt rounded-full px-4 py-2">
             <Text className="text-primary font-semibold text-sm">Retry</Text>
           </TouchableOpacity>
@@ -107,11 +119,17 @@ export function DealsSection({ bggId }: { bggId: string }) {
 
       {state.status === 'ready' && (
         <>
+          {state.stale && (
+            <TouchableOpacity onPress={load} className="mb-2" accessibilityLabel="Prices are out of date. Retry">
+              <Text className="text-xs" style={{ color: '#F59E0B' }}>
+                Prices from {formatAge(state.savedAt)}, couldn't refresh.{' '}
+                <Text className="text-primary font-semibold">Retry</Text>
+              </Text>
+            </TouchableOpacity>
+          )}
           {deals.length === 0 ? (
             <View className="bg-surface rounded-xl border border-border p-4">
-              <Text className="text-textSecondary text-sm">
-                No offers found for shipping to {region.destination}.
-              </Text>
+              <Text className="text-textSecondary text-sm">No deals found in {regionLabel(region)}.</Text>
             </View>
           ) : (
             deals.map((deal) => (
@@ -135,9 +153,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
             </Text>
           </TouchableOpacity>
           <Text className="text-textMuted text-xs">
-            Prices in {state.info.currency}, shipping to {region.destination}, from {state.info.sitename}
-            {state.stale ? ` · offline, last updated ${formatAge(state.savedAt)}` : ''}. Stores may charge
-            differently at checkout.
+            {`Prices in ${state.info.currency}, shipping to ${region.destination}, from ${state.info.sitename}. Stores may charge differently at checkout.`}
           </Text>
         </>
       )}

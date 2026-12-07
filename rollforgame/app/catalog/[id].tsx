@@ -9,6 +9,7 @@ import {
   getCatalogDetails,
   type CatalogDetails,
 } from '@/services/catalogDetails';
+import { formatAge } from '@/services/deviceCache';
 import { getCatalogGame } from '@/services/search';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { DealsSection } from '@/components/DealsSection';
@@ -24,12 +25,14 @@ const COMPLEXITY_COLORS: Record<ComplexityLabel, string> = {
   Heavy: '#EF4444',
 };
 
-type Load = { status: 'loading' } | { status: 'ready' } | { status: 'error' };
+type Load = { status: 'loading' } | { status: 'ready'; stale: boolean; savedAt: number } | { status: 'error' };
 
 /** A game page for any BGG game (from Search), with deals. */
 export default function CatalogGameScreen() {
   const params = useLocalSearchParams<{ id: string; name?: string; year?: string }>();
   const id = String(params.id ?? '');
+  // A mangled deep link: there is nothing to load for it.
+  const validId = /^\d{1,9}$/.test(id);
   const router = useRouter();
   const indexed = useMemo(() => getCatalogGame(id), [id]);
   const inCollection = useCollectionStore((s) => s.games.some((g) => g.bggId === id));
@@ -39,6 +42,7 @@ export default function CatalogGameScreen() {
   const [expanded, setExpanded] = useState(false);
 
   const fetchDetails = useCallback(() => {
+    if (!validId) return undefined;
     let cancelled = false;
     setLoad({ status: 'loading' });
     // Show whatever is cached at once; BGG requests can take a while (and
@@ -50,7 +54,7 @@ export default function CatalogGameScreen() {
       .then((res) => {
         if (cancelled) return;
         setDetails(res.value);
-        setLoad({ status: 'ready' });
+        setLoad({ status: 'ready', stale: res.stale, savedAt: res.savedAt });
       })
       .catch(() => {
         if (!cancelled) setLoad({ status: 'error' });
@@ -58,7 +62,7 @@ export default function CatalogGameScreen() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, validId]);
 
   useEffect(() => fetchDetails(), [fetchDetails]);
 
@@ -73,7 +77,7 @@ export default function CatalogGameScreen() {
           <Image source={{ uri: details.image }} className="w-full h-56" resizeMode="cover" />
         ) : (
           <View className="w-full h-56 bg-surface items-center justify-center">
-            {load.status === 'loading' ? (
+            {load.status === 'loading' && validId ? (
               <ActivityIndicator color="#06B6D4" />
             ) : (
               <Text className="text-5xl">🎲</Text>
@@ -134,7 +138,13 @@ export default function CatalogGameScreen() {
             </View>
           )}
 
-          {load.status === 'error' && !details && (
+          {!validId && (
+            <View className="bg-surface rounded-xl border border-border p-4 mb-5 items-center">
+              <Text className="text-textSecondary text-sm text-center">This game link isn't valid.</Text>
+            </View>
+          )}
+
+          {validId && load.status === 'error' && !details && (
             <View className="bg-surface rounded-xl border border-border p-4 mb-5 items-center">
               <Text className="text-textSecondary text-sm text-center">
                 Couldn't load this game from BGG. Check your connection.
@@ -143,6 +153,12 @@ export default function CatalogGameScreen() {
                 <Text className="text-primary font-semibold text-sm">Retry</Text>
               </TouchableOpacity>
             </View>
+          )}
+
+          {load.status === 'ready' && load.stale && (
+            <Text className="text-textMuted text-xs mb-4">
+              Details saved {formatAge(load.savedAt)}, couldn't refresh.
+            </Text>
           )}
 
           {inCollection && (
@@ -158,7 +174,7 @@ export default function CatalogGameScreen() {
             </View>
           )}
 
-          <DealsSection bggId={id} />
+          {validId && <DealsSection bggId={id} />}
 
           {details?.description ? (
             <View className="mb-5">
