@@ -10,7 +10,7 @@ const saved = async () => JSON.parse((await AsyncStorage.getItem(KEY)) ?? '{}');
 
 beforeEach(async () => {
   await AsyncStorage.clear();
-  useSettingsStore.setState({ bggUsername: '', notRecommendedThreshold: 40, cacheMaxAgeHours: 24, dealPriceMode: 'withShipping', dealsLocalOnly: true });
+  useSettingsStore.setState({ bggUsername: '', notRecommendedThreshold: 40, dealPriceMode: 'withShipping', dealsLocalOnly: true });
 });
 
 describe('settingsStore dealPriceMode', () => {
@@ -34,7 +34,7 @@ describe('settingsStore dealPriceMode', () => {
   it('loads a saved choice', async () => {
     await AsyncStorage.setItem(KEY, JSON.stringify({ bggUsername: 'dave', dealPriceMode: 'withoutShipping' }));
     await useSettingsStore.getState().loadSettings();
-    expect(useSettingsStore.getState()).toMatchObject({ bggUsername: 'dave', dealPriceMode: 'withoutShipping', cacheMaxAgeHours: 24 });
+    expect(useSettingsStore.getState()).toMatchObject({ bggUsername: 'dave', dealPriceMode: 'withoutShipping' });
   });
 
   it('tolerates settings saved before it existed', async () => {
@@ -64,8 +64,8 @@ describe('settingsStore dealsLocalOnly', () => {
 
   it('keeps the choice when another setting is saved afterwards', async () => {
     await useSettingsStore.getState().setDealsLocalOnly(false);
-    await useSettingsStore.getState().setCacheMaxAgeHours(48);
-    expect(await saved()).toMatchObject({ cacheMaxAgeHours: 48, dealsLocalOnly: false });
+    await useSettingsStore.getState().setNotRecommendedThreshold(45);
+    expect(await saved()).toMatchObject({ notRecommendedThreshold: 45, dealsLocalOnly: false });
   });
 
   it('loads a saved false', async () => {

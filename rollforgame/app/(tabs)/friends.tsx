@@ -17,6 +17,7 @@ import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
 import { IconButton } from '@/components/IconButton';
 import { Toggle } from '@/components/Toggle';
+import { formatAge } from '@/services/deviceCache';
 
 function thumbUri(url: string): string {
   if (!url) return '';
@@ -147,7 +148,7 @@ export default function FriendsScreen() {
                       ? 'Loading…'
                       : item.fetchStatus === 'error'
                       ? 'Error loading collection'
-                      : `${baseGames.length} games${item.lastUpdated ? ` · updated ${formatAgo(item.lastUpdated)}` : ''}`}
+                      : `${baseGames.length} games${item.lastUpdated ? ` · updated ${formatAge(item.lastUpdated)}` : ''}`}
                   </Text>
                 </View>
 
@@ -301,13 +302,4 @@ function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry
       </View>
     </View>
   );
-}
-
-/** "just now", "5 min ago", "3 h ago", "2 d ago". */
-function formatAgo(timestamp: number): string {
-  const min = Math.floor((Date.now() - timestamp) / 60000);
-  if (min < 1) return 'just now';
-  if (min < 60) return `${min} min ago`;
-  if (min < 24 * 60) return `${Math.floor(min / 60)} h ago`;
-  return `${Math.floor(min / (24 * 60))} d ago`;
 }

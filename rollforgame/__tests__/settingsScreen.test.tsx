@@ -1,0 +1,113 @@
+import React from 'react';
+import { Alert } from 'react-native';
+import SettingsScreen from '@/app/(tabs)/settings';
+import { useCollectionStore } from '@/stores/collectionStore';
+import { useFriendsStore } from '@/stores/friendsStore';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { game } from './helpers/fixtures';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: { expoConfig: { version: '9.8.7' } },
+}));
+
+type ReactTestInstance = { props: Record<string, any>; children: (ReactTestInstance | string)[] };
+type ReactTestRenderer = {
+  root: { findAll(test: (n: ReactTestInstance) => boolean): ReactTestInstance[] };
+  toJSON(): unknown;
+  unmount(): void;
+};
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { act, create } = require('react-test-renderer') as {
+  act: (fn: () => Promise<void> | void) => Promise<void>;
+  create: (el: React.ReactElement) => ReactTestRenderer;
+};
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function textOf(tree: ReactTestRenderer): string {
+  const out: string[] = [];
+  const walk = (n: unknown) => {
+    if (typeof n === 'string') out.push(n);
+    else if (Array.isArray(n)) n.forEach(walk);
+    else if (n && typeof n === 'object' && 'children' in n) ((n as { children: unknown[] | null }).children ?? []).forEach(walk);
+  };
+  walk(tree.toJSON());
+  return out.join('').replace(/\s+/g, ' ');
+}
+const text = (n: ReactTestInstance | string): string => (typeof n === 'string' ? n : n.children.map(text).join(''));
+
+let tree: ReactTestRenderer | null = null;
+const collection = useCollectionStore.getState();
+const friendsInitial = useFriendsStore.getState();
+
+async function render() {
+  await act(async () => {
+    tree = create(<SettingsScreen />);
+  });
+  return tree!;
+}
+const press = (label: string) => {
+  const hits = tree!.root.findAll((n) => typeof n.props.onPress === 'function' && text(n).startsWith(label));
+  return act(() => hits[hits.length - 1].props.onPress());
+};
+
+beforeEach(() => {
+  useCollectionStore.setState(collection, true);
+  useFriendsStore.setState(friendsInitial, true);
+  useSettingsStore.setState({ bggUsername: 'me' });
+});
+afterEach(async () => {
+  await act(() => tree?.unmount());
+  tree = null;
+  jest.restoreAllMocks();
+});
+
+describe('Settings screen', () => {
+  it('shows the app version from the app config (Q11)', async () => {
+    await render();
+    expect(textOf(tree!)).toContain('Roll For Game v9.8.7');
+  });
+
+  it('says "Force sync", not "Clear Cache", and syncs when confirmed (Q11)', async () => {
+    const sync = jest.fn();
+    useCollectionStore.setState({ syncCollection: sync });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render();
+    await press('Force Sync Collection');
+    expect(alert.mock.calls[0][0]).toBe('Force sync');
+    const buttons = alert.mock.calls[0][2]!;
+    buttons.find((b) => b.text === 'Sync')!.onPress!();
+    expect(sync).toHaveBeenCalledWith('me', true);
+    expect(textOf(tree!)).not.toContain('Clear Cache');
+  });
+
+  it('says how long ago the last sync was in friendly units (P7)', async () => {
+    useCollectionStore.setState({ lastUpdated: Date.now() - 143 * 60000 });
+    await render();
+    expect(textOf(tree!)).toContain('Last synced 2 h ago');
+    expect(textOf(tree!)).not.toContain('143');
+  });
+
+  it('restores every excluded friend game at once (P10)', async () => {
+    const restore = jest.fn();
+    useFriendsStore.setState({
+      restoreFriendGame: restore,
+      removedFriendGames: {
+        bob: [game('1', { source: 'friend', friendUsername: 'bob' })],
+        ann: [game('2', { source: 'friend', friendUsername: 'ann' }), game('3', { source: 'friend', friendUsername: 'ann' })],
+      },
+    });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render();
+    await press('Excluded Friend Games (3)');
+    await press('Restore all');
+    alert.mock.calls[0][2]!.find((b) => b.text === 'Restore All')!.onPress!();
+    expect(restore.mock.calls).toEqual([['bob', '1'], ['ann', '2'], ['ann', '3']]);
+  });
+});

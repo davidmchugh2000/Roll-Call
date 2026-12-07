@@ -12,6 +12,8 @@ import {
   Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Constants from 'expo-constants';
+import { formatAge } from '@/services/deviceCache';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
@@ -58,23 +60,19 @@ export default function SettingsScreen() {
     syncCollection(trimmedUser, true);
   };
 
-  const handleClearCache = () => {
+  const handleForceSync = () => {
     Alert.alert(
-      'Clear Cache',
-      'This will force a fresh sync next time. Your enabled/disabled states will be preserved.',
+      'Force sync',
+      'Re-fetches your collection from BGG now. Your enabled/disabled states are kept.',
       [
         { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear',
-          style: 'destructive',
-          onPress: () => syncCollection(bggUsername, true),
-        },
+        { text: 'Sync', onPress: () => syncCollection(bggUsername, true) },
       ]
     );
   };
 
   const lastUpdatedText = lastUpdated
-    ? `Last synced ${Math.round((Date.now() - lastUpdated) / 60000)} min ago`
+    ? `Last synced ${formatAge(lastUpdated)}`
     : 'Never synced';
 
   return (
@@ -181,12 +179,12 @@ export default function SettingsScreen() {
             </View>
           </View>
 
-          {/* Cache section */}
+          {/* Data section */}
           <SectionHeader title="Data" />
           <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
             <TouchableOpacity
               className="flex-row items-center justify-between"
-              onPress={handleClearCache}
+              onPress={handleForceSync}
               disabled={fetchStatus === 'loading'}
             >
               <View>
@@ -322,6 +320,28 @@ export default function SettingsScreen() {
                     </View>
                   );
                 })}
+                <TouchableOpacity
+                  className="mt-4 items-center"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    Alert.alert(
+                      'Restore All Friend Games',
+                      'Restore all excluded friend games? They will return on your next sync.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Restore All',
+                          onPress: () =>
+                            allRemovedFriendEntries.forEach(({ username, game }) =>
+                              restoreFriendGame(username, game.bggId)
+                            ),
+                        },
+                      ]
+                    );
+                  }}
+                >
+                  <Text className="text-danger text-sm font-semibold">Restore all</Text>
+                </TouchableOpacity>
               </View>
               )}
             </>
@@ -331,7 +351,7 @@ export default function SettingsScreen() {
           <SectionHeader title="About" />
           <View className="bg-surface p-4 border-border" style={cardShape(theme)}>
             <Text className="text-textSecondary text-sm">A small passion project — because my buddies and I can never decide on a game.</Text>
-            <Text className="text-textSecondary text-sm mt-2">Roll For Game v1.0.0</Text>
+            <Text className="text-textSecondary text-sm mt-2">Roll For Game v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
             <TouchableOpacity className="mt-4 items-center" onPress={() => Linking.openURL('https://boardgamegeek.com')}>
               <Image
                 source={require('@/assets/powered-by-bgg.png')}

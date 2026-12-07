@@ -5,14 +5,12 @@ import { DEFAULT_DEAL_PRICE_MODE, toDealPriceMode, type DealPriceMode } from '@/
 type SettingsState = {
   bggUsername: string;
   notRecommendedThreshold: number;
-  cacheMaxAgeHours: number;
   /** Whether deal prices are headlined with or without shipping (see services/prices.ts). */
   dealPriceMode: DealPriceMode;
   /** Deals list only stores in the user's country (see bestDeals in services/prices.ts). */
   dealsLocalOnly: boolean;
   setBggUsername: (username: string) => void;
   setNotRecommendedThreshold: (value: number) => void;
-  setCacheMaxAgeHours: (hours: number) => void;
   setDealPriceMode: (mode: DealPriceMode) => void;
   setDealsLocalOnly: (localOnly: boolean) => void;
   loadSettings: () => Promise<void>;
@@ -23,7 +21,6 @@ const STORAGE_KEY = '@rfg/settings';
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   bggUsername: '',
   notRecommendedThreshold: 40,
-  cacheMaxAgeHours: 24,
   dealPriceMode: DEFAULT_DEAL_PRICE_MODE,
   dealsLocalOnly: true,
 
@@ -35,11 +32,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setNotRecommendedThreshold: async (value) => {
     set({ notRecommendedThreshold: value });
     await persistSettings({ ...get(), notRecommendedThreshold: value });
-  },
-
-  setCacheMaxAgeHours: async (hours) => {
-    set({ cacheMaxAgeHours: hours });
-    await persistSettings({ ...get(), cacheMaxAgeHours: hours });
   },
 
   setDealPriceMode: async (mode) => {
@@ -59,7 +51,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       set({
         bggUsername: saved.bggUsername ?? '',
         notRecommendedThreshold: saved.notRecommendedThreshold ?? 40,
-        cacheMaxAgeHours: saved.cacheMaxAgeHours ?? 24,
         // Settings saved before this existed have no dealPriceMode.
         dealPriceMode: toDealPriceMode(saved.dealPriceMode),
         // Same for dealsLocalOnly: on unless the saved value is exactly false.
@@ -70,9 +61,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 }));
 
 async function persistSettings(state: Partial<SettingsState>) {
-  const { bggUsername, notRecommendedThreshold, cacheMaxAgeHours, dealPriceMode, dealsLocalOnly } = state as SettingsState;
+  const { bggUsername, notRecommendedThreshold, dealPriceMode, dealsLocalOnly } = state as SettingsState;
   await AsyncStorage.setItem(
     STORAGE_KEY,
-    JSON.stringify({ bggUsername, notRecommendedThreshold, cacheMaxAgeHours, dealPriceMode, dealsLocalOnly })
+    JSON.stringify({ bggUsername, notRecommendedThreshold, dealPriceMode, dealsLocalOnly })
   );
 }
