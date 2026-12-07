@@ -10,8 +10,7 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] "Search all of BGG" in airplane mode fails within about 8 s with "Couldn't reach BGG" and a working Retry
 
 ## Game page (one page for every game)
-- [ ] A searched game shows image, Players (e.g. "3–4 players"), Best with, Time, Complexity, Deals, description, designers, mechanics
-- [ ] "Recommended" only shows when it differs from the box range and from "Best with"
+- [ ] A searched game shows image, the Players card, Time and Complexity chips, Deals, description, designers, mechanics
 - [ ] A game in your collection (from the Collection tab, a roll result, or Search) opens the same page with the same Deals, plus one "Your preferences" row and an "Include in rolls" switch
 - [ ] "Your preferences" shows a one-line summary (e.g. "3, 4 players · 60 min · Medium") or "None set"; tapping it opens a sheet; Save updates the summary and the Collection list's ★ line; Cancel changes nothing; "Clear all" empties them
 - [ ] The "Include in rolls" switch matches the Collection tab's toggle both ways
@@ -23,6 +22,24 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] "View on BoardGameGeek" opens the right page
 - [ ] Old link `rollforgame://catalog/13` opens the same page as `rollforgame://game/13`
 - [ ] The page still feels uncluttered in every theme
+
+## Game page: Players card
+- [ ] One "Players" card replaces the old Players / Best with / Recommended chips; "Best 3–4" sits on the right of its header (Wingspan)
+- [ ] One small chip per count in the box: filled = best, outlined = good, faded = not recommended or too few votes; the legend line under them reads "Filled = best · outlined = good · faded = not recommended"
+- [ ] Codenames (2–8) reads "Best 4, 6 or 8" with 2 and 3 faded; an "8+" chip appears only when voters like 8+
+- [ ] A party game with a huge box range (e.g. Telestrations 4–12, or one up to 99) ends in one "N+" chip instead of a long row
+- [ ] A custom game shows its range as outlined chips, no "Best" text and no legend; a game with no player numbers shows no card
+- [ ] The chips stay readable in every theme, faded ones included; VoiceOver/TalkBack reads the card as one sentence ("2 to 8 players. Best with 4, 6 or 8. …")
+
+## Game page: Complexity sheet
+- [ ] The Complexity chip has a small chevron; tapping it slides a sheet up from the bottom; Done, tapping the dimmed area and Android back all close it
+- [ ] The title reads e.g. "Complexity · Wingspan · 2.45 of 5 · Medium Light" and wraps instead of being cut off
+- [ ] The curve (thin bars) peaks on the light side with a tail to 5; this game's bar and line are in the accent color with its name above
+- [ ] Up to 5 of your games show as dots under the curve (your best-ranked ones); labels never overlap (one is dropped instead); a game you rated yourself in preferences has a hollow dot and "your rating"
+- [ ] The sentence reads e.g. "Heavier than 4 of your 10 games. Closest on your shelf: Catan and Pandemic."; with no games of your own the sheet shows just the curve and this game
+- [ ] The caption says the curve is an estimate until scripts/build-weight-curve.js has been rerun with real BGG data; afterwards "Curve: about 5,000 top-ranked BGG games."
+- [ ] Axis labels "1 Light", "3", "5 Heavy" line up under the bars; everything follows the theme (try Daylight and Dungeon)
+- [ ] With VoiceOver/TalkBack the chip says "Complexity Medium Light, 2.5 of 5. Show how it compares"
 
 ## Deals
 - [ ] The Deals section loads prices in your region and currency (check the flag and currency symbol)
