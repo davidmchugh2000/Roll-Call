@@ -10,6 +10,7 @@ import {
   type CatalogDetails,
 } from '@/services/catalogDetails';
 import { getCatalogGame } from '@/services/search';
+import { useCollectionStore } from '@/stores/collectionStore';
 import { DealsSection } from '@/components/DealsSection';
 import { InfoChip } from '@/components/InfoChip';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
@@ -31,6 +32,7 @@ export default function CatalogGameScreen() {
   const id = String(params.id ?? '');
   const router = useRouter();
   const indexed = useMemo(() => getCatalogGame(id), [id]);
+  const inCollection = useCollectionStore((s) => s.games.some((g) => g.bggId === id));
 
   const [details, setDetails] = useState<CatalogDetails | null>(null);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
@@ -139,6 +141,19 @@ export default function CatalogGameScreen() {
               </Text>
               <TouchableOpacity onPress={fetchDetails} className="mt-3 bg-surfaceAlt rounded-full px-4 py-2">
                 <Text className="text-primary font-semibold text-sm">Retry</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {inCollection && (
+            <View className="bg-surface rounded-xl border border-border p-3 mb-5 flex-row items-center justify-between">
+              <Text className="text-textPrimary text-sm font-semibold">✓ In your collection</Text>
+              <TouchableOpacity
+                onPress={() => router.push(`/game/${id}`)}
+                className="bg-surfaceAlt rounded-full px-4 py-2"
+                accessibilityLabel="Open in your collection"
+              >
+                <Text className="text-primary font-semibold text-sm">Open →</Text>
               </TouchableOpacity>
             </View>
           )}
