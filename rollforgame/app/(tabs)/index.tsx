@@ -14,7 +14,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useFriendsStore } from '@/stores/friendsStore';
-import { complexityLabel } from '@/services/xmlParser';
+import { gameMatchesFilters } from '@/services/rollFilter';
 import type { GameEntry, ComplexityLabel } from '@/types/bgg';
 
 const COMPLEXITY_COLORS: Record<ComplexityLabel, string> = {
@@ -78,40 +78,19 @@ export default function RollScreen() {
         includeFriendGames: false,
       });
 
-      const friendGames = getAllFriendGames().filter((g) => {
-        if (g.isExpansion || !g.enabled) return false;
-        const pref = gamePrefs[g.bggId];
-
-        // Complexity — "Any" includes unknown-weight games; specific label excludes them
-        const effectiveWeight = pref?.manualWeight ?? g.averageWeight;
-        const isAnyComplexity = filters.complexityLabels.length === 5;
-        if (!isAnyComplexity) {
-          if (effectiveWeight === 0) return false;
-          if (!filters.complexityLabels.includes(complexityLabel(effectiveWeight))) return false;
-        }
-
-        // Playtime — use preferred playtime override if set
-        const prefPlaytime = pref?.preferredPlaytime ?? null;
-        if (prefPlaytime != null) {
-          if (filters.minTime > 0 && prefPlaytime < filters.minTime) return false;
-          if (filters.maxTime < 240 && prefPlaytime > filters.maxTime) return false;
-        } else {
-          if (filters.minTime > 0 && g.maxPlaytime > 0 && g.maxPlaytime < filters.minTime) return false;
-          if (filters.maxTime < 240 && g.minPlaytime > filters.maxTime) return false;
-        }
-
-        // Player count — use preferred counts override if set
-        if (filters.playerCount !== null) {
-          const prefPcs = pref?.preferredPlayerCounts ??
-            (pref?.preferredPlayerCount != null ? [pref.preferredPlayerCount] : null);
-          if (prefPcs && prefPcs.length > 0) {
-            if (!prefPcs.includes(filters.playerCount)) return false;
-          } else {
-            if (g.minPlayers > filters.playerCount || g.maxPlayers < filters.playerCount) return false;
-          }
-        }
-        return true;
-      });
+      // Friend games skip the BGG poll check (notRecommendedThreshold: null)
+      const friendGames = getAllFriendGames().filter(
+        (g) =>
+          !g.isExpansion &&
+          g.enabled &&
+          gameMatchesFilters(g, gamePrefs[g.bggId], {
+            playerCount: filters.playerCount,
+            complexityLabels: filters.complexityLabels,
+            minTime: filters.minTime,
+            maxTime: filters.maxTime,
+            notRecommendedThreshold: null,
+          })
+      );
 
       const pool = [...ownGames, ...friendGames];
       const picked = pickRandom(pool);

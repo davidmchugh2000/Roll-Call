@@ -6,7 +6,7 @@ import {
   fetchThingDetails,
   mergeCollectionWithDetails,
 } from '@/services/bggApi';
-import { complexityLabel } from '@/services/xmlParser';
+import { filterGames } from '@/services/rollFilter';
 import {
   saveCollection,
   loadCollection,
@@ -205,67 +205,5 @@ export const useCollectionStore = create<CollectionStore>((set, get) => ({
     await saveEnabledStates(states);
   },
 
-  getFilteredGames: ({
-    playerCount,
-    complexityLabels,
-    minTime,
-    maxTime,
-    notRecommendedThreshold,
-    includeExpansions,
-    includeFriendGames,
-  }) => {
-    return get().games.filter((game) => {
-      if (!game.enabled) return false;
-      if (!includeExpansions && game.isExpansion) return false;
-      if (!includeFriendGames && game.source === 'friend') return false;
-
-      const pref = get().gamePrefs[game.bggId];
-
-      // Complexity filter — "Any" (all 5 labels) includes unknown-weight games;
-      // a specific selection excludes games with no known weight
-      const effectiveWeight = pref?.manualWeight ?? game.averageWeight;
-      const isAnyComplexity = complexityLabels.length === 5;
-      if (!isAnyComplexity) {
-        if (effectiveWeight === 0) return false;
-        if (!complexityLabels.includes(complexityLabel(effectiveWeight))) return false;
-      }
-
-      const prefPlaytime = pref?.preferredPlaytime ?? null;
-      if (prefPlaytime != null) {
-        if (minTime > 0 && prefPlaytime < minTime) return false;
-        if (maxTime < 240 && prefPlaytime > maxTime) return false;
-      } else {
-        if (minTime > 0 && game.maxPlaytime > 0 && game.maxPlaytime < minTime) return false;
-        if (maxTime < 240 && game.minPlaytime > maxTime) return false;
-      }
-
-      if (playerCount !== null) {
-        // Migrate old single-value pref to array
-        const prefPcs = pref?.preferredPlayerCounts ??
-          (pref?.preferredPlayerCount != null ? [pref.preferredPlayerCount] : null);
-
-        if (prefPcs && prefPcs.length > 0) {
-          if (!prefPcs.includes(playerCount)) return false;
-        } else {
-          const inRange = game.minPlayers <= playerCount && game.maxPlayers >= playerCount;
-          if (!inRange) return false;
-
-          if (game.playerPollData.length > 0) {
-            const poll = game.playerPollData.find(
-              (p) => p.numPlayers === String(playerCount) || p.numPlayers === `${playerCount}+`
-            );
-            if (poll) {
-              const total = poll.best + poll.recommended + poll.notRecommended;
-              if (total >= 10) {
-                const notRecPct = (poll.notRecommended / total) * 100;
-                if (notRecPct >= notRecommendedThreshold) return false;
-              }
-            }
-          }
-        }
-      }
-
-      return true;
-    });
-  },
+  getFilteredGames: (opts) => filterGames(get().games, get().gamePrefs, opts),
 }));
