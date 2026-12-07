@@ -124,20 +124,28 @@ export const BIG_STEP = 0.12;
 export const MUCH_BIGGER = 2;
 export const MUCH_MIN = 0.05;
 
-export type Neighbours = { lighter: ShelfGame | null; heavier: ShelfGame | null };
+export type Neighbours = {
+  lighter: ShelfGame | null;
+  heavier: ShelfGame | null;
+  /** Other shelf games (best rank first) as close in weight as "about the same"; they join the first two in the sentence. */
+  alsoSame?: ShelfGame[];
+};
 
 /**
  * The closest game on the shelf at or below this weight, and the closest
  * above it, from the whole shelf (not just the dots). Ties go to the better
- * BGG rank.
+ * BGG rank. Up to two more games within "about the same" are listed too.
  */
 export function neighbours(weight: number, shelf: ShelfGame[], currentId: string, rankOf: RankOf = () => undefined): Neighbours {
   const others = shelf.filter((g) => g.id !== currentId);
   const pick = (list: ShelfGame[], closer: (a: ShelfGame, b: ShelfGame) => number) => [...list].sort((a, b) => closer(a, b) || byRank(rankOf)(a, b))[0] ?? null;
-  return {
-    lighter: pick(others.filter((g) => g.weight <= weight), (a, b) => b.weight - a.weight),
-    heavier: pick(others.filter((g) => g.weight > weight), (a, b) => a.weight - b.weight),
-  };
+  const lighter = pick(others.filter((g) => g.weight <= weight), (a, b) => b.weight - a.weight);
+  const heavier = pick(others.filter((g) => g.weight > weight), (a, b) => a.weight - b.weight);
+  const alsoSame = others
+    .filter((g) => g !== lighter && g !== heavier && Math.abs(climb(weight, g.weight)) < SAME_STEP)
+    .sort(byRank(rankOf))
+    .slice(0, 2);
+  return alsoSame.length ? { lighter, heavier, alsoSame } : { lighter, heavier };
 }
 
 /** A piece of the sentence; game names are strong. */
@@ -149,12 +157,25 @@ export const climb = (from: number, to: number) => rampHeight(to) - rampHeight(f
 type StepSize = 'same' | 'small' | 'big';
 const size = (d: number): StepSize => (d < SAME_STEP ? 'same' : d < BIG_STEP ? 'small' : 'big');
 
+/** "A", "A and B", "A, B and C" as sentence parts, names strong. */
+export function joinNames(names: string[]): Part[] {
+  const parts: Part[] = [];
+  names.forEach((n, i) => {
+    if (i > 0) parts.push({ text: i === names.length - 1 ? ' and ' : ', ' });
+    parts.push({ text: n, strong: true });
+  });
+  return parts;
+}
+
 /**
+ * One sentence comparing this game with its neighbours on the shelf.
  * "A small step up from Catan. Terraforming Mars is a much bigger climb."
  * Steps are measured up the ramp, so the same gap in weight is a bigger
  * climb among heavy games; the heavier game's climb is compared with the
- * step up from the lighter one (the effort ratio). Heaviest or lightest on
- * the shelf is said; with nothing on the shelf, the band is described.
+ * step up from the lighter one (the effort ratio). Games that are about the
+ * same are said together: "About as hard to learn as Catan and Pandemic."
+ * Heaviest or lightest on the shelf is said; with nothing on the shelf, the
+ * band is described.
  */
 export function comparisonSentence(weight: number, nb: Neighbours): Part[] {
   const { lighter, heavier } = nb;
@@ -162,32 +183,49 @@ export function comparisonSentence(weight: number, nb: Neighbours): Part[] {
     const band = bandFor(weight);
     return [{ text: `${band.label}: ${band.words}.` }];
   }
-  const parts: Part[] = [];
   const down = lighter ? climb(lighter.weight, weight) : 0;
-  if (lighter) {
-    const s = size(down);
-    const lead = s === 'same' ? 'About the same to learn as ' : s === 'small' ? 'A small step up from ' : 'A big step up from ';
-    parts.push({ text: lead }, { text: lighter.name, strong: true }, { text: '.' });
+  const up = heavier ? climb(weight, heavier.weight) : 0;
+  const lighterSame = !!lighter && size(down) === 'same';
+  const heavierSame = !!heavier && size(up) === 'same';
+  const same = [...(lighterSame ? [lighter!] : []), ...(heavierSame ? [heavier!] : []), ...(nb.alsoSame ?? [])];
+  const AS_HARD = 'About as hard to learn as ';
+
+  // Everything close is said once, as one claim.
+  if (same.length && (!lighter || lighterSame) && (!heavier || heavierSame)) {
+    const parts = [{ text: AS_HARD }, ...joinNames(same.map((g) => g.name))];
+    if (same.length === 1 && !lighter) parts.push({ text: ', the lightest game on your shelf' });
+    if (same.length === 1 && !heavier) parts.push({ text: ', the heaviest game on your shelf' });
+    parts.push({ text: '.' });
+    return parts;
+  }
+
+  const parts: Part[] = [];
+  if (lighterSame) {
+    parts.push({ text: AS_HARD }, ...joinNames([lighter!, ...(nb.alsoSame ?? [])].map((g) => g.name)), { text: '.' });
+  } else if (lighter) {
+    parts.push({ text: size(down) === 'small' ? 'A small step up from ' : 'A big step up from ' }, { text: lighter.name, strong: true });
+    if (heavierSame) {
+      parts.push({ text: ', and about as hard to learn as ' }, ...joinNames([heavier!, ...(nb.alsoSame ?? [])].map((g) => g.name)), { text: '.' });
+      return parts;
+    }
+    parts.push({ text: '.' });
   } else {
     parts.push({ text: 'Lighter than anything on your shelf.' });
   }
   parts.push({ text: ' ' });
   if (heavier) {
-    const up = climb(weight, heavier.weight);
     const s = size(up);
     const much = !!lighter && up >= MUCH_BIGGER * down && (s === 'big' || up >= MUCH_MIN);
     const tail =
-      s === 'same'
-        ? ' is about the same.'
-        : s === 'small' && !much
-          ? ' is a small step further.'
-          : !lighter
-            ? ' is a big climb up.'
-            : much
-              ? ' is a much bigger climb.'
-              : size(down) === 'big'
-                ? ' is another big climb.'
-                : ' is a bigger climb.';
+      s === 'small' && !much
+        ? ' is a small step further.'
+        : !lighter
+          ? ' is a big climb up.'
+          : much
+            ? ' is a much bigger climb.'
+            : size(down) === 'big'
+              ? ' is another big climb.'
+              : ' is a bigger climb.';
     parts.push({ text: heavier.name, strong: true }, { text: tail });
   } else {
     parts.push({ text: 'Nothing on your shelf is heavier.' });

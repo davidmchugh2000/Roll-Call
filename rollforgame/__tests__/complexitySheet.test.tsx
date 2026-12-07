@@ -121,8 +121,8 @@ describe('ComplexitySheet', () => {
     const tree = render(sheet());
     const [sentence] = host(tree, (p) => p.testID === 'complexity-sentence');
     // Names are bold.
-    expect(textOf(tree)).toContain('About the same to learn as |Pandemic|.| |Brass: Birmingham| is a much bigger climb.');
-    expect(sentence.props.accessibilityLabel).toBe('About the same to learn as Pandemic. Brass: Birmingham is a much bigger climb.');
+    expect(textOf(tree)).toContain('About as hard to learn as |Pandemic|.| |Brass: Birmingham| is a much bigger climb.');
+    expect(sentence.props.accessibilityLabel).toBe('About as hard to learn as Pandemic. Brass: Birmingham is a much bigger climb.');
   });
 
   it('draws up to 5 of the best-ranked shelf games as dots on the ramp, with labels once it has a width', () => {

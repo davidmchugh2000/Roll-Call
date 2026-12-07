@@ -9,6 +9,7 @@ import {
   STEEPNESS,
   VISUAL_LIFT,
   comparisonSentence,
+  joinNames,
   crossesRamp,
   effort,
   neighbours,
@@ -182,14 +183,14 @@ describe('neighbours and the sentence', () => {
 
   it('heaviest and lightest on the shelf', () => {
     expect(say(4.5)).toBe('A big step up from Gloomhaven. Nothing on your shelf is heavier.');
-    expect(say(1.1)).toBe('Lighter than anything on your shelf. Codenames is about the same.');
+    expect(say(1.1)).toBe('About as hard to learn as Codenames, the lightest game on your shelf.');
     expect(say(1.1, shelf([['1', 'Brass', 3.9]]))).toBe('Lighter than anything on your shelf. Brass is a big climb up.');
   });
 
   it('the same weight, the same climb, and another big climb', () => {
-    expect(say(2.29, mine, 'x')).toBe('About the same to learn as Catan. Terraforming Mars is a much bigger climb.');
-    expect(say(2.25)).toBe('A small step up from Azul. Catan is about the same.');
-    expect(say(2, shelf([['1', 'Low', 1.8], ['2', 'High', 2.3]]))).toBe('About the same to learn as Low. High is a small step further.');
+    expect(say(2.29, mine, 'x')).toBe('About as hard to learn as Catan. Terraforming Mars is a much bigger climb.');
+    expect(say(2.25)).toBe('A small step up from Azul, and about as hard to learn as Catan.');
+    expect(say(2, shelf([['1', 'Low', 1.8], ['2', 'High', 2.3]]))).toBe('About as hard to learn as Low. High is a small step further.');
     expect(say(3.6)).toBe('A small step up from Terraforming Mars. Gloomhaven is a small step further.');
     // A big step up (0.13 of the ramp), then 0.22 more: big, but under twice as big.
     const high = shelf([['1', 'Low', 3.3], ['2', 'High', 4.4]]);
@@ -199,6 +200,28 @@ describe('neighbours and the sentence', () => {
     expect(climb(3, 3.5)).toBeCloseTo(0.07, 2);
     expect(climb(3.5, 4)).toBeCloseTo(0.13, 2);
     expect(say(3.5, near)).toBe('A small step up from Low. High is a bigger climb.');
+  });
+
+  it('says games that are about the same once, as one sentence', () => {
+    const two = shelf([['1', 'Creature Caravan', 2.98], ['2', 'Star Wars: X-Wing Miniatures Game', 3.0]]);
+    // One lighter and one heavier, both within "about the same".
+    expect(say(2.99, two)).toBe('About as hard to learn as Creature Caravan and Star Wars: X-Wing Miniatures Game.');
+    expect(sentenceText(comparisonSentence(2.99, neighbours(2.99, two, 'x')))).not.toMatch(/\.\s/);
+    // One game only.
+    expect(say(2.99, shelf([['1', 'Creature Caravan', 2.98]]))).toBe('About as hard to learn as Creature Caravan, the heaviest game on your shelf.');
+    // Three or more.
+    const three = shelf([['1', 'A', 2.98], ['2', 'B', 3.0], ['3', 'C', 2.99]]);
+    expect(neighbours(2.99, three, 'x').alsoSame).toHaveLength(1);
+    expect(say(2.99, three)).toMatch(/^About as hard to learn as \w, \w and \w\.$/);
+    // Same on one side only, a step on the other.
+    expect(say(2.99, shelf([['1', 'Low', 2.0], ['2', 'Near', 3.0]]))).toBe('A small step up from Low, and about as hard to learn as Near.');
+  });
+
+  it('joins names with commas and "and"', () => {
+    expect(sentenceText(joinNames(['A']))).toBe('A');
+    expect(sentenceText(joinNames(['A', 'B']))).toBe('A and B');
+    expect(sentenceText(joinNames(['A', 'B', 'C']))).toBe('A, B and C');
+    expect(joinNames(['A', 'B']).filter((p) => p.strong)).toHaveLength(2);
   });
 
   it('leaves the game itself out, and breaks ties by BGG rank', () => {
