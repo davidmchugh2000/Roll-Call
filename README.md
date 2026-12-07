@@ -17,6 +17,8 @@ A React Native app (iOS-first) that pulls your BoardGameGeek collection and rand
 - **Collection management**: toggle games in or out of the roll pool, exclude games permanently, and restore excluded games from Settings
 - **Expansion handling**: expansions are grouped under their base game and never rolled on their own
 - **Manual game add**: search BGG and add any game that is not in your owned collection
+- **Game search**: as-you-type, typo-tolerant search over the top 20,000 ranked BGG games, bundled in the app (works offline)
+- **Deals**: each searched game's page shows the best current offers from [BoardGamePrices.com](https://boardgameprices.com) for your region
 
 ---
 
@@ -43,13 +45,22 @@ rollforgame/
 │   ├── _layout.tsx          # Root layout: load settings + cache, background sync
 │   ├── (tabs)/
 │   │   ├── _layout.tsx      # Tab bar configuration
+│   │   ├── search.tsx       # Search the bundled game index
 │   │   ├── index.tsx        # Roll screen (filters + random pick)
 │   │   ├── collection.tsx   # Collection list, expansions, manual add
 │   │   ├── friends.tsx      # Friends + per-game toggles
 │   │   └── settings.tsx     # BGG username, poll threshold, force sync, excluded games
-│   └── game/[id].tsx        # Game detail + per-game preferences
+│   ├── game/[id].tsx        # Game detail + per-game preferences
+│   └── catalog/[id].tsx     # Any BGG game (from Search): details + deals
+├── components/              # Small shared UI pieces (deals list, result row, BGG attribution)
+├── data/search-index.json   # Bundled search index (generated, see below)
+├── scripts/                 # build-search-index.js, encode-bgg-token.js
 ├── services/
 │   ├── bggApi.ts            # BGG XML API 2 calls (Bearer token, retry on 202 queue)
+│   ├── search.ts            # Fuzzy search over the bundled index
+│   ├── prices.ts            # BoardGamePrices.com client, region from locale
+│   ├── catalogDetails.ts    # BGG details for any game, cached for a week
+│   ├── deviceCache.ts       # Small AsyncStorage TTL cache for API responses
 │   ├── rollFilter.ts        # Pure roll-filter logic (player count, complexity, time, poll)
 │   ├── xmlParser.ts         # XML → typed objects, complexity labels
 │   └── cache.ts             # AsyncStorage read/write with timestamps
@@ -109,7 +120,7 @@ cd rollforgame
 npm test
 ```
 
-The tests cover the roll filtering rules, the filter store, BGG response handling (retries, error bodies, empty results), the collection store (manual adds/removals, sync races), chunked storage and token obfuscation. They don't need a `secrets.ts`.
+The tests cover the roll filtering rules, the filter store, BGG response handling (retries, error bodies, empty results), the collection store (manual adds/removals, sync races), chunked storage, token obfuscation, search matching and speed, the deals client and the API caches. They don't need a `secrets.ts`.
 
 ---
 
@@ -123,6 +134,43 @@ Roll For Game uses the [BGG XML API 2](https://boardgamegeek.com/wiki/page/BGG_X
 3. Everything is cached in AsyncStorage (in chunks of 200 games, descriptions stored separately and capped at 2000 characters) and treated as stale after 24 hours. A failed sync never replaces a saved collection with an empty one; if some `/thing` batches fail, the previous details are kept and the cache stays stale so the next launch retries. Hand-added and removed games are stored separately and applied on top of every sync. **Settings → Force Sync Collection** refreshes it on demand.
 
 A `401` means the token is missing or wrong. An HTML response usually means Cloudflare blocked the request.
+
+---
+
+## Search Index
+
+Search runs entirely on the device over `rollforgame/data/search-index.json`: the top 20,000 ranked BGG board games (no expansions) as `[bggId, name, year, rank]` rows. It is about 830 KB (360 KB gzipped). **Rebuild it before each release:**
+
+```bash
+cd rollforgame
+npm run build-search-index                    # top 20,000 (default)
+npm run build-search-index -- --limit 32000   # every ranked game, ~1.3 MB
+npm run build-search-index -- --csv ~/Downloads/boardgames_ranks.csv
+```
+
+The data is BGG's own daily ranks dump (`boardgames_ranks.csv`). BGG only serves it to logged-in users at [boardgamegeek.com/data_dumps/bg_ranks](https://boardgamegeek.com/data_dumps/bg_ranks), so by default the script downloads the newest copy from the public [Recommend.Games mirror](https://gitlab.com/recommend.games/bgg-ranking-historicals) (`dumps/`, collected daily, unchanged). To use a dump you downloaded yourself, unzip it and pass `--csv`. No BGG token is needed. Behind an HTTPS proxy, run it with `NODE_USE_ENV_PROXY=1` (Node 22.21+).
+
+Matching ignores case, accents and punctuation, treats a leading "The" as optional, matches word prefixes ("twi imp"), names typed without spaces ("trex") and initials ("lotr"), and tolerates typos (1 in words of 4+ letters, 2 in 7+). Results are ordered by match quality, then BGG rank. Unranked games and expansions aren't in the index; "Search all of BGG" falls back to the online BGG search for those.
+
+BGG's terms: the data may not be used to train AI/ML models, and screens that show it carry the "Powered by BGG" logo.
+
+---
+
+## Deals (BoardGamePrices.com)
+
+The catalog game page (`app/catalog/[id].tsx`) lists the five best offers from BoardGamePrices.com's open API, called straight from the device (no key, no server):
+
+```
+GET https://boardgameprices.com/api/info?sitename=Roll%20For%20Game&eid=<BGG id>
+    &currency=USD&destination=US&sort=STOCK&preferred_language=GB
+```
+
+- **Region** comes from the device locale: GB → GBP/GB, DK → DKK/DK, SE → SEK/SE, euro countries → EUR/DE, everything else → USD/US.
+- **Which offers**: one BGG id returns several items (editions and languages). Offers for editions in the user's languages (English, plus German/Danish/Swedish where local) are kept when there are any; then in stock first, cheapest total (price incl. shipping and fees) first. Offers don't name the store, only its country.
+- **Their terms**: cache at least an hour (the app caches 3 hours per game and region, up to 60 games), link back wherever prices are shown, send people through each offer's `link`, and show their `logo` and `sitename`.
+- **Offline**: the last cached prices are shown with their age; with nothing cached there is a Retry button.
+
+Game details on that page come from BGG `/thing` and are cached for a week (up to 100 games).
 
 ---
 
@@ -149,3 +197,4 @@ Disabled games, excluded games, and expansions are never rolled.
 
 - The BGG token ships inside the app binary (obfuscated, not encrypted; there is no server).
 - Friend games skip the BGG poll check for player count.
+- The search index only changes when the app is rebuilt (rankings are as of the last `npm run build-search-index`).
