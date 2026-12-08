@@ -41,3 +41,9 @@ test-bgg.js
 
 # IDE — machine-specific paths and simulator UUIDs
 .vscode/
+
+# App Store Connect API keys: never commit
+*.p8
+AuthKey_*
+.appstoreconnect/
+rollcall.env
