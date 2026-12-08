@@ -93,7 +93,9 @@ describe('Collection screen', () => {
   });
 
   it('sorts by "Not played lately": never played first, then longest ago (B3)', async () => {
-    const now = Date.now();
+    // Day counts are calendar days; a fixed midday clock keeps them stable at any real time of day.
+    const now = new Date(2026, 5, 15, 12, 0, 0).getTime();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
     await act(async () => {
       usePlaysStore.setState({ plays: addPlay(addPlay({}, '1', now - 2 * 86400000), '2', now - 40 * 86400000) });
     });
@@ -104,6 +106,7 @@ describe('Collection screen', () => {
     expect(t).toContain('never played');
     expect(t).toContain('played 40 days ago');
     expect(t).toContain('played 2 days ago');
+    clock.mockRestore();
   });
 
   it('syncs on pull to refresh, with no Refresh link in the header (P1)', async () => {
