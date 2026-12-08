@@ -19,7 +19,9 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useThemeStore } from '@/stores/themeStore';
 import { usePlaysStore } from '@/stores/playsStore';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
+import * as priceMemory from '@/services/priceMemory';
 import { rememberPrice, PRICE_MEMORY_KEY } from '@/services/priceMemory';
+import * as collectionMerge from '@/services/collectionMerge';
 import { game } from './helpers/fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -162,6 +164,41 @@ describe('deleteAllMyData', () => {
     expect(useRollHistoryStore.getState().history).toEqual(['50']);
     const memory = JSON.parse((await AsyncStorage.getItem(PRICE_MEMORY_KEY))!);
     expect(Object.keys(memory.games)).toEqual(['50']);
+  });
+
+  it("calls PR 6's resets (price memory, plays, roll history) before removing any key", async () => {
+    await seedEverything();
+    const spies = [
+      jest.spyOn(priceMemory, 'resetPriceMemoryCache'),
+      jest.spyOn(usePlaysStore.getState(), 'resetPlays'),
+      jest.spyOn(useRollHistoryStore.getState(), 'resetHistory'),
+      jest.spyOn(collectionMerge, 'resetSyncAnswerChecks'),
+    ];
+    const multiRemove = jest.spyOn(AsyncStorage, 'multiRemove');
+    const clear = jest.spyOn(AsyncStorage, 'clear');
+    const removeItem = jest.spyOn(AsyncStorage, 'removeItem');
+    // The storage mock's functions are already jest.fn: forget earlier calls.
+    for (const spy of [multiRemove, clear, removeItem]) spy.mockClear();
+    try {
+      await deleteAllMyData();
+      expect(multiRemove).toHaveBeenCalled();
+      const firstRemoval = Math.min(
+        ...[multiRemove, clear, removeItem].flatMap((s) => s.mock.invocationCallOrder)
+      );
+      for (const spy of spies) {
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(spy.mock.invocationCallOrder[0]).toBeLessThan(firstRemoval);
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it('forgets an empty expansion list seen before it: the next one is refused again (L36)', async () => {
+    const saved = [game('1'), game('2', { isExpansion: true })];
+    expect(collectionMerge.checkSyncAnswer('own:sam', saved, 1, 0)).toMatch(/sync again to confirm/);
+    await deleteAllMyData();
+    expect(collectionMerge.checkSyncAnswer('own:sam', saved, 1, 0)).toMatch(/sync again to confirm/);
   });
 
   it('clears the whole storage if the key list cannot be read', async () => {

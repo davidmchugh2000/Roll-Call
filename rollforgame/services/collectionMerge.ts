@@ -89,7 +89,7 @@ export function checkSyncAnswer(
   return `${why} If you removed them all on BGG, sync again to confirm.`;
 }
 
-/** Tests: forget the empty-expansions answers seen. */
+/** Forgets the empty-expansions answers seen (tests, and "Delete all my data"). */
 export function resetSyncAnswerChecks() {
   emptyExpansionsOnce.clear();
   emptyCollectionOnce.clear();

@@ -122,6 +122,8 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       // games and expansions are separate requests, and BGG sometimes answers
       // one of them with an empty list while it is having problems (H1).
       const allItems = [...baseItems, ...expansionItems];
+      // Deleted meanwhile: don't count this answer for the next user (checkSyncAnswer).
+      if (!current()) return;
       // An empty expansion list is accepted on the second sync in a row, and
       // an empty collection on the second forced sync in a row (checkSyncAnswer).
       const partial = checkSyncAnswer(`own:${username}`, saved, baseItems.length, expansionItems.length, force);

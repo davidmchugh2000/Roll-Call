@@ -166,6 +166,55 @@ describe('D: wipe while a friend sync is in flight', () => {
   });
 });
 
+describe('D: wipe while a friend download is in flight, then the friend is added again', () => {
+  const alex = () => ({ username: 'alex', games: [], lastUpdated: null, fetchStatus: 'idle' as const });
+
+  it("a new sync of the same friend is not joined to the cancelled one (M23's one download per friend)", async () => {
+    await useSettingsStore.getState().setBggUsername('sam');
+    useFriendsStore.setState({ friends: [alex()] });
+    const old = deferred<ReturnType<typeof colItem>[]>();
+    mocked.fetchCollection.mockReturnValueOnce(old.promise as never);
+    const first = useFriendsStore.getState().syncFriend('alex', true).catch(() => undefined);
+    await flush();
+    await deleteAllMyData();
+
+    useFriendsStore.setState({ friends: [alex()] });
+    mocked.fetchCollection.mockResolvedValueOnce([colItem('7')] as never);
+    mocked.fetchThingDetails.mockResolvedValueOnce([thingItem('7')] as never);
+    await useFriendsStore.getState().syncFriend('alex', true);
+    expect(mocked.fetchCollection).toHaveBeenCalledTimes(2);
+    expect(useFriendsStore.getState().friends[0].games.map((g) => g.bggId)).toEqual(['7']);
+
+    old.resolve([colItem('5')]);
+    await first;
+    await flush();
+    expect(useFriendsStore.getState().friends[0].games.map((g) => g.bggId)).toEqual(['7']);
+  });
+
+  it('a forced pull after Delete starts its own run instead of waiting on the cancelled background refresh', async () => {
+    await useSettingsStore.getState().setBggUsername('sam');
+    useFriendsStore.setState({ friends: [alex()] });
+    const old = deferred<ReturnType<typeof colItem>[]>();
+    mocked.fetchCollection.mockReturnValueOnce(old.promise as never);
+    const background = useFriendsStore.getState().syncAllFriends(false);
+    await flush();
+    expect(mocked.fetchCollection).toHaveBeenCalledTimes(1);
+    await deleteAllMyData();
+
+    useFriendsStore.setState({ friends: [alex()] });
+    mocked.fetchCollection.mockResolvedValueOnce([colItem('7')] as never);
+    mocked.fetchThingDetails.mockResolvedValueOnce([thingItem('7')] as never);
+    await useFriendsStore.getState().syncAllFriends(true);
+    expect(mocked.fetchCollection).toHaveBeenCalledTimes(2);
+    expect(useFriendsStore.getState().friends[0].games.map((g) => g.bggId)).toEqual(['7']);
+
+    old.resolve([colItem('5')]);
+    await background;
+    await flush();
+    expect(useFriendsStore.getState().friends[0].games.map((g) => g.bggId)).toEqual(['7']);
+  });
+});
+
 describe('D: wipe while a friend is being added', () => {
   it('a failing first sync does not save the friends list back', async () => {
     await useSettingsStore.getState().setBggUsername('sam');

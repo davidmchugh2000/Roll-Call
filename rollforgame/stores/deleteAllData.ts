@@ -6,6 +6,7 @@ import { usePlaysStore } from '@/stores/playsStore';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { useRecentSearchesStore } from '@/stores/recentSearchesStore';
 import { resetPriceMemoryCache } from '@/services/priceMemory';
+import { resetSyncAnswerChecks } from '@/services/collectionMerge';
 import { startNewDataEpoch } from '@/services/dataEpoch';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useThemeStore } from '@/stores/themeStore';
@@ -46,6 +47,8 @@ export function resetAllStores(): void {
   resetPriceMemoryCache();
   usePlaysStore.getState().resetPlays();
   useRollHistoryStore.getState().resetHistory();
+  // Empty expansion lists seen this run (L36): the next user starts over.
+  resetSyncAnswerChecks();
 }
 
 /**

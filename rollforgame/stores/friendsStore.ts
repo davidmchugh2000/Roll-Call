@@ -344,6 +344,8 @@ async function downloadFriend(username: string, epoch: number): Promise<void> {
       fetchCollection(username),
       fetchExpansions(username),
     ]);
+    // Deleted meanwhile: don't count this answer for the next user (checkSyncAnswer).
+    if (!isCurrentEpoch(epoch)) return;
     const allItems = [...baseItems, ...expansionItems];
     // Saved details to fall back on if some /thing batches fail, including
     // games the user removed (so a restored game keeps its details).
