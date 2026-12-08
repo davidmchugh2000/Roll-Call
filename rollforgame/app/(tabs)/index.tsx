@@ -65,7 +65,6 @@ export default function RollScreen() {
   const setBggUsername = useSettingsStore((s) => s.setBggUsername);
 
   const playerCount = useFilterStore((s) => s.playerCount);
-  const playerCountManual = useFilterStore((s) => s.playerCountManual);
   const complexityLabels = useFilterStore((s) => s.complexityLabels);
   const minTime = useFilterStore((s) => s.minTime);
   const maxTime = useFilterStore((s) => s.maxTime);
@@ -369,7 +368,7 @@ export default function RollScreen() {
             </View>
           )}
 
-          {/* Who's playing (Game Night): sets Players and whose games are rolled */}
+          {/* Who's playing (Game Night): whose games are rolled; Players stays as set */}
           {friends.length > 0 && (
             <View style={{ marginBottom: 12 }}>
               <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
@@ -394,9 +393,6 @@ export default function RollScreen() {
           {/* Player count */}
           <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
             Players
-            {friends.length > 0 && playerCount !== null && !playerCountManual ? (
-              <Text style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400' }}> · from who's playing</Text>
-            ) : null}
           </Text>
           <ScrollView
             horizontal

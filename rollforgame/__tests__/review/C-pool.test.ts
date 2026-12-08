@@ -106,7 +106,7 @@ describe('C: Game Night who is playing', () => {
     // state persisted with a friend who no longer exists; togglePlaying drops them via friendNames
     const r = afterTogglePlaying({ meIsPlaying: true, playingFriends: ['gone', 'a'], playerCount: 3, playerCountManual: false }, 'b', ['a', 'b']);
     expect(r.playingFriends.sort()).toEqual(['a', 'b']);
-    expect(r.playerCount).toBe(3);
+    expect(r).not.toHaveProperty('playerCount');
   });
   it('cannot unpick the last person', () => {
     const r = afterTogglePlaying({ meIsPlaying: true, playingFriends: [], playerCount: null, playerCountManual: false }, null, ['a']);

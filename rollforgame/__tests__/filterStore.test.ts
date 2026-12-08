@@ -73,14 +73,14 @@ describe('filterStore', () => {
 });
 
 describe('filterStore keepOnlyFriends (review M9)', () => {
-  it('drops removed friends and re-derives Players', () => {
+  it('drops removed friends and leaves Players at Any', () => {
     const s = useFilterStore.getState();
     s.togglePlaying('a', ['a', 'b']);
     s.togglePlaying('b', ['a', 'b']);
-    expect(useFilterStore.getState().playerCount).toBe(3);
+    expect(useFilterStore.getState().playerCount).toBeNull();
     useFilterStore.getState().keepOnlyFriends(['b']);
     expect(useFilterStore.getState().playingFriends).toEqual(['b']);
-    expect(useFilterStore.getState().playerCount).toBe(2);
+    expect(useFilterStore.getState().playerCount).toBeNull();
   });
 
   it('keeps a Players count set by hand', () => {

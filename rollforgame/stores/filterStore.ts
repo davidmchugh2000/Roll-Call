@@ -2,7 +2,6 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { reportHydrationErrors, safeAsyncStorage } from '@/services/safeStorage';
 import type { ComplexityLabel } from '@/types/bgg';
-import { playerCountForPeople } from '@/services/rollFilter';
 
 const ALL_COMPLEXITY: ComplexityLabel[] = [
   'Light',
@@ -22,9 +21,9 @@ type FilterStore = {
   /** Who's playing (Game Night): you, and friends by username. */
   meIsPlaying: boolean;
   playingFriends: string[];
-  /** True once Players was picked by hand; then Who's playing leaves it alone. */
+  /** True once Players was picked by hand. Who's playing never changes Players (David: it moved it off Any). */
   playerCountManual: boolean;
-  /** Sets Players by hand. Picking "Any" (null) hands Players back to Who's playing. */
+  /** Sets Players by hand; null is Any. */
   setPlayerCount: (count: number | null) => void;
   /**
    * Toggles a person in Who's playing: null is you, else a friend's username.
@@ -34,7 +33,7 @@ type FilterStore = {
   togglePlaying: (person: string | null, friendNames: string[]) => void;
   /**
    * Drops friends who are no longer in the friends list from Who's playing,
-   * and re-derives Players unless it was set by hand (review M9).
+   * leaving Players as it is.
    */
   keepOnlyFriends: (friendNames: string[]) => void;
   toggleComplexityLabel: (label: ComplexityLabel) => void;
@@ -70,13 +69,14 @@ const isStringArray = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === 'string');
 
 /** Saved filters, with anything missing or malformed falling back to the default. */
-function restoreFilters(saved: Partial<SavedFilters> | undefined): SavedFilters {
+export function restoreFilters(saved: Partial<SavedFilters> | undefined): SavedFilters {
   const s = saved ?? {};
   const labels = isStringArray(s.complexityLabels)
     ? (s.complexityLabels.filter((l) => (ALL_COMPLEXITY as string[]).includes(l)) as ComplexityLabel[])
     : [];
   return {
-    playerCount: isNumberOrNull(s.playerCount) ? s.playerCount : DEFAULT_STATE.playerCount,
+    // A count Who's playing set (not picked by hand) goes back to Any: Who's playing no longer sets Players.
+    playerCount: isNumberOrNull(s.playerCount) && s.playerCountManual !== false ? s.playerCount : DEFAULT_STATE.playerCount,
     complexityLabels: labels.length > 0 ? labels : [...ALL_COMPLEXITY],
     minTime: typeof s.minTime === 'number' ? s.minTime : DEFAULT_STATE.minTime,
     maxTime: typeof s.maxTime === 'number' ? s.maxTime : DEFAULT_STATE.maxTime,
@@ -89,16 +89,14 @@ function restoreFilters(saved: Partial<SavedFilters> | undefined): SavedFilters 
 }
 
 /**
- * Who's playing after a tap, and what it does to Players. The rule:
- * picking people sets Players to how many are picked (you included; just
- * you means Any), unless Players was set by hand since. A hand-picked count
- * stays until Players goes back to Any, or Reset.
+ * Who's playing after a tap. It picks whose games are rolled and never
+ * changes Players, which stays as set (Any by default).
  */
 export function afterTogglePlaying(
   state: Pick<SavedFilters, 'meIsPlaying' | 'playingFriends' | 'playerCount' | 'playerCountManual'>,
   person: string | null,
   friendNames: string[]
-): Pick<SavedFilters, 'meIsPlaying' | 'playingFriends' | 'playerCount'> {
+): Pick<SavedFilters, 'meIsPlaying' | 'playingFriends'> {
   let meIsPlaying = state.meIsPlaying;
   let playingFriends = state.playingFriends.filter((n) => friendNames.includes(n));
   if (person === null) {
@@ -114,11 +112,7 @@ export function afterTogglePlaying(
     playingFriends = state.playingFriends.filter((n) => friendNames.includes(n));
     if (!meIsPlaying && playingFriends.length === 0) meIsPlaying = true;
   }
-  const who = { meIsPlaying, playingFriends };
-  return {
-    ...who,
-    playerCount: state.playerCountManual ? state.playerCount : playerCountForPeople(who),
-  };
+  return { meIsPlaying, playingFriends };
 }
 
 // Remembered between launches (like themeStore); "Reset" on Roll clears them.
@@ -135,8 +129,7 @@ export const useFilterStore = create<FilterStore>()(
         const s = get();
         const playingFriends = s.playingFriends.filter((n) => friendNames.includes(n));
         if (playingFriends.length === s.playingFriends.length) return;
-        const who = { meIsPlaying: s.meIsPlaying || playingFriends.length === 0, playingFriends };
-        set({ ...who, playerCount: s.playerCountManual ? s.playerCount : playerCountForPeople(who) });
+        set({ meIsPlaying: s.meIsPlaying || playingFriends.length === 0, playingFriends });
       },
 
       toggleComplexityLabel: (label) => {

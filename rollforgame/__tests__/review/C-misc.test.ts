@@ -63,7 +63,7 @@ describe('C: Add to my collection', () => {
 });
 
 describe('C: stale Who is playing after a friend is removed', () => {
-  it('removing a friend leaves them in playingFriends and keeps the derived Players count', async () => {
+  it('removing a friend drops them from playingFriends; Players is untouched', async () => {
     useFriendsStore.setState({
       friends: [
         { username: 'a', games: [], lastUpdated: null, fetchStatus: 'idle' },
@@ -72,11 +72,10 @@ describe('C: stale Who is playing after a friend is removed', () => {
     });
     useFilterStore.getState().togglePlaying('a', ['a', 'b']);
     useFilterStore.getState().togglePlaying('b', ['a', 'b']);
-    expect(useFilterStore.getState().playerCount).toBe(3);
+    expect(useFilterStore.getState().playerCount).toBeNull();
     await useFriendsStore.getState().removeFriend('a');
-    // BUG: nothing prunes the filter store: 'a' stays picked and Players stays 3 although only you + b can play now.
     expect(useFilterStore.getState().playingFriends).not.toContain('a');
-    expect(useFilterStore.getState().playerCount).toBe(2);
+    expect(useFilterStore.getState().playerCount).toBeNull();
   });
 });
 

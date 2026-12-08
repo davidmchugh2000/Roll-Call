@@ -6,7 +6,7 @@ import {
   playerCountForPeople,
   type RollPoolOptions,
 } from '@/services/rollFilter';
-import { afterTogglePlaying, useFilterStore } from '@/stores/filterStore';
+import { afterTogglePlaying, restoreFilters, useFilterStore } from '@/stores/filterStore';
 import { game } from './helpers/fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -64,41 +64,41 @@ describe('Who\'s playing sets Players (B1)', () => {
   const base = { meIsPlaying: true, playingFriends: [] as string[], playerCount: null, playerCountManual: false };
   const names = ['ann', 'bob'];
 
-  it('toggling people updates the count', () => {
+  it('toggling people never changes Players (it stays Any)', () => {
     let s = { ...base, ...afterTogglePlaying(base, 'ann', names) };
-    expect(s).toMatchObject({ playingFriends: ['ann'], playerCount: 2 });
+    expect(s).toMatchObject({ playingFriends: ['ann'], playerCount: null });
     s = { ...s, ...afterTogglePlaying(s, 'bob', names) };
-    expect(s.playerCount).toBe(3);
     s = { ...s, ...afterTogglePlaying(s, null, names) };
-    expect(s).toMatchObject({ meIsPlaying: false, playerCount: 2 });
-    s = { ...s, ...afterTogglePlaying(s, 'ann', names) };
-    s = { ...s, ...afterTogglePlaying(s, null, names) };
-    expect(s).toMatchObject({ meIsPlaying: true, playingFriends: ['bob'], playerCount: 2 });
-  });
-
-  it('leaves a hand-picked count alone', () => {
-    const s = { ...base, playerCount: 5, playerCountManual: true };
-    expect(afterTogglePlaying(s, 'ann', names)).toMatchObject({ playingFriends: ['ann'], playerCount: 5 });
+    expect(s).toMatchObject({ meIsPlaying: false, playingFriends: ['ann', 'bob'], playerCount: null });
+    expect(afterTogglePlaying(s, 'ann', names)).not.toHaveProperty('playerCount');
   });
 
   it('keeps at least one person, and drops removed friends', () => {
     expect(afterTogglePlaying(base, null, names)).toMatchObject({ meIsPlaying: true, playingFriends: [] });
     const stale = { ...base, playingFriends: ['gone'] };
-    expect(afterTogglePlaying(stale, 'ann', names)).toMatchObject({ playingFriends: ['ann'], playerCount: 2 });
+    expect(afterTogglePlaying(stale, 'ann', names)).toMatchObject({ playingFriends: ['ann'] });
     expect(afterTogglePlaying(base, 'stranger', names).playingFriends).toEqual([]);
   });
 
-  it('in the store: a hand-picked count sticks until Players goes back to Any', () => {
+  it('on update, a count Who\'s playing set earlier goes back to Any; a hand-picked one stays', () => {
+    expect(restoreFilters({ playerCount: 2, playerCountManual: false }).playerCount).toBeNull();
+    expect(restoreFilters({ playerCount: 4, playerCountManual: true }).playerCount).toBe(4);
+    expect(restoreFilters({ playerCount: 3 }).playerCount).toBe(3);
+  });
+
+  it('in the store: Players stays as set whoever is playing', () => {
     const s = useFilterStore.getState();
     s.resetFilters();
     s.togglePlaying('ann', names);
-    expect(useFilterStore.getState().playerCount).toBe(2);
+    expect(useFilterStore.getState().playerCount).toBeNull();
     s.setPlayerCount(5);
     s.togglePlaying('bob', names);
     expect(useFilterStore.getState().playerCount).toBe(5);
+    s.keepOnlyFriends(['ann']);
+    expect(useFilterStore.getState()).toMatchObject({ playingFriends: ['ann'], playerCount: 5 });
     s.setPlayerCount(null);
     s.togglePlaying('bob', names);
-    expect(useFilterStore.getState().playerCount).toBe(2);
+    expect(useFilterStore.getState().playerCount).toBeNull();
     expect(useFilterStore.getState().hasActiveFilters()).toBe(true);
     s.resetFilters();
     expect(useFilterStore.getState()).toMatchObject({ meIsPlaying: true, playingFriends: [], playerCount: null });

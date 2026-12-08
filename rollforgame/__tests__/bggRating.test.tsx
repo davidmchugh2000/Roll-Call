@@ -1,5 +1,11 @@
 import React from 'react';
-import { create, act, type ReactTestRenderer } from 'react-test-renderer';
+// react-test-renderer comes with jest-expo and has no bundled types.
+type Node = { type: unknown; props: Record<string, unknown> };
+type ReactTestRenderer = { root: { findAll: (p: (n: Node) => boolean) => Node[] } };
+const { act, create } = require('react-test-renderer') as {
+  act: (fn: () => void) => void;
+  create: (el: React.ReactElement) => ReactTestRenderer;
+};
 import { formatRating, parseThings } from '@/services/xmlParser';
 import { toCatalogDetails } from '@/services/catalogDetails';
 import { RollResultCard } from '@/components/RollResultCard';
