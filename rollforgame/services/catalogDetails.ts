@@ -4,7 +4,7 @@
  * for a week, so repeat visits cost BGG nothing and work offline.
  */
 import { fetchThingDetails } from './bggApi';
-import { complexityLabel } from './xmlParser';
+import { complexityLabel, parseRating } from './xmlParser';
 import { NAMED_ENTITIES } from './htmlEntities';
 import { cachedFetch, createDeviceCache, type Fetched } from './deviceCache';
 import type { BGGThingItem, ComplexityLabel, PlayerPollEntry } from '@/types/bgg';
@@ -49,6 +49,8 @@ export type CatalogDetails = {
   maxPlaytime: number;
   weight: number;
   complexity: ComplexityLabel | null;
+  /** BGG average rating, 1 to 10. Optional: missing when BGG has none, and in details cached before it was kept. */
+  rating?: number;
   description: string;
   /** Player counts most voters call "Best", e.g. ["3", "4"]. */
   bestWith: string[];
@@ -188,6 +190,7 @@ export function toCatalogDetails(thing: BGGThingItem): CatalogDetails {
     maxPlaytime,
     weight,
     complexity: weight > 0 ? complexityLabel(weight) : null,
+    rating: parseRating(thing.average),
     description: trimText(decodeEntities(typeof thing.description === 'string' ? thing.description : ''), MAX_DESCRIPTION),
     ...playerCountSummary(poll),
     playerPollData: poll,

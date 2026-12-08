@@ -10,6 +10,7 @@ import {
   playerCountSummary,
   type CatalogDetails,
 } from '@/services/catalogDetails';
+import { formatRating } from '@/services/xmlParser';
 import { formatAge } from '@/services/deviceCache';
 import { getCatalogGame } from '@/services/search';
 import { useCollectionStore } from '@/stores/collectionStore';
@@ -119,6 +120,8 @@ export default function GameScreen() {
   const name = details?.name || local?.title || indexed?.name || params.name || 'Game';
   const year = details?.year || local?.yearPublished || indexed?.year || parseInt(params.year ?? '', 10) || 0;
   const image = details?.image || local?.image || '';
+  // BGG's average rating: the synced copy's, else the fetched details'.
+  const rating = formatRating(local?.bggRating ?? details?.rating);
   const minPlayers = details ? details.minPlayers : local?.minPlayers ?? 0;
   const maxPlayers = details ? details.maxPlayers : local?.maxPlayers ?? 0;
   const minPlaytime = details ? details.minPlaytime : local?.minPlaytime ?? 0;
@@ -244,6 +247,7 @@ export default function GameScreen() {
           <View className="flex-row flex-wrap items-center mb-4" style={{ gap: 8 }}>
             {year !== 0 && <Text className="text-textMuted text-sm">{year < 0 ? `${-year} BC` : year}</Text>}
             {indexed && <Pill text={`BGG rank #${indexed.rank.toLocaleString()}`} />}
+            {rating && <Pill text={`★ ${rating}`} label={`BGG rating ${rating} out of 10`} />}
             {isExpansion && <Pill text="Expansion" />}
             {isCustom && <Pill text="Custom game" />}
           </View>
@@ -413,9 +417,9 @@ export default function GameScreen() {
   );
 }
 
-function Pill({ text }: { text: string }) {
+function Pill({ text, label }: { text: string; label?: string }) {
   return (
-    <View className="bg-surfaceAlt rounded-full px-2.5 py-0.5">
+    <View className="bg-surfaceAlt rounded-full px-2.5 py-0.5" accessible={!!label} accessibilityLabel={label}>
       <Text className="text-textSecondary text-xs font-semibold">{text}</Text>
     </View>
   );

@@ -74,6 +74,8 @@ export type BGGThingItem = {
   maxplaytime: string;
   description: string;
   averageweight: string;
+  /** BGG average rating, 1 to 10 (stats=1); missing when BGG has none. */
+  average?: string;
   playerPollData: PlayerPollEntry[];
   links: BGGLink[];
 };

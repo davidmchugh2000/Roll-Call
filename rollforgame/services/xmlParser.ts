@@ -74,6 +74,11 @@ export function parseRating(v: string | undefined): number | undefined {
   return Number.isFinite(n) && n >= 1 && n <= 10 ? n : undefined;
 }
 
+/** A BGG rating for display, one decimal: 7.86 -> "7.9". Null when there is none. */
+export function formatRating(rating: number | undefined): string | null {
+  return rating !== undefined && Number.isFinite(rating) && rating >= 1 && rating <= 10 ? rating.toFixed(1) : null;
+}
+
 export function parseThings(xml: string): BGGThingItem[] {
   const parsed = parser.parse(xml);
   const items = parsed?.items?.item;
@@ -115,6 +120,7 @@ export function parseThings(xml: string): BGGThingItem[] {
         item.statistics?.ratings?.averageweight ??
         '0'
       ),
+      average: String(item.statistics?.ratings?.average?._value ?? item.statistics?.ratings?.average ?? ''),
       playerPollData,
       links,
     };

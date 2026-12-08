@@ -1,5 +1,6 @@
 import { Image, Text, TouchableOpacity, View } from 'react-native';
 import { playerCountFit, playerCountFitLabel } from '@/services/rollFilter';
+import { formatRating } from '@/services/xmlParser';
 import type { ComplexityLabel, GameEntry } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
@@ -34,6 +35,7 @@ export function RollResultCard({
   const c = theme.colors;
   // Only from poll data already on the game; friend games often have none.
   const fit = playerCountFit(game, playerCount);
+  const rating = formatRating(game.bggRating);
   return (
     <TouchableOpacity
       style={{ flexDirection: 'row', backgroundColor: c.surface, ...cardShape(theme), borderColor: c.border, overflow: 'hidden' }}
@@ -65,6 +67,7 @@ export function RollResultCard({
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
           <StatBadge label={game.minPlayers === game.maxPlayers ? `${game.minPlayers}p` : `${game.minPlayers}–${game.maxPlayers}p`} />
           <StatBadge label={formatTime(game.minPlaytime, game.maxPlaytime)} />
+          {rating && <StatBadge label={`★ ${rating}`} accessibilityLabel={`BGG rating ${rating} out of 10`} />}
           {game.averageWeight > 0 && <ComplexityBadge label={game.complexityLabel} />}
         </View>
 
@@ -99,9 +102,9 @@ export function RollResultCard({
   );
 }
 
-function StatBadge({ label }: { label: string }) {
+function StatBadge({ label, accessibilityLabel }: { label: string; accessibilityLabel?: string }) {
   return (
-    <View className="bg-surfaceAlt rounded-full px-3 py-1">
+    <View className="bg-surfaceAlt rounded-full px-3 py-1" accessible={!!accessibilityLabel} accessibilityLabel={accessibilityLabel}>
       <Text className="text-textSecondary text-xs">{label}</Text>
     </View>
   );
