@@ -40,14 +40,34 @@ async function allKeys() {
 }
 
 describe('chunked collection storage (H3)', () => {
-  it('round-trips a large collection, keeping descriptions', async () => {
+  it('round-trips a large collection, without descriptions (the game page fetches those; review M3)', async () => {
     const games = many(CHUNK_SIZE * 2 + 5);
     await saveCollection('alice', games);
     const loaded = (await loadCollection('alice'))!;
     expect(loaded).toHaveLength(games.length);
-    expect(loaded.map((g) => g.bggId)).toEqual(games.map((g) => g.bggId));
-    expect(loaded[CHUNK_SIZE + 1].description).toBe(`Description ${CHUNK_SIZE + 1}`);
+    expect(loaded).toEqual(games.map((g) => ({ ...g, description: '' })));
     expect(loaded[0].title).toBe('Game 0');
+  });
+
+  it('round-trips every field through the compact row (review M3)', async () => {
+    const full = game('7', {
+      thumbnail: 't', image: 'i', isExpansion: true, parentGameId: '1', parentGameTitle: 'Base',
+      expansionIds: ['8'], mechanisms: ['Dice Rolling'], userRating: 8, bggRating: 7.5, enabled: false,
+      source: 'friend', friendUsername: 'Bob', complexityLabel: 'Heavy', averageWeight: 4.2,
+      playerPollData: [{ numPlayers: '4+', best: 1, recommended: 2, notRecommended: 3 }],
+    });
+    const bare = game('9', { mechanisms: undefined });
+    await saveFriendCollection('bob', [full, bare]);
+    expect(await loadFriendCollection('bob')).toEqual([{ ...full, description: '' }, bare]);
+  });
+
+  it('still reads rows and descriptions saved by earlier v2 builds', async () => {
+    await AsyncStorage.multiSet([
+      ['@rfg/v2/collection/alice/rows/0', JSON.stringify([{ ...game('1'), description: undefined }])],
+      ['@rfg/v2/collection/alice/desc/0', JSON.stringify({ '1': 'Old text' })],
+      ['@rfg/v2/collection/alice/meta', JSON.stringify({ v: 2, chunks: 1, count: 1 })],
+    ]);
+    expect(await loadCollection('alice')).toEqual([game('1', { description: 'Old text' })]);
   });
 
   it('splits rows so no single key holds the whole collection', async () => {
@@ -90,12 +110,10 @@ describe('chunked collection storage (H3)', () => {
     expect((await loadCollection('alice'))![0].title).toBe("Tzolk'in");
   });
 
-  it('caps very long descriptions', async () => {
-    const long = 'word '.repeat(2000);
-    await saveCollection('alice', [game('1', { description: long })]);
-    const [g] = (await loadCollection('alice'))!;
-    expect(g.description.length).toBeLessThanOrEqual(MAX_DESCRIPTION + 1);
-    expect(g.description.endsWith('…')).toBe(true);
+  it('does not store descriptions with a collection (review M3)', async () => {
+    await saveCollection('alice', [game('1', { description: 'word '.repeat(2000) })]);
+    const stored = (await allKeys()).map((k) => k);
+    for (const k of stored) expect((await AsyncStorage.getItem(k)) ?? '').not.toContain('word word');
     expect(trimDescription('short')).toBe('short');
   });
 

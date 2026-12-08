@@ -16,6 +16,7 @@ import {
   clearFriendCollection,
   saveRemovedFriendGames,
   loadRemovedFriendGames,
+  isStorageFullError,
 } from '@/services/cache';
 import { logFailure, parseSaved } from '@/services/safeStorage';
 import { checkSyncAnswer } from '@/services/collectionMerge';
@@ -26,6 +27,12 @@ type FriendEntry = {
   games: GameEntry[];
   lastUpdated: number | null;
   fetchStatus: 'idle' | 'loading' | 'success' | 'error';
+  /**
+   * Set when the last download couldn't be kept on the phone (storage full,
+   * or too many games with the other collections; review M3). The games are
+   * in memory for this run; the saved copy, if any, is the older one.
+   */
+  notSaved?: boolean;
 };
 
 type FriendsStore = {
@@ -328,13 +335,22 @@ async function downloadFriend(username: string): Promise<void> {
       .filter((g) => !removedIds.has(g.bggId))
       .map((g) => ({ ...g, enabled: enabledNow.get(g.bggId) ?? g.enabled }));
 
-    await saveFriendCollection(username, games, hasAllDetails(ids, thingDetails, existingMap));
+    // A full phone (or a friend too big to keep with the other collections)
+    // must not lose the download: the games stay for this run (review M3).
+    let notSaved = false;
+    try {
+      await saveFriendCollection(username, games, hasAllDetails(ids, thingDetails, existingMap));
+    } catch (err) {
+      if (!isStorageFullError(err)) throw err;
+      console.warn(`[storage] ${username}'s games are not kept offline:`, err instanceof Error ? err.message : err);
+      notSaved = true;
+    }
     set({
-      friends: get().friends.map((f) =>
-        f.username === username
-          ? { ...f, games, fetchStatus: 'success', lastUpdated: Date.now() }
-          : f
-      ),
+      friends: get().friends.map((f) => {
+        if (f.username !== username) return f;
+        const { notSaved: _old, ...rest } = f;
+        return { ...rest, games, fetchStatus: 'success', lastUpdated: Date.now(), ...(notSaved ? { notSaved } : {}) };
+      }),
     });
   } catch (err) {
     set({

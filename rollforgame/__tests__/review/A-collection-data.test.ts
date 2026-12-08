@@ -133,7 +133,10 @@ describe('A2 chunked storage atomicity', () => {
   });
 
   it('a partially applied multiSet (non-transactional backend) is not detected', async () => {
-    const before = range(400).map((i) => game(i));
+    // Adapted with the M3 fix: descriptions are no longer stored, so 400 games
+    // are 2 keys and the mock below (fails only for more than 2 pairs) would
+    // never fire. 600 games are 3 row chunks.
+    const before = range(600).map((i) => game(i));
     await saveCollection(USER, before);
     // Simulate iOS-style partial write: first 2 pairs land, then disk full.
     (AsyncStorage.multiSet as jest.Mock).mockImplementation(async (pairs: [string, string][]) => {
@@ -143,7 +146,7 @@ describe('A2 chunked storage atomicity', () => {
       }
       return realMultiSet(pairs);
     });
-    await expect(saveCollection(USER, range(400, 'n').map((i) => game(i)))).rejects.toThrow();
+    await expect(saveCollection(USER, range(600, 'n').map((i) => game(i)))).rejects.toThrow();
     (AsyncStorage.multiSet as jest.Mock).mockImplementation(realMultiSet);
     const loaded = (await loadCollection(USER))!.map((g) => g.bggId);
     expect(loaded.some((i) => i.startsWith('n')) && loaded.some((i) => !i.startsWith('n'))).toBe(false);
@@ -315,8 +318,7 @@ describe('A5 sync guard', () => {
 });
 
 describe('A6 large collections', () => {
-  // Review M3, not fixed yet.
-  it.failing('5,000 games: storage size and timings', async () => {
+  it('5,000 games: storage size and timings', async () => {
     const poll = Array.from({ length: 8 }, (_, i) => ({ numPlayers: String(i + 1), best: 120, recommended: 340, notRecommended: 55 }));
     const big = range(5000).map((i) =>
       game(String(100000 + Number(i)), {

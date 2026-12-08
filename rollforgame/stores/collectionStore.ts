@@ -10,6 +10,7 @@ import {
 import {
   saveCollection,
   loadCollection,
+  isStorageFullError,
   isCollectionStale,
   getCollectionAge,
   saveEnabledStates,
@@ -118,19 +119,29 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const synced = mergeCollectionWithDetails(allItems, thingDetails, 'own', undefined, existingMap);
       // Save BGG's list as-is; the user's own changes are stored separately
       // and applied on top, so they survive every sync and restart.
-      await saveCollection(username, synced, detailsComplete);
+      // A full phone keeps the saved copy as it was (the save is atomic, M1)
+      // and still shows what was downloaded, with a plain message (M3).
+      let storageError: string | null = null;
+      try {
+        await saveCollection(username, synced, detailsComplete);
+      } catch (err) {
+        if (!isStorageFullError(err)) throw err;
+        console.warn('[storage] Saving the collection failed:', err instanceof Error ? err.message : err);
+        storageError = "Your phone's storage for this app is full, so the downloaded games couldn't be saved. They're shown until the app closes.";
+      }
 
       // Read the user's changes now, after the network calls, so toggles,
       // removals and adds made during the sync are kept.
       if (get().activeUser && get().activeUser !== username) {
-        set({ fetchStatus: 'success' });
+        set(storageError ? { fetchStatus: 'error', errorMessage: storageError } : { fetchStatus: 'success' });
         return;
       }
       const { blacklistedIds, removedIds, manualAdds } = get();
       const enabledStates = { ...(await loadEnabledStates()), ...enabledStatesOf(get().games) };
       const games = buildCollection(synced, { enabledStates, blacklistedIds, removedIds, manualAdds });
       syncGeneration++;
-      set({ games, activeUser: username, fetchStatus: 'success', lastUpdated: Date.now() });
+      if (storageError) set({ games, activeUser: username, fetchStatus: 'error', errorMessage: storageError });
+      else set({ games, activeUser: username, fetchStatus: 'success', lastUpdated: Date.now() });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';
       set({ fetchStatus: 'error', errorMessage: message });

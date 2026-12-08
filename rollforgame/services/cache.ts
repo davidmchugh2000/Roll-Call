@@ -30,13 +30,15 @@ const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every
 //
 // v1 kept each collection as one JSON blob under one key, with every
 // description and expansion id. At 1000+ games that is several MB in a single
-// row, close to Android's ~2 MB per-row and ~6 MB total AsyncStorage limits.
-// v2 stores slim rows in chunks of CHUNK_SIZE games and keeps descriptions in
-// their own chunk keys (capped at MAX_DESCRIPTION chars). expansionIds stay in
-// the rows: the roll filter uses them to widen a base game's player count by
-// its owned expansions and to find an expansion's parent. v1 data is still
-// read (titles HTML-decoded, as older builds saved them raw) and is removed on
-// the next save.
+// row, close to Android's ~2 MB per-row and 6 MB total AsyncStorage limits.
+// v2 stores rows in chunks of CHUNK_SIZE games. Since review M3 the rows are
+// compact (short field names, the player poll as number arrays, defaults left
+// out) and descriptions are not stored with collections at all: the game page
+// fetches them from BGG (and caches them) when it opens. expansionIds stay:
+// the roll filter uses them to widen a base game's player count by its owned
+// expansions and to find an expansion's parent. Older v2 rows and v1 data
+// are still read (v1 titles HTML-decoded, as older builds saved them raw);
+// v1 is removed on the next save.
 // ---------------------------------------------------------------------------
 
 export const CHUNK_SIZE = 200;
@@ -46,7 +48,7 @@ export const MAX_DESCRIPTION = 2000;
  * The manifest. `gen` names the generation the chunks were written under;
  * saves from before generations had none and used `<prefix>/rows/<i>`.
  */
-type ChunkMeta = { v: 2; chunks: number; count: number; gen?: number };
+type ChunkMeta = { v: 2; chunks: number; count: number; gen?: number; bytes?: number };
 type SlimGame = Omit<GameEntry, 'description'>;
 
 const metaKey = (prefix: string) => `${prefix}/meta`;
@@ -71,6 +73,98 @@ export function slimGame(g: GameEntry): SlimGame {
   return rest;
 }
 
+/**
+ * A game as stored in a collection chunk (review M3): short keys, defaults
+ * left out, the player poll as [players, best, recommended, not recommended].
+ * About half the size of the full object.
+ */
+type StoredRow = {
+  i: string;
+  t: string;
+  th?: string;
+  im?: string;
+  /** [min players, max players, min playtime, max playtime] */
+  n: [number, number, number, number];
+  w: number;
+  c: GameEntry['complexityLabel'];
+  y: number;
+  pp?: [string, number, number, number][];
+  x?: 1;
+  pa?: string;
+  pt?: string;
+  e?: string[];
+  m?: string[];
+  ur?: number;
+  br?: number;
+  off?: 1;
+  s?: GameEntry['source'];
+  f?: string;
+};
+
+export function encodeRow(g: GameEntry): StoredRow {
+  const r: StoredRow = {
+    i: g.bggId,
+    t: g.title,
+    n: [g.minPlayers, g.maxPlayers, g.minPlaytime, g.maxPlaytime],
+    w: g.averageWeight,
+    c: g.complexityLabel,
+    y: g.yearPublished,
+  };
+  if (g.thumbnail) r.th = g.thumbnail;
+  if (g.image) r.im = g.image;
+  if (g.playerPollData?.length) r.pp = g.playerPollData.map((p) => [p.numPlayers, p.best, p.recommended, p.notRecommended]);
+  if (g.isExpansion) r.x = 1;
+  if (g.parentGameId !== undefined) r.pa = g.parentGameId;
+  if (g.parentGameTitle !== undefined) r.pt = g.parentGameTitle;
+  if (g.expansionIds?.length) r.e = g.expansionIds;
+  if (g.mechanisms !== undefined) r.m = g.mechanisms;
+  if (g.userRating !== undefined) r.ur = g.userRating;
+  if (g.bggRating !== undefined) r.br = g.bggRating;
+  if (!g.enabled) r.off = 1;
+  if (g.source !== 'own') r.s = g.source;
+  if (g.friendUsername !== undefined) r.f = g.friendUsername;
+  return r;
+}
+
+/** A stored row back to a game; reads compact rows and older full objects. null when unusable. */
+export function decodeRow(raw: unknown, description = ''): GameEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.bggId === 'string') {
+    // A row saved before review M3: the full object without its description.
+    const g = o as unknown as SlimGame;
+    return { ...g, description, expansionIds: g.expansionIds ?? [] };
+  }
+  const r = o as unknown as StoredRow;
+  if (typeof r.i !== 'string' || !Array.isArray(r.n)) return null;
+  const g: GameEntry = {
+    bggId: r.i,
+    title: r.t ?? '',
+    thumbnail: r.th ?? '',
+    image: r.im ?? '',
+    minPlayers: r.n[0],
+    maxPlayers: r.n[1],
+    minPlaytime: r.n[2],
+    maxPlaytime: r.n[3],
+    averageWeight: r.w,
+    complexityLabel: r.c,
+    playerPollData: (r.pp ?? []).map(([numPlayers, best, recommended, notRecommended]) => ({ numPlayers, best, recommended, notRecommended })),
+    yearPublished: r.y,
+    description,
+    isExpansion: r.x === 1,
+    expansionIds: r.e ?? [],
+    enabled: r.off !== 1,
+    source: r.s ?? 'own',
+  };
+  if (r.pa !== undefined) g.parentGameId = r.pa;
+  if (r.pt !== undefined) g.parentGameTitle = r.pt;
+  if (r.m !== undefined) g.mechanisms = r.m;
+  if (r.ur !== undefined) g.userRating = r.ur;
+  if (r.br !== undefined) g.bggRating = r.br;
+  if (r.f !== undefined) g.friendUsername = r.f;
+  return g;
+}
+
 /** A parsed manifest, or null when there is none or it is unreadable. */
 function parseMeta(metaRaw: string | null): ChunkMeta | null {
   if (!metaRaw) return null;
@@ -92,22 +186,22 @@ function parseMeta(metaRaw: string | null): ChunkMeta | null {
  * data. Leftovers (the old generation, or a half-written one from an earlier
  * crash) are removed afterwards.
  */
-async function saveChunked(prefix: string, legacyKey: string, games: GameEntry[]): Promise<void> {
+/** The stored chunks of a collection, and their size in characters. */
+export function encodeChunks(games: GameEntry[]): { rows: string[]; bytes: number } {
+  const rows: string[] = [];
+  for (let i = 0; i < games.length; i += CHUNK_SIZE) rows.push(JSON.stringify(games.slice(i, i + CHUNK_SIZE).map(encodeRow)));
+  return { rows, bytes: rows.reduce((n, r) => n + r.length, 0) };
+}
+
+async function saveChunked(prefix: string, legacyKey: string, games: GameEntry[], encoded = encodeChunks(games)): Promise<void> {
   const old = parseMeta(await AsyncStorage.getItem(metaKey(prefix)));
   const gen = (old?.gen ?? 0) + 1;
   const k = chunkKeys(prefix, gen);
 
-  const pairs: [string, string][] = [];
-  const chunks = Math.ceil(games.length / CHUNK_SIZE);
-  for (let i = 0; i < chunks; i++) {
-    const part = games.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-    pairs.push([k.rows(i), JSON.stringify(part.map(slimGame))]);
-    const desc: Record<string, string> = {};
-    for (const g of part) if (g.description) desc[g.bggId] = trimDescription(g.description);
-    pairs.push([k.desc(i), JSON.stringify(desc)]);
-  }
+  const pairs: [string, string][] = encoded.rows.map((rows, i) => [k.rows(i), rows]);
+  const chunks = pairs.length;
   if (pairs.length) await AsyncStorage.multiSet(pairs);
-  const meta: ChunkMeta = { v: 2, chunks, count: games.length, gen };
+  const meta: ChunkMeta = { v: 2, chunks, count: games.length, gen, bytes: encoded.bytes };
   await AsyncStorage.multiSet([[metaKey(prefix), JSON.stringify(meta)]]);
 
   // The new data is in place; anything else under the prefix is garbage.
@@ -139,8 +233,10 @@ async function loadChunked(prefix: string, legacyKey: string): Promise<GameEntry
     if (!meta) return CORRUPT;
     const { chunks } = meta;
     const k = chunkKeys(prefix, meta.gen);
+    // Only saves from before generations (and review M3) kept descriptions.
+    const withDesc = meta.gen === undefined;
     const keys: string[] = [];
-    for (let i = 0; i < chunks; i++) keys.push(k.rows(i), k.desc(i));
+    for (let i = 0; i < chunks; i++) keys.push(k.rows(i), ...(withDesc ? [k.desc(i)] : []));
     const values = new Map(await AsyncStorage.multiGet(keys));
     const games: GameEntry[] = [];
     let rowCount = 0;
@@ -153,9 +249,10 @@ async function loadChunked(prefix: string, legacyKey: string): Promise<GameEntry
       if (!Array.isArray(rows)) return CORRUPT;
       rowCount += rows.length;
       const descs = isPlainObject(desc) ? (desc as Record<string, string>) : {};
-      for (const r of rows as SlimGame[]) {
-        if (!r || typeof r.bggId !== 'string') continue;
-        games.push({ ...r, description: descs[r.bggId] ?? '', expansionIds: r.expansionIds ?? [] });
+      for (const r of rows) {
+        const id = (r as { bggId?: unknown } | null)?.bggId;
+        const g = decodeRow(r, typeof id === 'string' ? descs[id] ?? '' : '');
+        if (g) games.push(g);
       }
     }
     if (typeof meta.count === 'number' && meta.count !== rowCount) return CORRUPT;
@@ -232,12 +329,61 @@ export async function getCollectionAge(username: string): Promise<number | null>
   return saved === null ? null : Date.now() - saved;
 }
 
+/**
+ * Characters all saved collections (yours and friends') may take together
+ * before a friend's is no longer kept offline (review M3). Android caps an
+ * app's AsyncStorage at 6 MB, and an atomic save (M1) briefly needs room for
+ * the old and the new copy, so this leaves space for that, for your own
+ * collection (which is never capped) and for everything else the app saves.
+ */
+export const FRIEND_STORAGE_BUDGET = 2_500_000;
+/** Rough size of a saved game, for collections saved before sizes were recorded. */
+const BYTES_PER_GAME_ESTIMATE = 600;
+
+/** A save refused because the phone's app storage is full or a friend is over the budget. */
+export class StorageFullError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StorageFullError';
+  }
+}
+
+/** True for the errors Android (SQLITE_FULL) and iOS report when storage is full. */
+export function isStorageFullError(err: unknown): boolean {
+  if (err instanceof StorageFullError) return true;
+  const text = err instanceof Error ? `${err.name} ${err.message}` : String(err);
+  return /database or disk is full|disk is full|disk full|storage full|quota|no space|out of space|SQLITE_FULL|ENOSPC/i.test(text);
+}
+
+/** Characters the saved collections take, from their manifests, leaving out the one under `exceptPrefix`. */
+async function savedCollectionBytes(exceptPrefix: string): Promise<number> {
+  const metas = (await AsyncStorage.getAllKeys()).filter(
+    (k) => k.startsWith('@rfg/v2/') && k.endsWith('/meta') && k !== metaKey(exceptPrefix)
+  );
+  let total = 0;
+  for (const [, raw] of await AsyncStorage.multiGet(metas)) {
+    const meta = parseMeta(raw);
+    if (meta) total += meta.bytes ?? meta.count * BYTES_PER_GAME_ESTIMATE;
+  }
+  return total;
+}
+
+/**
+ * Saves a friend's collection, unless all saved collections would then take
+ * more than FRIEND_STORAGE_BUDGET: then it throws StorageFullError and the
+ * saved copy is left as it was (the friend's games stay in memory for this run).
+ */
 export async function saveFriendCollection(
   username: string,
   games: GameEntry[],
   markFresh = true
 ): Promise<void> {
-  await saveChunked(KEYS.friendCollectionV2(username), KEYS.friendCollection(username), games);
+  const prefix = KEYS.friendCollectionV2(username);
+  const encoded = encodeChunks(games);
+  if ((await savedCollectionBytes(prefix)) + encoded.bytes > FRIEND_STORAGE_BUDGET) {
+    throw new StorageFullError(`${username}'s ${games.length} games are too many to keep on this phone with your other collections.`);
+  }
+  await saveChunked(prefix, KEYS.friendCollection(username), games, encoded);
   if (markFresh) {
     await AsyncStorage.setItem(KEYS.friendTimestamp(username), Date.now().toString());
   } else {

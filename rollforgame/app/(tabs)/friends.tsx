@@ -199,6 +199,8 @@ export default function FriendsScreen() {
                       ? 'Loading…'
                       : item.fetchStatus === 'error'
                       ? 'Error loading collection'
+                      : item.notSaved
+                      ? `${baseGames.length} games · too many to keep offline`
                       : `${baseGames.length} games${item.lastUpdated ? ` · updated ${formatAge(item.lastUpdated)}` : ''}`}
                   </Text>
                 </View>
