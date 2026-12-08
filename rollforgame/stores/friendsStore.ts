@@ -36,7 +36,8 @@ type FriendsStore = {
   toggleFriendGame: (username: string, bggId: string) => Promise<void>;
   removeFriendGame: (username: string, bggId: string) => Promise<void>;
   restoreFriendGame: (username: string, bggId: string) => Promise<void>;
-  setAllFriendGamesEnabled: (username: string, enabled: boolean) => Promise<void>;
+  /** Switches all of a friend's games, or only those in ids (a search's shown games). */
+  setAllFriendGamesEnabled: (username: string, enabled: boolean, ids?: string[]) => Promise<void>;
   syncFriend: (username: string, force?: boolean) => Promise<void>;
   /**
    * Syncs every friend whose saved collection is stale (or every friend, with
@@ -195,10 +196,11 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     );
   },
 
-  setAllFriendGamesEnabled: async (username, enabled) => {
+  setAllFriendGamesEnabled: async (username, enabled, ids) => {
+    const only = ids ? new Set(ids) : null;
     const friends = get().friends.map((f) => {
       if (f.username !== username) return f;
-      return { ...f, games: f.games.map((g) => ({ ...g, enabled })) };
+      return { ...f, games: f.games.map((g) => (!only || only.has(g.bggId) ? { ...g, enabled } : g)) };
     });
     set({ friends });
     const friend = friends.find((f) => f.username === username);

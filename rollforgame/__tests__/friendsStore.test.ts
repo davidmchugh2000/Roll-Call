@@ -233,3 +233,14 @@ describe('one damaged friend never empties the list (review M7)', () => {
     expect(await saved()).toEqual(['amy', BOB]);
   });
 });
+
+describe('setAllFriendGamesEnabled with shown ids (review L23)', () => {
+  it('switches only the listed games and saves them', async () => {
+    const games = ['1', '2', '3'].map((id) => game(id, { source: 'friend', friendUsername: 'sam' }));
+    useFriendsStore.setState({ friends: [{ username: 'sam', games, lastUpdated: 1, fetchStatus: 'idle' }] });
+    await useFriendsStore.getState().setAllFriendGamesEnabled('sam', false, ['2']);
+    const on = (gs: { bggId: string; enabled: boolean }[]) => gs.map((g) => [g.bggId, g.enabled]);
+    expect(on(useFriendsStore.getState().friends[0].games)).toEqual([['1', true], ['2', false], ['3', true]]);
+    expect(on((await loadFriendCollection('sam'))!)).toEqual([['1', true], ['2', false], ['3', true]]);
+  });
+});

@@ -179,6 +179,14 @@ export default function FriendsScreen() {
           const search = searchByFriend[item.username] ?? '';
           const baseGames = item.games.filter((g) => !g.isExpansion);
           const filtered = searchGames(baseGames, search);
+          // With a search, the all on/off toggle acts on the games shown and
+          // their expansions, like Collection's "Enable N shown" (review L23).
+          const searching = search.trim().length > 0;
+          const shownIds = new Set(filtered.map((g) => g.bggId));
+          const toggleGames = searching
+            ? item.games.filter((g) => shownIds.has(g.bggId) || (g.parentGameId != null && shownIds.has(g.parentGameId)))
+            : item.games;
+          const toggleAllOn = toggleGames.length > 0 && toggleGames.every((g) => g.enabled);
 
           return (
             <View className="mb-3">
@@ -245,9 +253,17 @@ export default function FriendsScreen() {
                 <View className="mt-1">
                   <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 6 }}>
                     <Toggle
-                      accessibilityLabel={`Include all of ${item.username}'s games`}
-                      value={item.games.length > 0 && item.games.every((g) => g.enabled)}
-                      onValueChange={() => setAllFriendGamesEnabled(item.username, !item.games.every((g) => g.enabled))}
+                      accessibilityLabel={
+                        searching
+                          ? `Include ${filtered.length} shown of ${item.username}'s games`
+                          : `Include all of ${item.username}'s games`
+                      }
+                      value={toggleAllOn}
+                      onValueChange={() =>
+                        searching
+                          ? setAllFriendGamesEnabled(item.username, !toggleAllOn, toggleGames.map((g) => g.bggId))
+                          : setAllFriendGamesEnabled(item.username, !toggleAllOn)
+                      }
                     />
                   </View>
                   {baseGames.length > 6 && (
