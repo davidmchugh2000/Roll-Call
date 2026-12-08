@@ -351,7 +351,10 @@ describe('DealsSection price memory (I12)', () => {
   });
 
   const region = deviceRegion();
-  const top = () => dealPrice(bestDeals(info, region.languages, 5, region.destination, 'withShipping', true)[0], 'withShipping');
+  // The fixture's top with-shipping deal has unknown shipping, which is not
+  // remembered (M21); these tests use the offers with known shipping.
+  const known: PriceInfo = { ...info, items: info.items.map((it) => ({ ...it, offers: it.offers.filter((o) => o.shipping !== null) })) };
+  const top = () => dealPrice(bestDeals(known, region.languages, 5, region.destination, 'withShipping', true)[0], 'withShipping');
   const seed = async (low: number, lowAt: number, variant: { mode: DealPriceMode; localOnly: boolean } = { mode: 'withShipping', localOnly: true }) => {
     const key = variantKey({ currency: info.currency, destination: region.destination, ...variant });
     await AsyncStorage.setItem(
@@ -361,7 +364,7 @@ describe('DealsSection price memory (I12)', () => {
   };
 
   it('says nothing the first time, and remembers the top deal', async () => {
-    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    getPricesMock.mockResolvedValue({ value: known, savedAt: Date.now(), stale: false });
     const tree = await render();
     expect(textOf(tree)).not.toContain('↓');
     expect(textOf(tree)).not.toContain("Lowest we've seen");
@@ -371,20 +374,30 @@ describe('DealsSection price memory (I12)', () => {
 
   it('shows a grey "↓ $10 since ..." line under the top deal after a meaningful drop', async () => {
     await seed(top() + 10, Date.now() - 20 * DAY);
-    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    getPricesMock.mockResolvedValue({ value: known, savedAt: Date.now(), stale: false });
     const text = textOf(await render());
     expect(text).toMatch(/↓ \S*10 since [A-Z][a-z]{2} \d+/);
   });
 
   it('compares like with like: a memory without shipping is not used with shipping', async () => {
     await seed(top() + 10, Date.now() - 20 * DAY, { mode: 'withoutShipping', localOnly: true });
-    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    getPricesMock.mockResolvedValue({ value: known, savedAt: Date.now(), stale: false });
     expect(textOf(await render())).not.toContain('↓');
   });
 
   it('a drop under $1 or 3% says nothing', async () => {
     await seed(top() + 0.5, Date.now() - 2 * DAY);
-    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    getPricesMock.mockResolvedValue({ value: known, savedAt: Date.now(), stale: false });
     expect(textOf(await render())).not.toContain('↓');
+  });
+
+  it('with shipping, an unknown-shipping top deal is not remembered and says nothing (M21)', async () => {
+    await seed(50, Date.now() - 2 * DAY);
+    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    const tree = await render();
+    expect(textOf(tree)).toContain('+ shipping'); // the top deal's shipping is unknown
+    expect(textOf(tree)).not.toContain('↓');
+    const saved = JSON.parse((await AsyncStorage.getItem(PRICE_MEMORY_KEY))!);
+    expect(Object.values(saved.games['13'].variants)[0]).toMatchObject({ low: 50 });
   });
 });

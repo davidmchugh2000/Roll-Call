@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, Linking, Text, TouchableOpacity, View } from 'react-native';
 import {
-  dealPrice,
   abroadCount,
   bestDeals,
   countryFlag,
@@ -20,7 +19,7 @@ import {
   type StockStatus,
 } from '@/services/prices';
 import { formatAge } from '@/services/deviceCache';
-import { priceMemoryText, rememberPrice, type PriceMemoryLine } from '@/services/priceMemory';
+import { memoryPrice, priceMemoryText, rememberPrice, type PriceMemoryLine } from '@/services/priceMemory';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import type { ThemeColors } from '@/theme/themes';
@@ -99,7 +98,9 @@ export function DealsSection({ bggId }: { bggId: string }) {
   // filter, region), and get back a "↓ $5 since Tue" / "Lowest we've seen" line.
   const [memoryLine, setMemoryLine] = useState<PriceMemoryLine | null>(null);
   const top = deals[0];
-  const topPrice = top && top.stock !== 'out_of_stock' ? dealPrice(top, mode) : null;
+  // Skipped when it can't be compared like with like (out of stock, or
+  // unknown shipping in with-shipping mode: M21).
+  const topPrice = top ? memoryPrice(top, mode) : null;
   const currency = state.status === 'ready' ? state.info.currency : '';
   const seenAt = state.status === 'ready' ? state.savedAt : 0;
   useEffect(() => {

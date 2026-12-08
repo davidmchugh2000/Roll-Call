@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { DealPriceMode } from '@/services/prices';
+import { dealPrice, type DealPriceMode, type PriceOffer } from '@/services/prices';
 import { isPlainObject, parseSaved } from './safeStorage';
 
 /**
@@ -51,6 +51,22 @@ export function meaningfulDrop(from: number, to: number): boolean {
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * The price of the top deal to remember, or null when it can't be compared
+ * like with like: out of stock, or (with shipping) a store whose shipping is
+ * unknown, whose "total" is only the product price and would read as a drop
+ * against real totals (M21). Without shipping, the product price is the same
+ * kind of number either way.
+ */
+export function memoryPrice(
+  offer: Pick<PriceOffer, 'total' | 'product' | 'shipping' | 'stock'>,
+  mode: DealPriceMode
+): number | null {
+  if (offer.stock === 'out_of_stock') return null;
+  if (mode === 'withShipping' && offer.shipping === null) return null;
+  return dealPrice(offer, mode);
+}
 
 /**
  * Records `price` (the top deal, seen at `at`) and says what to show under it:
