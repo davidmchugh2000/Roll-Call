@@ -237,7 +237,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
               ? `Prices in ${state.info.currency} for shipping to the US, from ${state.info.sitename}, which doesn't cover ${region.country ?? 'your country'} yet, so stores in every country are shown.`
               : `Prices in ${state.info.currency}, shipping to ${region.destination}, from ${state.info.sitename}.`}
             {deals.some((d) => !d.store) ? ` ${state.info.sitename} names the store when you tap a price.` : ''}
-            {' Stores may charge differently at checkout.'}
+            {' Stores may charge differently at checkout. We don\'t earn anything from these links.'}
           </Text>
         </>
       )}

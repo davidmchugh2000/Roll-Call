@@ -86,8 +86,7 @@ describe('B DealsSection links and attribution', () => {
 
   // FAILS: the compliance doc's suggested line includes "we don't earn from
   // them"; the current footer does not say the app earns nothing.
-  // Review L12, not fixed yet.
-  it.failing("says the app doesn't earn from the links", async () => {
+  it("says the app doesn't earn from the links", async () => {
     expect(textOf(await render())).toMatch(/don.t earn/i);
   });
 
