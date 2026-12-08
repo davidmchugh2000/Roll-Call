@@ -20,8 +20,6 @@ jest.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: { Medium: 'medium' },
 }));
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const Haptics = require('expo-haptics') as { impactAsync: jest.Mock };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { AccessibilityInfo } = require('react-native');
 
 // react-test-renderer comes with jest-expo and has no bundled types.

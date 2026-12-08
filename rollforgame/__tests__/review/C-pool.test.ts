@@ -1,7 +1,7 @@
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
-import { buildRollPool, filterGames, gamesOfPlayers, playerCountForPeople } from '@/services/rollFilter';
+import { buildRollPool, gamesOfPlayers, playerCountForPeople } from '@/services/rollFilter';
 import { nextPick, EMPTY_SESSION } from '@/services/rollPick';
 import { afterTogglePlaying } from '@/stores/filterStore';
 import { game } from '../helpers/fixtures';

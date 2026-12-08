@@ -58,9 +58,3 @@ export function getBggToken(): string {
   }
   return cached;
 }
-
-/** Test hook. */
-export function _resetBggTokenCache(): void {
-  cached = null;
-  warned = false;
-}

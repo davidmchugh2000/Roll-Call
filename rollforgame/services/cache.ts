@@ -71,12 +71,6 @@ export function trimDescription(text: string): string {
   return `${cut.slice(0, space > MAX_DESCRIPTION * 0.8 ? space : MAX_DESCRIPTION).trimEnd()}…`;
 }
 
-/** Removes fields the app does not need from a stored game. */
-export function slimGame(g: GameEntry): SlimGame {
-  const { description: _d, ...rest } = g;
-  return rest;
-}
-
 /**
  * A game as stored in a collection chunk (review M3): short keys, defaults
  * left out, the player poll as [players, best, recommended, not recommended].
@@ -654,8 +648,3 @@ export async function loadRemovedFriendGames(): Promise<RemovedFriendGames> {
   return Object.fromEntries(Object.entries(saved).filter(([, games]) => Array.isArray(games)));
 }
 
-export async function clearUserData(username: string): Promise<void> {
-  await moveCaseKeys('collection', username);
-  await removeChunked(KEYS.collectionV2(username), KEYS.collection(username));
-  await AsyncStorage.removeItem(KEYS.collectionTimestamp(username));
-}

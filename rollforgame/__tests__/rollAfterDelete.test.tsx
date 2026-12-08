@@ -1,9 +1,7 @@
 import React from 'react';
 import RollScreen from '@/app/(tabs)/index';
 import { useCollectionStore } from '@/stores/collectionStore';
-import { useFriendsStore } from '@/stores/friendsStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { useFilterStore } from '@/stores/filterStore';
 import { game } from './helpers/fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -19,8 +17,6 @@ jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(() => Promise.resolve()),
   ImpactFeedbackStyle: { Medium: 'medium' },
 }));
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const Haptics = require('expo-haptics') as { impactAsync: jest.Mock };
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { AccessibilityInfo } = require('react-native');
 

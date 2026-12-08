@@ -8,7 +8,6 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import {
   saveCollection,
   loadCollection,
-  loadEnabledStates,
   loadManualAdds,
   saveManualAdds,
   isCollectionStale,

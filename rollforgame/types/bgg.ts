@@ -94,14 +94,4 @@ export type GamePref = {
   manualWeight?: number | null;
 };
 
-export type CollectionFetchStatus = 'idle' | 'loading' | 'success' | 'error' | 'queued';
 
-export type FilterState = {
-  playerCount: number | null;
-  complexityLabels: ComplexityLabel[];
-  minTime: number;
-  maxTime: number;
-  notRecommendedThreshold: number;
-  includeExpansions: boolean;
-  includeFriendGames: boolean;
-};

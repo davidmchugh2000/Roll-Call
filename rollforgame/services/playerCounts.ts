@@ -1,6 +1,7 @@
 /**
  * The player count card on the game page: one column of vote bars per player
- * count. Yes votes grow up from a baseline (best solid, recommended outlined)
+ * count. Yes votes grow up from a baseline (best a darker shade of the theme's
+ * primary, recommended a lighter one)
  * and not-recommended votes hang below it, so good and bad split by
  * direction, not just shade.
  *
