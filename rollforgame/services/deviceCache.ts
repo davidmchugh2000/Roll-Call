@@ -121,6 +121,8 @@ export async function cachedFetch<T>(
 
 /** "just now", "5 min ago", "3 h ago", "2 days ago". */
 export function formatAge(savedAt: number, now: number = Date.now()): string {
+  // A damaged saved timestamp must not read "NaN days ago" (review L25).
+  if (!Number.isFinite(savedAt)) return 'a while ago';
   const min = Math.max(0, Math.floor((now - savedAt) / 60000));
   if (min < 1) return 'just now';
   if (min < 60) return `${min} min ago`;

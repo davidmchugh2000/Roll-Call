@@ -12,6 +12,10 @@ import {
   saveRemovedFriendGames,
   loadRemovedFriendGames,
   trimDescription,
+  isCollectionStale,
+  getCollectionAge,
+  isFriendCollectionStale,
+  getFriendCollectionAge,
   CHUNK_SIZE,
   MAX_DESCRIPTION,
 } from '@/services/cache';
@@ -156,5 +160,19 @@ describe('v1.1 storage keys', () => {
     const raw = JSON.parse((await AsyncStorage.getItem('@rfg/removedFriendGames'))!);
     expect(raw.bob[0].bggId).toBe('6');
     expect(raw.bob[0].description.length).toBeLessThanOrEqual(MAX_DESCRIPTION + 1);
+  });
+});
+
+describe('damaged sync timestamps (review L25)', () => {
+  it('count as never synced: stale, with no age', async () => {
+    await AsyncStorage.setItem('@rfg/collection/me/timestamp', 'garbage');
+    expect(await isCollectionStale('me')).toBe(true);
+    expect(await getCollectionAge('me')).toBeNull();
+    await saveFriendCollection('sam', [game('1')]);
+    expect(await isFriendCollectionStale('sam')).toBe(false);
+    const key = (await AsyncStorage.getAllKeys()).find((k) => k.includes('sam') && k.endsWith('timestamp'))!;
+    await AsyncStorage.setItem(key, 'NaN');
+    expect(await isFriendCollectionStale('sam')).toBe(true);
+    expect(await getFriendCollectionAge('sam')).toBeNull();
   });
 });

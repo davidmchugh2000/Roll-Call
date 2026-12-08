@@ -182,16 +182,27 @@ export async function loadCollection(username: string): Promise<GameEntry[] | nu
   return loadChunkedOrResync(KEYS.collectionV2(username), KEYS.collection(username), KEYS.collectionTimestamp(username));
 }
 
+/**
+ * A saved sync time, or null when missing or damaged. A damaged one counts as
+ * "never synced" so it is refreshed, not treated as fresh forever (review L25).
+ */
+function parseTimestamp(ts: string | null): number | null {
+  if (!ts) return null;
+  const n = parseInt(ts, 10);
+  return Number.isFinite(n) ? n : null;
+}
+
 export async function isCollectionStale(username: string): Promise<boolean> {
   const ts = await AsyncStorage.getItem(KEYS.collectionTimestamp(username));
-  if (!ts) return true;
-  return Date.now() - parseInt(ts, 10) > STALE_MS;
+  const saved = parseTimestamp(ts);
+  if (saved === null) return true;
+  return Date.now() - saved > STALE_MS;
 }
 
 export async function getCollectionAge(username: string): Promise<number | null> {
   const ts = await AsyncStorage.getItem(KEYS.collectionTimestamp(username));
-  if (!ts) return null;
-  return Date.now() - parseInt(ts, 10);
+  const saved = parseTimestamp(ts);
+  return saved === null ? null : Date.now() - saved;
 }
 
 export async function saveFriendCollection(
@@ -219,14 +230,15 @@ export async function clearFriendCollection(username: string): Promise<void> {
 /** Ms since a friend's collection was last fully synced, or null if never. */
 export async function getFriendCollectionAge(username: string): Promise<number | null> {
   const ts = await AsyncStorage.getItem(KEYS.friendTimestamp(username));
-  if (!ts) return null;
-  return Date.now() - parseInt(ts, 10);
+  const saved = parseTimestamp(ts);
+  return saved === null ? null : Date.now() - saved;
 }
 
 export async function isFriendCollectionStale(username: string): Promise<boolean> {
   const ts = await AsyncStorage.getItem(KEYS.friendTimestamp(username));
-  if (!ts) return true;
-  return Date.now() - parseInt(ts, 10) > STALE_MS;
+  const saved = parseTimestamp(ts);
+  if (saved === null) return true;
+  return Date.now() - saved > STALE_MS;
 }
 
 /**
