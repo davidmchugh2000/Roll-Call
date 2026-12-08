@@ -156,15 +156,14 @@ export default function RollScreen() {
 
   const friendNames = useMemo(() => friends.map((f) => f.username), [friends]);
 
+  // Who's playing, minus friends who have since been removed (review M9).
+  const who = useMemo(() => {
+    const current = playingFriends.filter((n) => friendNames.includes(n));
+    return { meIsPlaying: meIsPlaying || current.length === 0, playingFriends: current };
+  }, [meIsPlaying, playingFriends, friendNames]);
+
   // Who's playing decides whose collections the roll draws from.
-  const players = useMemo(
-    () =>
-      gamesOfPlayers(games, friends, {
-        meIsPlaying: meIsPlaying,
-        playingFriends: playingFriends,
-      }),
-    [games, friends, meIsPlaying, playingFriends]
-  );
+  const players = useMemo(() => gamesOfPlayers(games, friends, who), [games, friends, who]);
 
   // The games a roll picks from; also drives the count on the Roll button.
   const pool = useMemo(
@@ -637,7 +636,7 @@ export default function RollScreen() {
             pool={pool}
             getSession={getSession}
             onSession={setSession}
-            who={{ meIsPlaying, playingFriends }}
+            who={who}
             headcount={playerCount}
             weight={weight}
             onClose={() => setShowRoll3(false)}

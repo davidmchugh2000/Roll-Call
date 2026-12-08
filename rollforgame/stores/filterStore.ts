@@ -32,6 +32,11 @@ type FilterStore = {
    * The last person can't be unpicked.
    */
   togglePlaying: (person: string | null, friendNames: string[]) => void;
+  /**
+   * Drops friends who are no longer in the friends list from Who's playing,
+   * and re-derives Players unless it was set by hand (review M9).
+   */
+  keepOnlyFriends: (friendNames: string[]) => void;
   toggleComplexityLabel: (label: ComplexityLabel) => void;
   setAllComplexity: () => void;
   setComplexityLabels: (labels: ComplexityLabel[]) => void;
@@ -125,6 +130,14 @@ export const useFilterStore = create<FilterStore>()(
       setPlayerCount: (count) => set({ playerCount: count, playerCountManual: count !== null }),
 
       togglePlaying: (person, friendNames) => set(afterTogglePlaying(get(), person, friendNames)),
+
+      keepOnlyFriends: (friendNames) => {
+        const s = get();
+        const playingFriends = s.playingFriends.filter((n) => friendNames.includes(n));
+        if (playingFriends.length === s.playingFriends.length) return;
+        const who = { meIsPlaying: s.meIsPlaying || playingFriends.length === 0, playingFriends };
+        set({ ...who, playerCount: s.playerCountManual ? s.playerCount : playerCountForPeople(who) });
+      },
 
       toggleComplexityLabel: (label) => {
         const current = get().complexityLabels;

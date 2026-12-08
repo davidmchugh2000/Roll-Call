@@ -72,6 +72,37 @@ describe('filterStore', () => {
   });
 });
 
+describe('filterStore keepOnlyFriends (review M9)', () => {
+  it('drops removed friends and re-derives Players', () => {
+    const s = useFilterStore.getState();
+    s.togglePlaying('a', ['a', 'b']);
+    s.togglePlaying('b', ['a', 'b']);
+    expect(useFilterStore.getState().playerCount).toBe(3);
+    useFilterStore.getState().keepOnlyFriends(['b']);
+    expect(useFilterStore.getState().playingFriends).toEqual(['b']);
+    expect(useFilterStore.getState().playerCount).toBe(2);
+  });
+
+  it('keeps a Players count set by hand', () => {
+    const s = useFilterStore.getState();
+    s.togglePlaying('a', ['a']);
+    s.setPlayerCount(5);
+    useFilterStore.getState().keepOnlyFriends([]);
+    expect(useFilterStore.getState().playingFriends).toEqual([]);
+    expect(useFilterStore.getState().playerCount).toBe(5);
+  });
+
+  it('puts you back in when the only picked friend is removed', () => {
+    const s = useFilterStore.getState();
+    s.togglePlaying('sam', ['sam']);
+    s.togglePlaying(null, ['sam']); // unpick yourself, sam alone is playing
+    expect(useFilterStore.getState().meIsPlaying).toBe(false);
+    useFilterStore.getState().keepOnlyFriends([]);
+    expect(useFilterStore.getState().meIsPlaying).toBe(true);
+    expect(useFilterStore.getState().playingFriends).toEqual([]);
+  });
+});
+
 describe('filterStore persistence (Q5)', () => {
   const saved = async () => JSON.parse((await AsyncStorage.getItem(FILTERS_STORAGE_KEY)) ?? 'null');
   const flush = () => new Promise((r) => setTimeout(r, 0));

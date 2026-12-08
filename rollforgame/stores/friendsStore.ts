@@ -19,6 +19,7 @@ import {
 } from '@/services/cache';
 import { logFailure, parseSaved } from '@/services/safeStorage';
 import { suspiciousAnswer } from '@/services/collectionMerge';
+import { useFilterStore } from '@/stores/filterStore';
 
 type FriendEntry = {
   username: string;
@@ -143,6 +144,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   removeFriend: async (username) => {
     const friends = get().friends.filter((f) => f.username !== username);
     set({ friends });
+    useFilterStore.getState().keepOnlyFriends(friends.map((f) => f.username));
     await persistFriendsList(friends);
     // Don't leave a removed friend's games taking up storage.
     await logFailure(`Clearing ${username}'s games`, () => clearFriendCollection(username));
