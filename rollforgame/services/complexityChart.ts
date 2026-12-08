@@ -272,7 +272,7 @@ const lead = (s: string) => s.split(/\s*(?::|\s[–—-]\s)\s*/)[0].trim();
  * Legacy" (a subtitle that is only an edition or a season is dropped),
  * "Ticket to Ride: Europe" -> "Ticket to Ride" (the prefix is the longer).
  * When another name in the chart shares the prefix, the part after the colon
- * is used so the labels differ. A leading "The" goes; an ellipsis is the last
+ * is used so the labels differ, even when it is only an edition or a season. A leading "The" goes; an ellipsis is the last
  * resort, for what is still longer than max.
  */
 export function shortName(name: string, max = 15, others: string[] = []): string {
@@ -284,7 +284,11 @@ export function shortName(name: string, max = 15, others: string[] = []): string
     const rest = clean(m[2]);
     const restGeneric = !rest || GENERIC_SUBTITLE.test(m[2].trim()) || GENERIC_SUBTITLE.test(rest);
     const shared = others.some((o) => o !== name && lead(o).toLowerCase() === m[1].trim().toLowerCase());
-    base = restGeneric ? prefix : shared || m[2].length > m[1].length ? rest : prefix;
+    // Two seasons or editions of one game on the shelf keep their subtitle
+    // ("Season 1", "Season 2") so the labels differ (review L17).
+    base = restGeneric
+      ? shared ? rest || m[2].trim() : prefix
+      : shared || m[2].length > m[1].length ? rest : prefix;
   } else {
     base = clean(noParens);
   }
