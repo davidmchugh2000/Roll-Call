@@ -9,6 +9,9 @@ import {
   loadBlacklistInfo,
   saveManualAdds,
   loadManualAdds,
+  saveRemovedIds,
+  loadRemovedIds,
+  loadOverlays,
   saveRemovedFriendGames,
   loadRemovedFriendGames,
   trimDescription,
@@ -153,6 +156,47 @@ describe('chunked collection storage (H3)', () => {
     const saved = (await loadBlacklistInfo())['1'];
     expect(saved.expansionIds).toEqual(['x', 'y']);
     expect(saved.description.length).toBeLessThanOrEqual(MAX_DESCRIPTION + 1);
+  });
+});
+
+describe('hand-added and removed games per username (review M2)', () => {
+  it('data saved before the split attaches to the first username that loads, and only to it', async () => {
+    await AsyncStorage.setItem('@rfg/manualAdds', JSON.stringify({ '9': game('9') }));
+    await AsyncStorage.setItem('@rfg/removedIds', JSON.stringify(['5']));
+    const alice = await loadOverlays('Alice');
+    expect(Object.keys(alice.manualAdds)).toEqual(['9']);
+    expect(alice.removedIds).toEqual(['5']);
+    expect(await AsyncStorage.getItem('@rfg/manualAdds')).toBeNull();
+    expect(await AsyncStorage.getItem('@rfg/removedIds')).toBeNull();
+    // Stored under the normalised name; another user starts empty.
+    expect(Object.keys(await loadManualAdds('alice'))).toEqual(['9']);
+    expect(await loadManualAdds('bob')).toEqual({});
+    expect(await loadRemovedIds('bob')).toEqual([]);
+  });
+
+  it("a username's own data wins over what is attached to it", async () => {
+    await saveManualAdds({ '9': game('9', { title: 'Mine' }) }, 'alice');
+    await saveRemovedIds(['7'], 'alice');
+    await AsyncStorage.setItem('@rfg/manualAdds', JSON.stringify({ '9': game('9', { title: 'Old' }), '7': game('7') }));
+    const o = await loadOverlays('alice');
+    expect(o.manualAdds['9'].title).toBe('Mine');
+    expect(o.manualAdds['7']).toBeUndefined(); // alice removed 7
+  });
+
+  it('does not move anything when a read fails, and says the data is incomplete', async () => {
+    await AsyncStorage.setItem('@rfg/manualAdds', JSON.stringify({ '9': game('9') }));
+    const real = (AsyncStorage.getItem as jest.Mock).getMockImplementation()!;
+    (AsyncStorage.getItem as jest.Mock).mockImplementation(async (key: string) => {
+      if (key.startsWith('@rfg/user/')) throw new Error('read failed');
+      return real(key);
+    });
+    try {
+      const o = await loadOverlays('alice');
+      expect(o.complete).toBe(false);
+    } finally {
+      (AsyncStorage.getItem as jest.Mock).mockImplementation(real);
+    }
+    expect(await AsyncStorage.getItem('@rfg/manualAdds')).not.toBeNull();
   });
 });
 

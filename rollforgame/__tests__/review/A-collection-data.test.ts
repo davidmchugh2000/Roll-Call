@@ -239,8 +239,7 @@ describe('A4 overlays (manual adds / removals / toggles)', () => {
     expect(Object.keys(await loadManualAdds()).sort()).toEqual(['100', '99']);
   });
 
-  // Review M2, not fixed yet.
-  it.failing("switching BGG username: user A's removed games are hidden in user B's collection", async () => {
+  it("switching BGG username: user A's removed games are hidden in user B's collection", async () => {
     await saveCollection('alice', [game('1'), game('2')]);
     await saveCollection('bob', [game('2'), game('3')]);
     await store().loadFromCache('alice');
@@ -249,8 +248,7 @@ describe('A4 overlays (manual adds / removals / toggles)', () => {
     expect(ids().sort()).toEqual(['2', '3']);
   });
 
-  // Review M2, not fixed yet.
-  it.failing("switching BGG username: user A's hand-added games show up in user B's collection", async () => {
+  it("switching BGG username: user A's hand-added games show up in user B's collection", async () => {
     await saveCollection('alice', [game('1')]);
     await saveCollection('bob', [game('3')]);
     await store().loadFromCache('alice');

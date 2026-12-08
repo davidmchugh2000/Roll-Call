@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { GameEntry, GamePref } from '@/types/bgg';
 import { decodeHtml } from './xmlParser';
-import { isPlainObject, readSaved } from './safeStorage';
+import { isPlainObject, parseSaved, readSaved } from './safeStorage';
 
 const KEYS = {
   collection: (username: string) => `@rfg/collection/${username}`,
@@ -319,43 +319,119 @@ export async function loadBlacklistInfo(): Promise<BlacklistInfo> {
   return (await readSaved<BlacklistInfo>(KEYS.blacklistInfo, isPlainObject)) ?? {};
 }
 
+/**
+ * A BGG username as used in storage keys: trimmed and lower-cased, since BGG
+ * usernames are not case-sensitive.
+ */
+export function normalizeUsername(username: string | null | undefined): string {
+  return (username ?? '').trim().toLowerCase();
+}
+
+/**
+ * Where a user's hand-added and removed games are kept (review M2). Each BGG
+ * username has its own; with no username they use the old global keys, which
+ * also hold everything saved before this split. That "no username" data is
+ * attached to the next username that loads (see loadOverlays), once.
+ */
+function overlayKey(kind: 'manualAdds' | 'removedIds', username?: string | null): string {
+  const user = normalizeUsername(username);
+  return user ? `@rfg/user/${encodeURIComponent(user)}/${kind}` : KEYS[kind];
+}
+
 // Games the user added by hand (custom games, or anything not in their BGG
 // collection), keyed by bggId.
 export type ManualAdds = Record<string, GameEntry>;
 
-export async function saveManualAdds(adds: ManualAdds): Promise<void> {
-  await AsyncStorage.setItem(KEYS.manualAdds, JSON.stringify(slimMap(adds)));
+export async function saveManualAdds(adds: ManualAdds, username?: string | null): Promise<void> {
+  await AsyncStorage.setItem(overlayKey('manualAdds', username), JSON.stringify(slimMap(adds)));
 }
 
-/**
- * Loads hand-added games. v1.1 builds kept custom games as an array under
- * @rfg/customGames; those are folded in here once and the old key removed.
- */
-export async function loadManualAdds(): Promise<ManualAdds> {
-  const [saved, legacy] = await Promise.all([
-    readSaved<ManualAdds>(KEYS.manualAdds, isPlainObject),
-    readSaved<GameEntry[]>(KEYS.legacyCustomGames, Array.isArray),
-  ]);
-  const adds: ManualAdds = saved ?? {};
-  // An unreadable legacy list is kept in its .corrupt copy and left in place.
-  if (!legacy) return adds;
-
-  const merged: ManualAdds = { ...adds };
-  for (const g of legacy) if (g && typeof g.bggId === 'string' && !merged[g.bggId]) merged[g.bggId] = g;
-  // Write the new key before removing the old one so a crash loses nothing.
-  await saveManualAdds(merged);
-  await AsyncStorage.removeItem(KEYS.legacyCustomGames);
-  return slimMap(merged);
+/** Hand-added games for a username (or for no username). See loadOverlays. */
+export async function loadManualAdds(username?: string | null): Promise<ManualAdds> {
+  return (await loadOverlays(username)).manualAdds;
 }
 
 // Games the user removed from their collection in the app (kept hidden even
 // though BGG still lists them).
-export async function saveRemovedIds(ids: string[]): Promise<void> {
-  await AsyncStorage.setItem(KEYS.removedIds, JSON.stringify(ids));
+export async function saveRemovedIds(ids: string[], username?: string | null): Promise<void> {
+  await AsyncStorage.setItem(overlayKey('removedIds', username), JSON.stringify(ids));
 }
 
-export async function loadRemovedIds(): Promise<string[]> {
-  return (await readSaved<string[]>(KEYS.removedIds, isStringArray)) ?? [];
+export async function loadRemovedIds(username?: string | null): Promise<string[]> {
+  return (await loadOverlays(username)).removedIds;
+}
+
+export type Overlays = {
+  manualAdds: ManualAdds;
+  removedIds: string[];
+  /** False when a saved value could not be read (a storage error): don't write over it this run. */
+  complete: boolean;
+};
+
+/** Reads a saved value; `ok` is false only when the read itself failed. */
+async function readChecked<T>(key: string, isValid: (v: unknown) => boolean): Promise<{ value: T | null; ok: boolean }> {
+  let raw: string | null;
+  try {
+    raw = await AsyncStorage.getItem(key);
+  } catch (err) {
+    console.warn(`[storage] ${key} could not be read:`, err instanceof Error ? err.message : err);
+    return { value: null, ok: false };
+  }
+  return { value: await parseSaved<T>(key, raw, isValid), ok: true };
+}
+
+/**
+ * Loads a username's hand-added and removed games. Two one-time moves happen
+ * here, each writing the new key before removing the old one so a crash loses
+ * nothing, and neither runs if any read failed:
+ * - v1.1 custom games (an array under @rfg/customGames) join the hand-added games;
+ * - data under the global keys (saved before games were kept per username,
+ *   or while no username was set) is attached to this username (M2).
+ */
+export async function loadOverlays(username?: string | null): Promise<Overlays> {
+  const scoped = !!normalizeUsername(username);
+  const [own, ownRemoved, global, globalRemoved, legacy] = await Promise.all([
+    readChecked<ManualAdds>(overlayKey('manualAdds', username), isPlainObject),
+    readChecked<string[]>(overlayKey('removedIds', username), isStringArray),
+    scoped ? readChecked<ManualAdds>(KEYS.manualAdds, isPlainObject) : Promise.resolve({ value: null, ok: true }),
+    scoped ? readChecked<string[]>(KEYS.removedIds, isStringArray) : Promise.resolve({ value: null, ok: true }),
+    readChecked<GameEntry[]>(KEYS.legacyCustomGames, Array.isArray),
+  ]);
+  const complete = own.ok && ownRemoved.ok && global.ok && globalRemoved.ok && legacy.ok;
+  const manualAdds: ManualAdds = { ...(own.value ?? {}) };
+  const removed = new Set(ownRemoved.value ?? []);
+  if (!complete) return { manualAdds: slimMap(manualAdds), removedIds: [...removed], complete };
+
+  let addsChanged = false;
+  let removedChanged = false;
+  // This username's own data wins over what is attached to it.
+  for (const g of [...Object.values(global.value ?? {}), ...(legacy.value ?? [])]) {
+    if (g && typeof g.bggId === 'string' && !manualAdds[g.bggId] && !removed.has(g.bggId)) {
+      manualAdds[g.bggId] = g;
+      addsChanged = true;
+    }
+  }
+  for (const id of globalRemoved.value ?? []) {
+    if (!manualAdds[id] && !removed.has(id)) {
+      removed.add(id);
+      removedChanged = true;
+    }
+  }
+  const removedIds = [...removed];
+  try {
+    if (addsChanged) await saveManualAdds(manualAdds, username);
+    if (removedChanged) await saveRemovedIds(removedIds, username);
+    const moved: string[] = [];
+    // An unreadable legacy or global value is kept in its .corrupt copy and left in place.
+    if (legacy.value) moved.push(KEYS.legacyCustomGames);
+    if (scoped && global.value) moved.push(KEYS.manualAdds);
+    if (scoped && globalRemoved.value) moved.push(KEYS.removedIds);
+    if (moved.length) await AsyncStorage.multiRemove(moved);
+  } catch (err) {
+    // The old keys stay and the move is tried again next time.
+    console.warn('[storage] Moving saved hand-added/removed games failed:', err instanceof Error ? err.message : err);
+  }
+  return { manualAdds: slimMap(manualAdds), removedIds, complete };
 }
 
 // Friend games the user removed, per friend username. The full entry is kept

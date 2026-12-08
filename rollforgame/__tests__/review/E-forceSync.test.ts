@@ -52,8 +52,10 @@ async function setUpUserData() {
 async function expectUserDataIntact() {
   expect(ids()).toEqual(['1', '10', '99']);
   expect((await loadEnabledStates())['1']).toBe(false);
-  expect(Object.keys(await loadManualAdds())).toEqual(['99']);
-  expect(await loadRemovedIds()).toEqual(['2']);
+  // Adapted with the M2 fix: hand-added and removed games are now kept per
+  // BGG username, so they are read for USER.
+  expect(Object.keys(await loadManualAdds(USER))).toEqual(['99']);
+  expect(await loadRemovedIds(USER)).toEqual(['2']);
   expect(await loadBlacklist()).toEqual(['3']);
   expect((await loadGamePrefs())['1']).toEqual({ preferredPlayerCounts: [3] });
   expect((await loadCollection(USER))?.map((g) => g.bggId).sort()).toEqual(['1', '10', '2', '3']);

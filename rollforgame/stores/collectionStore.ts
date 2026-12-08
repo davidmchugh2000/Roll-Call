@@ -21,9 +21,8 @@ import {
   saveGamePrefs,
   loadGamePrefs,
   saveManualAdds,
-  loadManualAdds,
   saveRemovedIds,
-  loadRemovedIds,
+  loadOverlays,
   type BlacklistInfo,
   type ManualAdds,
 } from '@/services/cache';
@@ -159,15 +158,15 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
         // Switching user: don't leave the previous user's games on screen.
         set({ activeUser: username, games: [], lastUpdated: null });
       }
-      const [cached, enabledStates, blacklistedIds, blacklistedGames, gamePrefs, manualAdds, removedIds, age] =
+      const [cached, enabledStates, blacklistedIds, blacklistedGames, gamePrefs, { manualAdds, removedIds }, age] =
         await Promise.all([
           loadCollection(username),
           loadEnabledStates(),
           loadBlacklist(),
           loadBlacklistInfo(),
           loadGamePrefs(),
-          loadManualAdds(),
-          loadRemovedIds(),
+          // Hand-added and removed games are kept per username (review M2).
+          loadOverlays(username),
           getCollectionAge(username),
         ]);
 
@@ -208,7 +207,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       delete manualAdds[bggId];
       set({ games, removedIds, manualAdds });
       await logFailure('Saving a removed game', () =>
-        Promise.all([saveRemovedIds(removedIds), saveManualAdds(manualAdds), saveEnabledStates(enabledStatesOf(games))])
+        Promise.all([saveRemovedIds(removedIds, get().activeUser), saveManualAdds(manualAdds, get().activeUser), saveEnabledStates(enabledStatesOf(games))])
       );
     },
 
@@ -242,7 +241,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       set({ blacklistedIds, blacklistedGames, games, manualAdds });
       await logFailure('Saving a restored game', async () => {
         // The hand-added copy is written before the excluded entry is dropped.
-        if (keepAsAdd) await saveManualAdds(manualAdds);
+        if (keepAsAdd) await saveManualAdds(manualAdds, get().activeUser);
         await Promise.all([saveBlacklist(blacklistedIds), saveBlacklistInfo(blacklistedGames)]);
         if (gameToRestore) await saveEnabledStates(enabledStatesOf(games));
       });
@@ -262,7 +261,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const manualAdds = { ...get().manualAdds, [game.bggId]: game };
       set({ games, removedIds, manualAdds });
       await logFailure('Saving an added game', () =>
-        Promise.all([saveRemovedIds(removedIds), saveManualAdds(manualAdds), saveEnabledStates(enabledStatesOf(games))])
+        Promise.all([saveRemovedIds(removedIds, get().activeUser), saveManualAdds(manualAdds, get().activeUser), saveEnabledStates(enabledStatesOf(games))])
       );
     },
 
@@ -278,7 +277,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       delete manualAdds[bggId];
       set({ games, manualAdds });
       await logFailure('Deleting a custom game', () =>
-        Promise.all([saveManualAdds(manualAdds), saveEnabledStates(enabledStatesOf(games))])
+        Promise.all([saveManualAdds(manualAdds, get().activeUser), saveEnabledStates(enabledStatesOf(games))])
       );
     },
 
