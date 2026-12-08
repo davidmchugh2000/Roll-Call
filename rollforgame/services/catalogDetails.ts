@@ -5,6 +5,7 @@
  */
 import { fetchThingDetails } from './bggApi';
 import { complexityLabel } from './xmlParser';
+import { NAMED_ENTITIES } from './htmlEntities';
 import { cachedFetch, createDeviceCache, type Fetched } from './deviceCache';
 import type { BGGThingItem, ComplexityLabel, PlayerPollEntry } from '@/types/bgg';
 
@@ -59,39 +60,30 @@ export type CatalogDetails = {
   baseGame: { id: string; name: string } | null;
 };
 
-const NAMED: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-  mdash: '—',
-  ndash: '–',
-  hellip: '…',
-  bull: '•',
-  rsquo: '’',
-  lsquo: '‘',
-  rdquo: '”',
-  ldquo: '“',
-  eacute: 'é',
-  egrave: 'è',
-  aacute: 'á',
-  ouml: 'ö',
-  uuml: 'ü',
-  auml: 'ä',
-  times: '×',
-};
-
-/** Decodes the HTML entities BGG leaves in descriptions (&#10; for newlines etc.). */
+/**
+ * Decodes the HTML entities BGG leaves in descriptions (&#10; for newlines
+ * etc.). Named entities are looked up case-sensitively in the full HTML 4
+ * table, so &Eacute;tienne stays "Étienne" and &ntilde;, &euro; and the like
+ * are decoded (review M14); BGG's text must be shown as written. An unknown
+ * name is left as it is.
+ */
 export function decodeEntities(text: string): string {
   return text
     .replace(/&#x([0-9a-f]+);/gi, (m, hex) => safeFromCodePoint(parseInt(hex, 16), m))
     .replace(/&#(\d+);/g, (m, dec) => safeFromCodePoint(parseInt(dec, 10), m))
-    .replace(/&([a-z]+);/gi, (m, name: string) => NAMED[name.toLowerCase()] ?? m)
+    .replace(/&([a-z][a-z0-9]*);/gi, (m, name: string) => namedEntity(name) ?? m)
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+function namedEntity(name: string): string | undefined {
+  // A plain space for &nbsp;, so text wraps normally on the game page.
+  if (name === 'nbsp') return ' ';
+  // Exact first; then all-lower-case for shouting forms like &AMP; (never
+  // for a name that differs only in case, such as &Eacute;, found above).
+  const own = (n: string) => (Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, n) ? NAMED_ENTITIES[n] : undefined);
+  return own(name) ?? own(name.toLowerCase());
 }
 
 function safeFromCodePoint(code: number, fallback: string): string {

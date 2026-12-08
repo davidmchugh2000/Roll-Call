@@ -32,6 +32,12 @@ describe('decodeEntities', () => {
 
   it('leaves unknown or invalid entities alone', () => {
     expect(decodeEntities('&bogus; &#99999999;')).toBe('&bogus; &#99999999;');
+    expect(decodeEntities('&constructor; &toString;')).toBe('&constructor; &toString;');
+  });
+
+  it('keeps the case of named entities and shouting forms still decode (review M14)', () => {
+    expect(decodeEntities('&Eacute;tienne &eacute;t&eacute; &AMP; &Omega;&omega; &sup2; &there4;')).toBe('Étienne été & Ωω ² ∴');
+    expect(decodeEntities('a&nbsp;b')).toBe('a b');
   });
 });
 
