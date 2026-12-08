@@ -76,6 +76,33 @@ describe('the effort ramp', () => {
     expect(rampHeight(2.45)).toBeLessThan(0.1);
   });
 
+  it('always rises, and rises faster at every step, from 1 to 5 (drawn curve too)', () => {
+    const box = { width: 340, pad: 12, top: 24, base: 170 };
+    let prevH = -Infinity;
+    let prevStep = 0;
+    let prevY = Infinity;
+    let prevDrop = 0;
+    for (let i = 0; i <= 400; i++) {
+      const w = 1 + i * 0.01;
+      const h = rampHeight(w);
+      const y = rampY(w, box);
+      if (i > 0) {
+        expect(h).toBeGreaterThan(prevH);
+        expect(y).toBeLessThan(prevY);
+        if (i > 1) {
+          expect(h - prevH).toBeGreaterThan(prevStep);
+          expect(prevY - y).toBeGreaterThan(prevDrop - 1e-9);
+        }
+        prevStep = h - prevH;
+        prevDrop = prevY - y;
+      }
+      prevH = h;
+      prevY = y;
+    }
+    // No plateau at the start: the first step is already a real rise.
+    expect(rampHeight(1.5)).toBeGreaterThan(0.01);
+  });
+
   it('gets steep from about 3.6: from there it climbs faster than its average slope', () => {
     const slope = (w: number) => (rampHeight(w + 0.001) - rampHeight(w - 0.001)) / 0.002;
     const average = 1 / 4;
