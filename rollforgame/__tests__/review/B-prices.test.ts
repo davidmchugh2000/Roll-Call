@@ -201,8 +201,7 @@ describe('B response handling', () => {
   // FAILS: the cache keeps 60 games; browsing a 61st game within the hour
   // evicts the first, and going back to it calls the API again inside the
   // hour their terms ask for.
-  // Review L10, not fixed yet.
-  it.failing('does not re-request a game within the hour after browsing 60 other games', async () => {
+  it('does not re-request a game within the hour after browsing 60 other games', async () => {
     const now = jest.spyOn(Date, 'now');
     let t = 1_800_000_000_000;
     now.mockImplementation(() => t);

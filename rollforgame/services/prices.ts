@@ -28,6 +28,8 @@ export const SITENAME = 'Roll For Game';
 /** Their terms require at least one hour. */
 export const PRICES_TTL_MS = 3 * 60 * 60 * 1000;
 const MAX_CACHED_GAMES = 60;
+/** Games looked at within the hour stay cached beyond MAX_CACHED_GAMES, up to this many. */
+const MAX_CACHED_GAMES_HARD = 300;
 const MAX_OFFERS_PER_ITEM = 15;
 /** Covers the whole request including reading the body. */
 export const TIMEOUT_MS = 10000;
@@ -624,6 +626,10 @@ const priceCache = createDeviceCache<PriceInfo>('prices/v1', {
   ttlMs: PRICES_TTL_MS,
   maxEntries: MAX_CACHED_GAMES,
   validate: isPriceInfo,
+  // Their terms ask for an hour of caching: a game looked at within the hour
+  // is never evicted to make room (review L10), up to a hard cap.
+  keepYoungerThanMs: PRICES_EMPTY_TTL_MS,
+  hardMaxEntries: MAX_CACHED_GAMES_HARD,
 });
 
 /**

@@ -43,9 +43,18 @@ export function createDeviceCache<T>(
     maxEntries,
     now = () => Date.now(),
     validate,
+    keepYoungerThanMs = 0,
+    hardMaxEntries = Infinity,
   }: {
     ttlMs: number;
     maxEntries: number;
+    /**
+     * Entries saved less than this long ago are not evicted to keep to
+     * maxEntries (the cache may then hold more), up to hardMaxEntries.
+     * For an API whose terms ask for a minimum caching time (review L10).
+     */
+    keepYoungerThanMs?: number;
+    hardMaxEntries?: number;
     now?: () => number;
     /** Entries whose value fails this check (corrupt or from an older app version) read as missing. */
     validate?: (value: unknown) => boolean;
@@ -91,9 +100,18 @@ export function createDeviceCache<T>(
         index[key] = savedAt;
         const keys = Object.keys(index);
         if (keys.length > maxEntries) {
-          const evict = keys.sort((a, b) => index[a] - index[b]).slice(0, keys.length - maxEntries);
+          const oldestFirst = keys.sort((a, b) => index[a] - index[b]);
+          const young = (k: string) => savedAt - index[k] < keepYoungerThanMs;
+          // Oldest first, but young entries only when past the hard cap.
+          const overSoft = keys.length - maxEntries;
+          const overHard = keys.length - hardMaxEntries;
+          const evict: string[] = [];
+          for (const k of oldestFirst) {
+            if (evict.length >= overSoft) break;
+            if (!young(k) || evict.length < overHard) evict.push(k);
+          }
           for (const k of evict) delete index[k];
-          await AsyncStorage.multiRemove(evict.map(entryKey));
+          if (evict.length) await AsyncStorage.multiRemove(evict.map(entryKey));
         }
         await AsyncStorage.setItem(indexKey, JSON.stringify(index));
       });

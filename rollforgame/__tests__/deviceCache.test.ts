@@ -176,3 +176,22 @@ describe('formatAge', () => {
     expect(formatAge(t + 1000, t)).toBe('just now');
   });
 });
+
+describe('keeping young entries (review L10)', () => {
+  const keys = async () =>
+    (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith('@rfg/cache/y/') && !k.endsWith('index')).sort();
+
+  it('does not evict entries younger than keepYoungerThanMs, up to the hard cap', async () => {
+    const c = createDeviceCache<number>('y', { ttlMs: 1000, maxEntries: 2, keepYoungerThanMs: 100, hardMaxEntries: 4, now });
+    for (let i = 0; i < 4; i++) {
+      await c.set(String(i), i);
+      clock += 10;
+    }
+    expect(await keys()).toHaveLength(4);
+    await c.set('4', 4); // past the hard cap: the oldest goes
+    expect(await keys()).toEqual(['@rfg/cache/y/1', '@rfg/cache/y/2', '@rfg/cache/y/3', '@rfg/cache/y/4']);
+    clock += 1000; // all old now: back down to maxEntries
+    await c.set('5', 5);
+    expect(await keys()).toEqual(['@rfg/cache/y/4', '@rfg/cache/y/5']);
+  });
+});
