@@ -1,0 +1,95 @@
+import React from 'react';
+import { ExpansionList, EXPANSION_PREVIEW } from '@/components/ExpansionList';
+import { game } from './helpers/fixtures';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+
+type Node = { parent: Node | null; props: Record<string, any>; children: (Node | string)[] };
+type Renderer = { root: { findAll(t: (n: Node) => boolean): Node[] }; toJSON(): unknown };
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { act, create } = require('react-test-renderer') as {
+  act: (fn: () => Promise<void> | void) => Promise<void>;
+  create: (el: React.ReactElement) => Renderer;
+};
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function textOf(tree: Renderer): string {
+  const out: string[] = [];
+  const walk = (n: unknown) => {
+    if (typeof n === 'string') out.push(n);
+    else if (Array.isArray(n)) n.forEach(walk);
+    else if (n && typeof n === 'object' && 'children' in n) ((n as { children: unknown[] | null }).children ?? []).forEach(walk);
+  };
+  walk(tree.toJSON());
+  return out.join('').replace(/\s+/g, ' ');
+}
+
+const exp = (id: string, title: string, over = {}) => game(id, { title, isExpansion: true, parentGameId: '13', ...over });
+const isButton = (n: Node) => typeof n.props.onPress === 'function' && n.props.accessibilityRole === 'button';
+// findAll also matches the wrapper around each host node; keep the outermost.
+const buttons = (t: Renderer) => t.root.findAll((n) => isButton(n) && !(n.parent && isButton(n.parent)));
+
+async function render(props: Partial<React.ComponentProps<typeof ExpansionList>> = {}) {
+  let tree!: Renderer;
+  await act(async () => {
+    tree = create(
+      <ExpansionList
+        baseId="13"
+        baseName="Catan"
+        isExpansion={false}
+        ownGames={[exp('3', 'Catan: Seafarers', { yearPublished: 1997 })]}
+        friendGames={[]}
+        links={[{ id: '5', name: 'Catan: Barbarians' }]}
+        {...props}
+      />
+    );
+  });
+  return tree;
+}
+
+beforeEach(() => mockPush.mockClear());
+
+describe('ExpansionList', () => {
+  it('is collapsed by default and expands on tap', async () => {
+    const tree = await render();
+    expect(textOf(tree)).toContain('Expansions (2)');
+    expect(textOf(tree)).not.toContain('Seafarers');
+    const header = buttons(tree)[0];
+    expect(header.props.accessibilityState).toEqual({ expanded: false });
+    await act(async () => header.props.onPress());
+    expect(buttons(tree)[0].props.accessibilityState).toEqual({ expanded: true });
+    const t = textOf(tree);
+    expect(t).toContain('Seafarers');
+    expect(t).toContain('1997');
+    expect(t).toContain('Owned ✓');
+    expect(t).toContain('Barbarians');
+    expect(t.indexOf('Seafarers')).toBeLessThan(t.indexOf('Barbarians'));
+  });
+
+  it('opens the expansion page', async () => {
+    const tree = await render();
+    await act(async () => buttons(tree)[0].props.onPress());
+    await act(async () => buttons(tree)[2].props.onPress());
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/game/[id]', params: { id: '5', name: 'Barbarians' } });
+  });
+
+  it('renders nothing with no expansions, or for an expansion itself', async () => {
+    expect(textOf(await render({ ownGames: [], links: undefined }))).toBe('');
+    expect(textOf(await render({ isExpansion: true }))).toBe('');
+  });
+
+  it('shows the first 15 and then all', async () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ id: String(100 + i), name: `Add-on ${String(i).padStart(2, '0')}` }));
+    const tree = await render({ ownGames: [], links: many });
+    await act(async () => buttons(tree)[0].props.onPress());
+    expect(buttons(tree)).toHaveLength(1 + EXPANSION_PREVIEW + 1);
+    expect(textOf(tree)).toContain('Show all 20');
+    await act(async () => buttons(tree)[buttons(tree).length - 1].props.onPress());
+    expect(buttons(tree)).toHaveLength(21);
+    expect(textOf(tree)).not.toContain('Show all');
+  });
+});

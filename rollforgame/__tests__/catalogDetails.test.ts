@@ -41,6 +41,29 @@ describe('decodeEntities', () => {
   });
 });
 
+describe('expansion links', () => {
+  const links = [
+    { type: 'boardgameexpansion', id: '4', value: 'Catan: Seafarers' },
+    { type: 'boardgameexpansion', id: '5', value: '  ' },
+    { type: 'boardgameexpansion', id: '13', value: 'Catan', inbound: true },
+  ];
+  it('keeps a base game\'s expansions (id and name)', () => {
+    expect(toCatalogDetails(thingItem('13', { links })).expansions).toEqual([{ id: '4', name: 'Catan: Seafarers' }]);
+  });
+  it('keeps none for an expansion, whose inbound link is its base', () => {
+    const d = toCatalogDetails(thingItem('4', { type: 'boardgameexpansion', links }));
+    expect(d.expansions).toEqual([]);
+    expect(d.baseGame).toEqual({ id: '13', name: 'Catan' });
+  });
+  it('accepts older cached details without the field, rejects a malformed one', () => {
+    const d = toCatalogDetails(thingItem('13', { links }));
+    const { expansions, ...old } = d;
+    expect(expansions).toBeDefined();
+    expect(isCatalogDetails(old)).toBe(true);
+    expect(isCatalogDetails({ ...d, expansions: [{ id: 4 }] })).toBe(false);
+  });
+});
+
 describe('playerCountSummary', () => {
   it('finds best and recommended counts, ignoring thin polls', () => {
     expect(

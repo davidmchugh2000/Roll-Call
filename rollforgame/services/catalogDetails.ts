@@ -18,6 +18,8 @@ const MAX_CACHED = 100;
  */
 const MAX_DESCRIPTION = 30000;
 const MAX_NAMES = 6;
+/** Guards the device cache; the busiest base games have a couple of hundred expansions. */
+const MAX_EXPANSIONS = 400;
 /** BGG's poll stops a little past the box's max; this only guards against junk. */
 const MAX_POLL_ENTRIES = 40;
 /**
@@ -63,6 +65,12 @@ export type CatalogDetails = {
   mechanics: string[];
   isExpansion: boolean;
   baseGame: { id: string; name: string } | null;
+  /**
+   * The game's expansions from BGG's links (id and name). Optional: details
+   * cached before it was kept don't have it, and the page falls back to the
+   * collections.
+   */
+  expansions?: { id: string; name: string }[];
 };
 
 /**
@@ -167,6 +175,7 @@ export function toCatalogDetails(thing: BGGThingItem): CatalogDetails {
   const [minPlaytime, maxPlaytime] = ordered(count(thing.minplaytime), count(thing.maxplaytime));
   const name = Array.isArray(thing.name) ? thing.name[0] : thing.name;
   const poll = cleanPlayerPoll(thing.playerPollData);
+  const isExpansionThing = thing.type === 'boardgameexpansion';
   return {
     id: String(thing.id),
     name: typeof name === 'string' ? name : '',
@@ -185,7 +194,13 @@ export function toCatalogDetails(thing: BGGThingItem): CatalogDetails {
     designers: linkNames('boardgamedesigner'),
     categories: linkNames('boardgamecategory'),
     mechanics: linkNames('boardgamemechanic'),
-    isExpansion: thing.type === 'boardgameexpansion',
+    isExpansion: isExpansionThing,
+    expansions: isExpansionThing
+      ? []
+      : links
+          .filter((l) => l.type === 'boardgameexpansion' && !l.inbound && l.id != null && String(l.value ?? '').trim())
+          .slice(0, MAX_EXPANSIONS)
+          .map((l) => ({ id: String(l.id), name: String(l.value) })),
     baseGame: base ? { id: String(base.id), name: String(base.value ?? '') } : null,
   };
 }
@@ -202,7 +217,10 @@ export function isCatalogDetails(v: unknown): v is CatalogDetails {
     ['year', 'minPlayers', 'maxPlayers', 'minPlaytime', 'maxPlaytime', 'weight'].every((k) => typeof d[k] === 'number') &&
     ['bestWith', 'recommendedWith', 'designers', 'categories', 'mechanics'].every((k) => Array.isArray(d[k])) &&
     typeof d.isExpansion === 'boolean' &&
-    (d.playerPollData === undefined || Array.isArray(d.playerPollData))
+    (d.playerPollData === undefined || Array.isArray(d.playerPollData)) &&
+    (d.expansions === undefined ||
+      (Array.isArray(d.expansions) &&
+        d.expansions.every((e) => !!e && typeof e.id === 'string' && typeof e.name === 'string')))
   );
 }
 

@@ -15,6 +15,7 @@ import { getCatalogGame } from '@/services/search';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { GameDetailsSkeleton } from '@/components/Skeleton';
+import { ExpansionList } from '@/components/ExpansionList';
 import { DealsSection } from '@/components/DealsSection';
 import { ShareGameButton } from '@/components/ShareGameButton';
 import { InfoChip } from '@/components/InfoChip';
@@ -308,6 +309,17 @@ export default function GameScreen() {
           )}
 
           {bgg && <CollectionStatus bggId={id} details={details} name={name} year={year} />}
+
+          {hasFacts && (
+            <ExpansionList
+              baseId={id}
+              baseName={name}
+              isExpansion={isExpansion}
+              ownGames={games}
+              friendGames={friendGames}
+              links={details?.expansions}
+            />
+          )}
 
           {bgg && <DealsSection bggId={id} />}
 

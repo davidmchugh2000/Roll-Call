@@ -260,6 +260,23 @@ describe('game page for a game in the collection', () => {
     expect(at('Include in rolls')).toBeLessThan(at('Remove from collection…'));
   });
 
+  it('shows a collapsed Expansions row above Deals from the collection and BGG links', async () => {
+    const seafarers = game('14', { title: 'Catan (mine): Seafarers', isExpansion: true, parentGameId: '13' });
+    await act(async () => useCollectionStore.setState({ games: [owned, seafarers] }));
+    detailsMock.mockResolvedValue({
+      value: toCatalogDetails(
+        thingItem('13', { name: 'Catan (mine)', links: [{ type: 'boardgameexpansion', id: '15', value: 'Catan (mine): Cities' }] })
+      ),
+      savedAt: Date.now(),
+      stale: false,
+    });
+    const text = textOf(await render());
+    expect(text).toContain('Expansions (2)');
+    expect(text).toContain('Expansions (2)▸');
+    expect(text).not.toContain('Cities');
+    expect(text.indexOf('Expansions (2)')).toBeLessThan(text.indexOf('Store in the US'));
+  });
+
   it('says when no preferences are set', async () => {
     await act(async () => useCollectionStore.setState({ games: [owned] }));
     expect(textOf(await render())).toContain("None set, BGG's numbers are used");
