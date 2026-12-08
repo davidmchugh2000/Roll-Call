@@ -74,8 +74,7 @@ describe('A1 partial / empty BGG responses', () => {
     expect(store().games.find((g) => g.bggId === '1')?.enabled).toBe(false);
   });
 
-  // Review L1, not fixed yet.
-  it.failing('a user who really removed every game on BGG can never get an empty collection', async () => {
+  it('a user who really removed every game on BGG can never get an empty collection', async () => {
     await saveCollection(USER, [game('1')]);
     await store().loadFromCache(USER);
     mocked.fetchCollection.mockResolvedValue([]);

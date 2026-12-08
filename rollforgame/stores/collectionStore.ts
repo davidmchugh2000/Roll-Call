@@ -114,8 +114,9 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       // games and expansions are separate requests, and BGG sometimes answers
       // one of them with an empty list while it is having problems (H1).
       const allItems = [...baseItems, ...expansionItems];
-      // An empty expansion list is accepted on the second sync in a row (checkSyncAnswer).
-      const partial = checkSyncAnswer(`own:${username}`, saved, baseItems.length, expansionItems.length);
+      // An empty expansion list is accepted on the second sync in a row, and
+      // an empty collection on the second forced sync in a row (checkSyncAnswer).
+      const partial = checkSyncAnswer(`own:${username}`, saved, baseItems.length, expansionItems.length, force);
       if (partial) throw new Error(`${partial} Keeping your saved games.`);
       const ids = allItems.map((i) => i.objectid);
       set({ syncProgress: { step: 'details', done: 0, total: ids.length } });

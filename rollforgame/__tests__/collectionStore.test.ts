@@ -442,3 +442,43 @@ describe('hand-added games before the saved lists are read (review M4)', () => {
     expect(useCollectionStore.getState().games.map((g) => g.bggId)).toEqual(['100']);
   });
 });
+
+describe('an emptied BGG collection (review L1)', () => {
+  it('is accepted on the second forced sync in a row, never by a background sync', async () => {
+    await saveCollection(USER, [game('1')]);
+    await useCollectionStore.getState().loadFromCache(USER);
+    mocked.fetchCollection.mockResolvedValue([]);
+    const s = () => useCollectionStore.getState();
+
+    // Background checks (stale cache) never accept it.
+    await AsyncStorage.removeItem(`@rfg/collection/${USER}/timestamp`);
+    await s().syncCollection(USER);
+    await s().syncCollection(USER);
+    expect(s().fetchStatus).toBe('error');
+
+    await s().syncCollection(USER, true);
+    expect(s().fetchStatus).toBe('error');
+    expect(s().errorMessage).toMatch(/sync again to confirm/);
+    expect((await loadCollection(USER))!.map((g) => g.bggId)).toEqual(['1']);
+
+    await s().syncCollection(USER, true);
+    expect(s().fetchStatus).toBe('success');
+    expect(s().games).toEqual([]);
+    expect(await loadCollection(USER)).toEqual([]);
+  });
+
+  it('a healthy answer between two forced empty ones starts the count again', async () => {
+    await saveCollection(USER, [game('1')]);
+    await useCollectionStore.getState().loadFromCache(USER);
+    const s = () => useCollectionStore.getState();
+    mocked.fetchCollection.mockResolvedValue([]);
+    await s().syncCollection(USER, true);
+    mocked.fetchCollection.mockResolvedValue([colItem('1')]);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('1')]);
+    await s().syncCollection(USER, true);
+    mocked.fetchCollection.mockResolvedValue([]);
+    await s().syncCollection(USER, true);
+    expect(s().fetchStatus).toBe('error');
+    expect((await loadCollection(USER))!.map((g) => g.bggId)).toEqual(['1']);
+  });
+});
