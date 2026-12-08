@@ -570,8 +570,8 @@ export default function RollScreen() {
                           accessibilityState={{ checked: active }}
                           style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: c.surface }}
                         >
-                          <Text style={{ color: active ? c.primary : c.textPrimary, fontSize: 15 }}>{item}</Text>
-                          {active && <Text style={{ color: c.primary, fontSize: 16 }}>✓</Text>}
+                          <Text style={{ color: active ? c.primaryText : c.textPrimary, fontSize: 15 }}>{item}</Text>
+                          {active && <Text style={{ color: c.primaryText, fontSize: 16 }}>✓</Text>}
                         </TouchableOpacity>
                       );
                     }}

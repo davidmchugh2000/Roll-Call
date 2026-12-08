@@ -92,7 +92,7 @@ export function TimeRangeSlider({
             key={i}
             style={{
               fontSize: 12,
-              color: i >= lo && i <= hi ? c.primary : c.textMuted,
+              color: i >= lo && i <= hi ? c.primaryText : c.textMuted,
               fontWeight: i === lo || i === hi ? '700' : '400',
             }}
           >

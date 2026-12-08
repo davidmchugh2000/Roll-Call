@@ -29,6 +29,12 @@ export type ThemeColors = {
   tabBar: string;
   border: string;
   primary: string;
+  /**
+   * Primary drawn as text (selected rows, time-step labels): at least 4.5:1 on
+   * background and surface. Same as primary except where primary is too light
+   * for small text (Meeple Pop).
+   */
+  primaryText: string;
   /** Pressed/darker primary. */
   primaryDark: string;
   /** Text and icons drawn on primary. */
@@ -98,6 +104,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       tabBar: '#171B22',
       border: '#2C3440',
       primary: '#22C3DD',
+      primaryText: '#22C3DD',
       primaryDark: '#1AA5BD',
       onPrimary: '#04161A',
       accent: '#F5B83D',
@@ -134,6 +141,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       tabBar: '#FFFFFF',
       border: '#E0DED7',
       primary: '#3B4FD8',
+      primaryText: '#3B4FD8',
       primaryDark: '#2E3FB5',
       onPrimary: '#FFFFFF',
       accent: '#B4501A',
@@ -176,6 +184,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       tabBar: '#3A2618',
       border: '#2C4A3E',
       primary: '#D9A441',
+      primaryText: '#D9A441',
       primaryDark: '#B8862E',
       onPrimary: '#2A1B0E',
       accent: '#E8876B',
@@ -212,6 +221,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       tabBar: '#FFFFFF',
       border: '#1A1A1A',
       primary: '#FF5A36',
+      primaryText: '#C93A1A',
       primaryDark: '#E0451F',
       onPrimary: '#1A1A1A',
       accent: '#2563EB',
@@ -254,6 +264,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       tabBar: '#1F1829',
       border: '#3A2E4A',
       primary: '#D4A24C',
+      primaryText: '#D4A24C',
       primaryDark: '#B5863A',
       onPrimary: '#1B1206',
       accent: '#B58AF0',
@@ -306,6 +317,7 @@ export const CLASS_COLOR_KEYS = [
   'tabBar',
   'border',
   'primary',
+  'primaryText',
   'primaryDark',
   'onPrimary',
   'accent',

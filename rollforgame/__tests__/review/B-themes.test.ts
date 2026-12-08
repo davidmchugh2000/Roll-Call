@@ -9,6 +9,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { THEMES, THEME_IDS } from '@/theme/themes';
 import { THEME_STORAGE_KEY, useThemeStore } from '@/stores/themeStore';
+import { toggleColors } from '@/components/Toggle';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -31,6 +32,7 @@ type Pair = [name: string, fg: string, bg: string, min: number];
 
 function pairsFor(id: (typeof THEME_IDS)[number]): Pair[] {
   const c = THEMES[id].colors;
+  const off = toggleColors(THEMES[id], false);
   const T = 4.5;
   const U = 3;
   return [
@@ -41,7 +43,10 @@ function pairsFor(id: (typeof THEME_IDS)[number]): Pair[] {
     ['danger on background (mechanism sheet Clear)', c.danger, c.background, T],
     ['warning on background (stale prices line on game page)', c.warning, c.background, T],
     ['success on background', c.success, c.background, T],
-    ['primary as text on background (mechanism sheet selected row, time-step labels)', c.primary, c.background, T],
+    // Adapted with the M16 fix: text now uses the primaryText token (darker in
+    // Pop; same as primary elsewhere), so that is what the text pairs check.
+    ['primary as text on background (mechanism sheet selected row, time-step labels)', c.primaryText, c.background, T],
+    ['primary as text on surface', c.primaryText, c.surface, T],
     ['onPrimary on primary (selected chips, Roll button)', c.onPrimary, c.primary, T],
     ['textSecondary on background (unselected chips)', c.textSecondary, c.background, T],
     // UI components and graphics
@@ -50,7 +55,10 @@ function pairsFor(id: (typeof THEME_IDS)[number]): Pair[] {
     ['strong vs background (selected chip border)', c.strong, c.background, U],
     ['border vs background (unselected chip / input outline)', c.border, c.background, U],
     ['border vs surface (input outline inside cards)', c.border, c.surface, U],
-    ['toggle OFF track (surfaceAlt) vs row (surface)', c.surfaceAlt, c.surface, U],
+    // Adapted with the M16 fix: the off track (still surfaceAlt) is now drawn
+    // with an outline (components/Toggle.tsx), which is what marks its edge.
+    ['toggle OFF track outline vs row (surface)', off.outline, c.surface, U],
+    ['toggle OFF track outline vs background', off.outline, c.background, U],
     ['toggle knob vs OFF track', c.knob, c.surfaceAlt, U],
     ['toggle knob vs ON track (primary)', c.knob, c.primary, U],
     ['weightLight dot vs surfaceAlt (complexity badge)', c.weightLight, c.surfaceAlt, U],
@@ -67,16 +75,17 @@ afterAll(() => {
   console.log(`[B contrast failures]\n${results.join('\n')}`);
 });
 
-// Review M16, not fixed yet: these theme colour pairs are below WCAG. Changing
-// them is a design call (borders, toggle tracks, Pop's primary, weightMedium)
-// best checked on a device, so they stay visible as it.failing. When a pair is
-// fixed, its it.failing fails: drop it from this list.
+// Review M16, partly fixed: off toggles are outlined and Pop has a darker
+// primaryText, so those pairs now pass. The rest are below WCAG and are a
+// design call (borders, knobs, Pop's primary fill, weightMedium) best checked
+// on a device, so they stay visible as it.failing. When a pair is fixed, its
+// it.failing fails: drop it from this list.
 const KNOWN_LOW_CONTRAST_M16: Record<string, string[]> = {
-  midnight: ['border vs background', 'border vs surface', 'toggle OFF track', 'toggle knob vs ON track'],
-  daylight: ['border vs background', 'border vs surface', 'toggle OFF track', 'toggle knob vs OFF track', 'weightMedium dot vs surfaceAlt', 'weightMedium dot vs surface'],
-  tabletop: ['border vs background', 'border vs surface', 'toggle OFF track', 'toggle knob vs ON track'],
-  pop: ['primary as text on background', 'primary vs background', 'toggle OFF track', 'toggle knob vs OFF track', 'weightLight dot vs surfaceAlt', 'weightMedium dot vs surfaceAlt', 'weightMedium dot vs surface'],
-  dungeon: ['border vs background', 'border vs surface', 'toggle OFF track', 'toggle knob vs ON track'],
+  midnight: ['border vs background', 'border vs surface', 'toggle knob vs ON track'],
+  daylight: ['border vs background', 'border vs surface', 'toggle knob vs OFF track', 'weightMedium dot vs surfaceAlt', 'weightMedium dot vs surface'],
+  tabletop: ['border vs background', 'border vs surface', 'toggle knob vs ON track'],
+  pop: ['primary vs background', 'toggle knob vs OFF track', 'weightLight dot vs surfaceAlt', 'weightMedium dot vs surfaceAlt', 'weightMedium dot vs surface'],
+  dungeon: ['border vs background', 'border vs surface', 'toggle knob vs ON track'],
 };
 const knownLow = (id: string, name: string) =>
   (KNOWN_LOW_CONTRAST_M16[id] ?? []).some((k) => name === k || name.startsWith(`${k} (`));

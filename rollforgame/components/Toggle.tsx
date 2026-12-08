@@ -1,8 +1,27 @@
 import { TouchableOpacity, View } from 'react-native';
 import { useAppTheme } from '@/theme/useAppTheme';
+import type { Theme } from '@/theme/themes';
 
 /** 24 pt tall track plus 10 pt above and below: a 44 pt touch target. */
 export const TOGGLE_HIT_SLOP = { top: 10, bottom: 10, left: 6, right: 6 };
+
+/**
+ * Colors of the switch. The off track (surfaceAlt) is barely different from
+ * the card it sits on, so it is outlined in textMuted, which is at least 3:1
+ * against background and surface in every theme (review M16). The on track
+ * keeps the same outline width in primary, so the switch doesn't change size.
+ */
+export function toggleColors(theme: Theme, value: boolean) {
+  const c = theme.colors;
+  return {
+    track: value ? c.primary : c.surfaceAlt,
+    outline: value ? c.primary : c.textMuted,
+    knob: c.knob,
+  };
+}
+
+/** Outline width of the track, on and off. */
+export const TOGGLE_OUTLINE_WIDTH = 1.5;
 
 /**
  * The app's small on/off switch, drawn with theme colors. A screen reader
@@ -23,6 +42,7 @@ export function Toggle({
   testID?: string;
 }) {
   const theme = useAppTheme();
+  const colors = toggleColors(theme, value);
   return (
     <TouchableOpacity
       onPress={onValueChange}
@@ -37,18 +57,20 @@ export function Toggle({
         width: 42,
         height: 24,
         borderRadius: 12,
-        backgroundColor: value ? theme.colors.primary : theme.colors.surfaceAlt,
+        backgroundColor: colors.track,
+        borderWidth: TOGGLE_OUTLINE_WIDTH,
+        borderColor: colors.outline,
         justifyContent: 'center',
-        paddingHorizontal: 2,
+        paddingHorizontal: 0.5,
         opacity: disabled ? 0.5 : 1,
       }}
     >
       <View
         style={{
-          width: 20,
-          height: 20,
-          borderRadius: 10,
-          backgroundColor: theme.colors.knob,
+          width: 19,
+          height: 19,
+          borderRadius: 9.5,
+          backgroundColor: colors.knob,
           alignSelf: value ? 'flex-end' : 'flex-start',
         }}
       />

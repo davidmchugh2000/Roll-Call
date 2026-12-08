@@ -14,6 +14,7 @@ module.exports = {
         tabBar: 'rgb(var(--color-tabBar) / <alpha-value>)',
         border: 'rgb(var(--color-border) / <alpha-value>)',
         primary: 'rgb(var(--color-primary) / <alpha-value>)',
+        primaryText: 'rgb(var(--color-primaryText) / <alpha-value>)',
         primaryDark: 'rgb(var(--color-primaryDark) / <alpha-value>)',
         onPrimary: 'rgb(var(--color-onPrimary) / <alpha-value>)',
         accent: 'rgb(var(--color-accent) / <alpha-value>)',
