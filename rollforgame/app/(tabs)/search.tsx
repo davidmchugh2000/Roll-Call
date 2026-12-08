@@ -109,7 +109,10 @@ export default function SearchScreen() {
   }, [query, attempt]);
 
   const trimmed = query.trim();
-  const results = local.query === trimmed ? local.results : [];
+  // While the next keystroke is debounced, keep the last results on screen
+  // instead of blanking the list on every key (review M12); only the
+  // empty-state messages wait for resultsReady.
+  const results = trimmed ? local.results : [];
   const resultsReady = local.query === trimmed;
   const onlineForQuery = online.status !== 'idle' && online.query === trimmed ? online : null;
   const localIds = new Set(results.map((r) => r.id));
