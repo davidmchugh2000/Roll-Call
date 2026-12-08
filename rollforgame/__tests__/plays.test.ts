@@ -110,7 +110,7 @@ describe('play log (B3)', () => {
 describe('plays store (B3)', () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
-    usePlaysStore.setState({ plays: {}, loaded: false, lastLogged: null });
+    usePlaysStore.setState({ plays: {}, loaded: false, loadFailed: false, lastLogged: null });
   });
 
   it('logs a play, offers Undo, and Undo takes it back (also on disk)', async () => {
@@ -140,5 +140,34 @@ describe('plays store (B3)', () => {
     const { plays, loaded } = usePlaysStore.getState();
     expect(loaded).toBe(true);
     expect(Object.keys(plays).sort()).toEqual(['1', '2']);
+  });
+
+  it('a log that keeps failing to read is never written over; plays wait in memory (M22)', async () => {
+    const original = JSON.stringify({ v: 1, games: addPlay({}, '7', NOW - DAY) });
+    await AsyncStorage.setItem(PLAYS_KEY, original);
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const realGet = (AsyncStorage.getItem as jest.Mock).getMockImplementation()!;
+    let failing = true;
+    const read = jest
+      .spyOn(AsyncStorage, 'getItem')
+      .mockImplementation((...args: Parameters<typeof realGet>) => (failing ? Promise.reject(new Error('disk')) : realGet(...args)));
+    const setItem = jest.spyOn(AsyncStorage, 'setItem');
+    setItem.mockClear();
+    await usePlaysStore.getState().loadPlays();
+    expect(usePlaysStore.getState().loadFailed).toBe(true);
+    usePlaysStore.getState().logPlay('1', 'A', NOW);
+    usePlaysStore.getState().logPlay('2', 'B', NOW);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(setItem).not.toHaveBeenCalled();
+    expect(usePlaysStore.getState().plays['1'].count).toBe(1);
+
+    failing = false;
+    usePlaysStore.getState().logPlay('3', 'C', NOW);
+    await new Promise((r) => setTimeout(r, 10));
+    const saved = JSON.parse((await AsyncStorage.getItem(PLAYS_KEY))!).games;
+    expect(Object.keys(saved).sort()).toEqual(['1', '2', '3', '7']);
+    expect(usePlaysStore.getState().loadFailed).toBe(false);
+    read.mockImplementation(realGet);
+    warn.mockRestore();
   });
 });

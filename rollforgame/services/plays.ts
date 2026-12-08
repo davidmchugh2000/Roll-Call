@@ -147,11 +147,21 @@ export function byNotPlayedLately<T>(items: T[], idOf: (t: T) => string, log: Pl
     .map((x) => x.t);
 }
 
+/**
+ * Reads the saved log. Throws when storage itself can't be read (unlike
+ * loadPlays), so the store can tell "nothing saved" from "couldn't read" and
+ * never write a new log over one it hasn't seen (M22).
+ */
+export async function readPlays(): Promise<PlayLog> {
+  const raw = await AsyncStorage.getItem(PLAYS_KEY);
+  // Unreadable text is kept in @rfg/plays.corrupt before the next play is saved over it.
+  return (await parseSaved(PLAYS_KEY, raw, isPlainObject)) ? parsePlays(raw) : {};
+}
+
+/** The saved log, or an empty one when it can't be read. */
 export async function loadPlays(): Promise<PlayLog> {
   try {
-    const raw = await AsyncStorage.getItem(PLAYS_KEY);
-    // Unreadable text is kept in @rfg/plays.corrupt before the next play is saved over it.
-    return (await parseSaved(PLAYS_KEY, raw, isPlainObject)) ? parsePlays(raw) : {};
+    return await readPlays();
   } catch {
     return {};
   }
