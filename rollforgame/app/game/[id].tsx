@@ -323,13 +323,6 @@ export default function GameScreen() {
 
           {bgg && <DealsSection bggId={id} />}
 
-          {ownedExpansions.length > 0 && (
-            <Text className="text-textMuted text-xs mb-5">
-              <Text className="text-textSecondary font-semibold">Your expansions: </Text>
-              {ownedExpansions.map((e) => e.title).join(', ')}
-            </Text>
-          )}
-
           {description ? (
             <View className="mb-5">
               <Text className="text-textSecondary text-sm font-semibold mb-2">About</Text>
