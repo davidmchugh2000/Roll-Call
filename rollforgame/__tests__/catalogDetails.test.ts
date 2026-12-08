@@ -107,7 +107,8 @@ describe('toCatalogDetails', () => {
     expect(d.baseGame).toEqual({ id: '13', name: 'Catan' });
     expect(d.complexity).toBeNull();
     expect(d.year).toBe(0);
-    expect(d.description.length).toBeLessThanOrEqual(4001);
+    // Kept whole since review L11 (it was cut at 4,000).
+    expect(d.description.length).toBe(5000);
   });
 });
 

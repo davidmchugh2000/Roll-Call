@@ -34,6 +34,8 @@ type Load = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; stal
 const isBggId = (id: string) => /^\d{1,9}$/.test(id);
 /** Taps on "Log a play" closer together than this count as one (a double tap). */
 const LOG_PLAY_TAP_GUARD_MS = 1000;
+/** Lines of the description shown before "Show more". */
+const DESCRIPTION_LINES = 8;
 
 /**
  * The one game page, for any game: from Search (BGG details and deals), from
@@ -70,6 +72,8 @@ export default function GameScreen() {
   const [details, setDetails] = useState<CatalogDetails | null>(null);
   const [load, setLoad] = useState<Load>({ status: bgg ? 'loading' : 'idle' });
   const [expanded, setExpanded] = useState(false);
+  // Lines the collapsed description takes on screen, once laid out (L11).
+  const [collapsedLines, setCollapsedLines] = useState<number | null>(null);
   const playEntry = usePlaysStore((s) => s.plays[id]);
   const logPlay = usePlaysStore((s) => s.logPlay);
   // A double tap on "Log a play" logs one play; a second real play can be
@@ -124,6 +128,14 @@ export default function GameScreen() {
     return { raw, ...lists };
   }, [details, local]);
   const description = details?.description || (local?.description ? decodeEntities(local.description) : '');
+  useEffect(() => setCollapsedLines(null), [description]);
+  // "Show more" when the text fills the collapsed lines (it may be cut); before
+  // layout, guess from its length and line breaks, so a short text with many
+  // lines gets it too (review L11).
+  const descriptionMayOverflow =
+    collapsedLines !== null
+      ? collapsedLines >= DESCRIPTION_LINES
+      : description.length > 400 || description.split('\n').length > DESCRIPTION_LINES;
   const isExpansion = details?.isExpansion ?? local?.isExpansion ?? false;
   const baseGame = details?.baseGame ?? (local?.parentGameId ? { id: local.parentGameId, name: local.parentGameTitle ?? '' } : null);
   const hasFacts = !!details || !!local;
@@ -319,10 +331,14 @@ export default function GameScreen() {
           {description ? (
             <View className="mb-5">
               <Text className="text-textSecondary text-sm font-semibold mb-2">About</Text>
-              <Text className="text-textMuted text-sm leading-5" numberOfLines={expanded ? undefined : 8}>
+              <Text
+                className="text-textMuted text-sm leading-5"
+                numberOfLines={expanded ? undefined : DESCRIPTION_LINES}
+                onTextLayout={expanded ? undefined : (e) => setCollapsedLines(e.nativeEvent.lines.length)}
+              >
                 {description}
               </Text>
-              {description.length > 400 && (
+              {(expanded || descriptionMayOverflow) && (
                 <TouchableOpacity onPress={() => setExpanded((e) => !e)} className="pt-2">
                   <Text className="text-link text-sm font-semibold">{expanded ? 'Show less' : 'Show more'}</Text>
                 </TouchableOpacity>

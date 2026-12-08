@@ -11,7 +11,12 @@ import type { BGGThingItem, ComplexityLabel, PlayerPollEntry } from '@/types/bgg
 
 export const DETAILS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_CACHED = 100;
-const MAX_DESCRIPTION = 4000;
+/**
+ * BGG's description is kept whole (review L11: it was cut at 4,000 chars,
+ * an edit of BGG's text). This only guards the device cache against junk;
+ * real descriptions are far shorter.
+ */
+const MAX_DESCRIPTION = 30000;
 const MAX_NAMES = 6;
 /** BGG's poll stops a little past the box's max; this only guards against junk. */
 const MAX_POLL_ENTRIES = 40;

@@ -385,3 +385,33 @@ describe('/catalog/<id>', () => {
     expect(mockRedirect).toHaveBeenCalledWith({ pathname: '/game/[id]', params: { id: '13', name: 'Catan', year: '1995' } });
   });
 });
+
+describe('description "Show more" (review L11)', () => {
+  const withDescription = (description: string) =>
+    detailsMock.mockResolvedValue({ value: { ...catan, description }, savedAt: Date.now(), stale: false });
+  const descriptionText = (tree: ReactTestRenderer, start: string) =>
+    tree.root.findAll((n) => typeof n.props.onTextLayout === 'function' && String(n.children.join('')).startsWith(start))[0];
+
+  it('offers it for a short text with many lines', async () => {
+    withDescription(Array.from({ length: 12 }, (_, i) => `Line ${i + 1}`).join('\n'));
+    const tree = await render();
+    expect(textOf(tree)).toContain('Show more');
+  });
+
+  it('goes by the laid-out line count once known', async () => {
+    withDescription('word '.repeat(100).trim()); // 499 chars
+    const tree = await render();
+    expect(textOf(tree)).toContain('Show more');
+    // Laid out in 5 lines on a wide screen: nothing is cut, so no "Show more".
+    await act(async () => descriptionText(tree, 'word').props.onTextLayout({ nativeEvent: { lines: new Array(5).fill({}) } }));
+    expect(textOf(tree)).not.toContain('Show more');
+    await act(async () => descriptionText(tree, 'word').props.onTextLayout({ nativeEvent: { lines: new Array(8).fill({}) } }));
+    expect(textOf(tree)).toContain('Show more');
+  });
+
+  it('a short one-paragraph text gets none', async () => {
+    withDescription('A short game about trading sheep.');
+    const tree = await render();
+    expect(textOf(tree)).not.toContain('Show more');
+  });
+});

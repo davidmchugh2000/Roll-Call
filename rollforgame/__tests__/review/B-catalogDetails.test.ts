@@ -43,8 +43,7 @@ describe('B description decoding (BGG text must be shown as-is, entities decoded
   });
 
   // FAILS: descriptions over 4,000 chars are cut and get a "…" (BGG text edited).
-  // Review L11, not fixed yet.
-  it.failing('does not shorten a long BGG description', () => {
+  it('does not shorten a long BGG description', () => {
     const long = 'word '.repeat(1500).trim(); // 7,499 chars
     expect(toCatalogDetails(thingItem('1', { description: long })).description).toBe(long);
   });
