@@ -64,9 +64,10 @@ export default function GameScreen() {
   const removeGame = useCollectionStore((s) => s.removeGame);
   const blacklistGame = useCollectionStore((s) => s.blacklistGame);
   const removeCustomGame = useCollectionStore((s) => s.removeCustomGame);
+  const friendGames = useMemo(() => friends.flatMap((f) => f.games), [friends]);
   const friendGame = useMemo(
-    () => (owned ? undefined : friends.flatMap((f) => f.games).find((g) => g.bggId === id)),
-    [owned, friends, id]
+    () => (owned ? undefined : friendGames.find((g) => g.bggId === id)),
+    [owned, friendGames, id]
   );
   const local = owned ?? friendGame;
   const indexed = useMemo(() => (bgg ? getCatalogGame(id) : undefined), [id, bgg]);
@@ -308,35 +309,6 @@ export default function GameScreen() {
 
           {bgg && <CollectionStatus bggId={id} details={details} name={name} year={year} />}
 
-          {owned && (
-            <View className="bg-surface border-border mb-5" style={cardShape(theme)}>
-              <TouchableOpacity
-                onPress={() => setEditing(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Edit your preferences for this game"
-                className="flex-row items-center px-4 py-3"
-              >
-                <View className="flex-1 pr-3">
-                  <Text className="text-textPrimary text-sm font-semibold">Your preferences</Text>
-                  <Text className="text-textMuted text-xs mt-0.5" numberOfLines={2}>
-                    {summary || (isCustom ? 'None set' : "None set, BGG's numbers are used")}
-                  </Text>
-                </View>
-                <Text className="text-link text-sm font-semibold">Edit</Text>
-              </TouchableOpacity>
-              <View className="flex-row items-center justify-between px-4 py-2 border-t border-border">
-                <Text className="text-textSecondary text-sm">Include in rolls</Text>
-                <Switch
-                  value={owned.enabled}
-                  onValueChange={() => toggleGame(owned.bggId)}
-                  trackColor={{ false: theme.colors.surfaceAlt, true: theme.colors.primary }}
-                  thumbColor={theme.colors.knob}
-                  accessibilityLabel="Include in rolls"
-                />
-              </View>
-            </View>
-          )}
-
           {bgg && <DealsSection bggId={id} />}
 
           {ownedExpansions.length > 0 && (
@@ -381,6 +353,35 @@ export default function GameScreen() {
             <TouchableOpacity onPress={() => Linking.openURL(`https://boardgamegeek.com/boardgame/${id}`).catch(() => undefined)} className="py-3">
               <Text className="text-link text-sm font-semibold">View on BoardGameGeek →</Text>
             </TouchableOpacity>
+          )}
+
+          {owned && (
+            <View className="bg-surface border-border mb-5" style={cardShape(theme)}>
+              <TouchableOpacity
+                onPress={() => setEditing(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Edit your preferences for this game"
+                className="flex-row items-center px-4 py-3"
+              >
+                <View className="flex-1 pr-3">
+                  <Text className="text-textPrimary text-sm font-semibold">Your preferences</Text>
+                  <Text className="text-textMuted text-xs mt-0.5" numberOfLines={2}>
+                    {summary || (isCustom ? 'None set' : "None set, BGG's numbers are used")}
+                  </Text>
+                </View>
+                <Text className="text-link text-sm font-semibold">Edit</Text>
+              </TouchableOpacity>
+              <View className="flex-row items-center justify-between px-4 py-2 border-t border-border">
+                <Text className="text-textSecondary text-sm">Include in rolls</Text>
+                <Switch
+                  value={owned.enabled}
+                  onValueChange={() => toggleGame(owned.bggId)}
+                  trackColor={{ false: theme.colors.surfaceAlt, true: theme.colors.primary }}
+                  thumbColor={theme.colors.knob}
+                  accessibilityLabel="Include in rolls"
+                />
+              </View>
+            </View>
           )}
 
           {owned && (owned.source === 'own' || owned.source === 'custom') && (

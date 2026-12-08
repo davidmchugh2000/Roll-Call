@@ -249,6 +249,17 @@ describe('game page for a game in the collection', () => {
     expect(text).toContain('Remove from collection…');
   });
 
+  it('puts preferences below deals and the description, above the remove link', async () => {
+    await act(async () => useCollectionStore.setState({ games: [owned] }));
+    const text = textOf(await render());
+    const at = (s: string) => text.indexOf(s);
+    expect(at('Store in the US')).toBeGreaterThan(-1);
+    expect(at('Store in the US')).toBeLessThan(at('Your preferences'));
+    expect(at('About game 13')).toBeLessThan(at('Your preferences'));
+    expect(at('Your preferences')).toBeLessThan(at('Include in rolls'));
+    expect(at('Include in rolls')).toBeLessThan(at('Remove from collection…'));
+  });
+
   it('says when no preferences are set', async () => {
     await act(async () => useCollectionStore.setState({ games: [owned] }));
     expect(textOf(await render())).toContain("None set, BGG's numbers are used");
