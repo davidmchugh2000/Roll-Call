@@ -51,8 +51,8 @@ describe('B unknown shipping with "Prices include shipping" on', () => {
   // FAILS: unknown-shipping offers are ranked by product price alone, mixed in
   // with real totals, so they look like the cheapest total.
   // Review H4: fixed on roll-similar (b2db366), which is not on this branch;
-  // left it.failing here (out of this batch) until that branch is merged.
-  it.failing('does not rank an unknown-shipping offer above a known total it may well exceed', () => {
+  // Now merged into PR 6, so these pass as normal tests.
+  it('does not rank an unknown-shipping offer above a known total it may well exceed', () => {
     const deals = bestDeals(info, ['GB'], 5, 'US', 'withShipping');
     expect(deals[0].link).toBe(go(2));
   });
@@ -64,8 +64,8 @@ describe('B unknown shipping with "Prices include shipping" on', () => {
   });
 
   // Review H4: fixed on roll-similar (b2db366), which is not on this branch;
-  // left it.failing here (out of this batch) until that branch is merged.
-  it.failing('with the fixture: unknown-shipping $39.99 is ranked first above $44.99 known total (same product price)', () => {
+  // Now merged into PR 6, so these pass as normal tests.
+  it('with the fixture: unknown-shipping $39.99 is ranked first above $44.99 known total (same product price)', () => {
     const fx = parsePriceResponse(rawPrices, '13');
     const deals = bestDeals(fx, ['GB'], 5, 'US', 'withShipping');
     // FAILS today: first is go(6188557) (shipping unknown).
