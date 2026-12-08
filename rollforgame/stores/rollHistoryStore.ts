@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { addToRollHistory, loadRollHistory, saveRollHistory } from '@/services/rollStyle';
+import { addToRollHistory, readRollHistory, saveRollHistory } from '@/services/rollStyle';
 
 /** Recent roll results, newest first, for the "Favor not rolled lately" roll style. */
 type RollHistoryState = {
@@ -25,7 +25,15 @@ export const useRollHistoryStore = create<RollHistoryState>((set, get) => ({
 
   loadHistory: async () => {
     const gen = generation;
-    const saved = await loadRollHistory();
+    let saved: string[];
+    try {
+      saved = await readRollHistory();
+    } catch (err) {
+      // Not "nothing saved": keep rolls in memory, write nothing, and try
+      // reading again on the next roll (as plays do, review M22).
+      console.warn('[rollHistory] could not read the roll history; not saving until it can be read:', err);
+      return;
+    }
     if (gen !== generation) return; // reset meanwhile: the saved history is being deleted
     // Rolls made while loading go on top of what was saved.
     let merged = saved;

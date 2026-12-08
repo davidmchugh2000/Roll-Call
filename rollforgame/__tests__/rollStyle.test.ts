@@ -221,3 +221,19 @@ describe('roll history store (B4)', () => {
     expect(await loadRollHistory()).toEqual(['d']);
   });
 });
+
+describe('roll history that fails to read', () => {
+  it('is never written over; the next roll reads again and merges', async () => {
+    await AsyncStorage.clear();
+    useRollHistoryStore.setState({ history: [], loaded: false });
+    await AsyncStorage.setItem(ROLL_HISTORY_KEY, JSON.stringify(['a', 'b']));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('disk'));
+    await useRollHistoryStore.getState().loadHistory();
+    expect(useRollHistoryStore.getState().loaded).toBe(false);
+    useRollHistoryStore.getState().noteRoll('z');
+    await new Promise((r) => setTimeout(r, 10));
+    expect(JSON.parse((await AsyncStorage.getItem(ROLL_HISTORY_KEY))!)).toEqual(['z', 'a', 'b']);
+    warn.mockRestore();
+  });
+});

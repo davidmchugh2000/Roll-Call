@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { readSaved } from './safeStorage';
+import { parseSaved } from './safeStorage';
 import type { GameEntry } from '@/types/bgg';
 import { daysSincePlayed, type PlayLog } from '@/services/plays';
 
@@ -111,12 +111,22 @@ export function ratingsOf(games: GameEntry[]): Map<string, number> {
   return out;
 }
 
+/**
+ * Reads the saved history. Throws when storage itself can't be read (unlike
+ * loadRollHistory), so the store never writes over a history it hasn't seen.
+ */
+export async function readRollHistory(): Promise<string[]> {
+  const raw = await AsyncStorage.getItem(ROLL_HISTORY_KEY);
+  const parsed: unknown = (await parseSaved(ROLL_HISTORY_KEY, raw, Array.isArray)) ?? [];
+  return Array.isArray(parsed)
+    ? [...new Set(parsed.filter((x): x is string => typeof x === 'string' && !!x))].slice(0, ROLL_HISTORY_MAX)
+    : [];
+}
+
+/** The saved history, or an empty one when it can't be read. */
 export async function loadRollHistory(): Promise<string[]> {
   try {
-    const parsed: unknown = (await readSaved(ROLL_HISTORY_KEY, Array.isArray)) ?? [];
-    return Array.isArray(parsed)
-      ? [...new Set(parsed.filter((x): x is string => typeof x === 'string' && !!x))].slice(0, ROLL_HISTORY_MAX)
-      : [];
+    return await readRollHistory();
   } catch {
     return [];
   }
