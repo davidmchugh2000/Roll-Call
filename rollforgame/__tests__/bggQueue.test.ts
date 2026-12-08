@@ -135,6 +135,30 @@ describe('BGG requests share the queue (I7)', () => {
   });
 });
 
+describe('fetchThingDetails can be cancelled (Delete all my data)', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+    jest.useRealTimers();
+  });
+
+  it('asks for no more batches once isCancelled says so', async () => {
+    let cancelled = false;
+    const urls: string[] = [];
+    global.fetch = jest.fn((url: string) => {
+      urls.push(url);
+      cancelled = true;
+      return respond(200, '<items></items>');
+    }) as unknown as typeof fetch;
+    jest.useFakeTimers();
+    const ids = Array.from({ length: 60 }, (_, i) => String(i + 1));
+    const details = fetchThingDetails(ids, undefined, { isCancelled: () => cancelled });
+    await jest.runAllTimersAsync();
+    expect(await details).toEqual([]);
+    expect(urls).toHaveLength(1);
+  });
+});
+
 describe('XML text stays text (G11)', () => {
   it('keeps titles that look like numbers as written', () => {
     const xml = `<items><item objectid="1" subtype="boardgame"><name sortindex="1">007</name><yearpublished>1984</yearpublished><status own="1"/></item>

@@ -186,11 +186,15 @@ export async function fetchExpansions(username: string, options: CollectionFetch
 /** onProgress(done, total) runs after each batch of 20 ids, failed or not. */
 export async function fetchThingDetails(
   ids: string[],
-  onProgress?: (done: number, total: number) => void
+  onProgress?: (done: number, total: number) => void,
+  { isCancelled }: { isCancelled?: () => boolean } = {}
 ): Promise<BGGThingItem[]> {
   const results: BGGThingItem[] = [];
 
   for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+    // The caller no longer wants the answer (a sync from before "Delete all
+    // my data"): stop, so its batches don't hold up the shared BGG queue.
+    if (isCancelled?.()) break;
     const batch = ids.slice(i, i + BATCH_SIZE);
     const url = `${BASE_URL}/thing?id=${batch.join(',')}&stats=1`;
     try {

@@ -1,20 +1,31 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { StateStorage } from 'zustand/middleware';
+import { dataEpoch, isCurrentEpoch } from './dataEpoch';
 
 /**
  * Reading saved JSON safely. A value that can't be parsed (or has the wrong
  * shape) loads as "nothing saved", so the app starts with defaults, and the
  * raw text is copied once to `<key>.corrupt` before anything can write over
  * it. The first copy is never replaced, so a second bad value can't bury it.
+ *
+ * The copy is not written when "Delete all my data" ran after the value was
+ * read (pass the data epoch taken before the read as `startedEpoch`), so a
+ * read that was under way during a delete can't put the old text back.
  */
 
 export const corruptKey = (key: string) => `${key}.corrupt`;
 
 /** Keeps the raw text of an unreadable saved value (first time only) and logs a warning. Never throws. */
-export async function keepCorruptCopy(key: string, raw: string, why = 'not valid JSON'): Promise<void> {
+export async function keepCorruptCopy(
+  key: string,
+  raw: string,
+  why = 'not valid JSON',
+  startedEpoch: number = dataEpoch()
+): Promise<void> {
+  if (!isCurrentEpoch(startedEpoch)) return;
   console.warn(`[storage] ${key} could not be read (${why}); using defaults. A copy is kept in ${corruptKey(key)}.`);
   try {
-    if ((await AsyncStorage.getItem(corruptKey(key))) == null) {
+    if ((await AsyncStorage.getItem(corruptKey(key))) == null && isCurrentEpoch(startedEpoch)) {
       await AsyncStorage.setItem(corruptKey(key), raw);
     }
   } catch {
@@ -30,18 +41,24 @@ export const isPlainObject = (v: unknown): v is Record<string, unknown> =>
 /**
  * Parses a saved value. null when nothing is saved; when the text isn't JSON
  * or fails `isValid`, a copy is kept (see keepCorruptCopy) and null is returned.
+ * `startedEpoch`: the data epoch taken before `raw` was read.
  */
-export async function parseSaved<T>(key: string, raw: string | null | undefined, isValid?: Check): Promise<T | null> {
+export async function parseSaved<T>(
+  key: string,
+  raw: string | null | undefined,
+  isValid?: Check,
+  startedEpoch: number = dataEpoch()
+): Promise<T | null> {
   if (raw === null || raw === undefined) return null;
   let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {
-    await keepCorruptCopy(key, raw);
+    await keepCorruptCopy(key, raw, undefined, startedEpoch);
     return null;
   }
   if (isValid && !isValid(value)) {
-    await keepCorruptCopy(key, raw, 'unexpected shape');
+    await keepCorruptCopy(key, raw, 'unexpected shape', startedEpoch);
     return null;
   }
   return value as T;
@@ -49,6 +66,7 @@ export async function parseSaved<T>(key: string, raw: string | null | undefined,
 
 /** Reads and parses a saved value (see parseSaved). A failed read also gives null. */
 export async function readSaved<T>(key: string, isValid?: Check): Promise<T | null> {
+  const epoch = dataEpoch();
   let raw: string | null;
   try {
     raw = await AsyncStorage.getItem(key);
@@ -56,7 +74,7 @@ export async function readSaved<T>(key: string, isValid?: Check): Promise<T | nu
     console.warn(`[storage] ${key} could not be read:`, err);
     return null;
   }
-  return parseSaved<T>(key, raw, isValid);
+  return parseSaved<T>(key, raw, isValid, epoch);
 }
 
 /**
@@ -67,6 +85,7 @@ export async function readSaved<T>(key: string, isValid?: Check): Promise<T | nu
  */
 export const safeAsyncStorage: StateStorage = {
   getItem: async (name) => {
+    const epoch = dataEpoch();
     let raw: string | null;
     try {
       raw = await AsyncStorage.getItem(name);
@@ -79,7 +98,7 @@ export const safeAsyncStorage: StateStorage = {
       JSON.parse(raw);
       return raw;
     } catch {
-      await keepCorruptCopy(name, raw);
+      await keepCorruptCopy(name, raw, undefined, epoch);
       return null;
     }
   },

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { parseSaved } from './safeStorage';
+import { dataEpoch } from './dataEpoch';
 import type { GameEntry } from '@/types/bgg';
 import { daysSincePlayed, type PlayLog } from '@/services/plays';
 
@@ -116,8 +117,10 @@ export function ratingsOf(games: GameEntry[]): Map<string, number> {
  * loadRollHistory), so the store never writes over a history it hasn't seen.
  */
 export async function readRollHistory(): Promise<string[]> {
+  // The .corrupt copy of a damaged value is not written after a delete that ran during the read.
+  const epoch = dataEpoch();
   const raw = await AsyncStorage.getItem(ROLL_HISTORY_KEY);
-  const parsed: unknown = (await parseSaved(ROLL_HISTORY_KEY, raw, Array.isArray)) ?? [];
+  const parsed: unknown = (await parseSaved(ROLL_HISTORY_KEY, raw, Array.isArray, epoch)) ?? [];
   return Array.isArray(parsed)
     ? [...new Set(parsed.filter((x): x is string => typeof x === 'string' && !!x))].slice(0, ROLL_HISTORY_MAX)
     : [];

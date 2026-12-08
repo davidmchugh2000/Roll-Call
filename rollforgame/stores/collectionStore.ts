@@ -129,8 +129,10 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const ids = allItems.map((i) => i.objectid);
       if (!current()) return;
       setIfCurrent({ syncProgress: { step: 'details', done: 0, total: ids.length } });
-      const thingDetails = await fetchThingDetails(ids, (done, total) =>
-        setIfCurrent({ syncProgress: { step: 'details', done, total } })
+      const thingDetails = await fetchThingDetails(
+        ids,
+        (done, total) => setIfCurrent({ syncProgress: { step: 'details', done, total } }),
+        { isCancelled: () => !current() }
       );
       if (!current()) return;
 

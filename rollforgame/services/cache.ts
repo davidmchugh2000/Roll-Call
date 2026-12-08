@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { GameEntry, GamePref } from '@/types/bgg';
 import { decodeHtml } from './xmlParser';
 import { isPlainObject, parseSaved, readSaved } from './safeStorage';
+import { dataEpoch, isCurrentEpoch } from './dataEpoch';
 
 // Collection keys use the trimmed, lower-cased username: BGG usernames are
 // not case-sensitive, so "Alice" and "alice" share one cache (review L4).
@@ -589,6 +590,7 @@ async function readChecked<T>(key: string, isValid: (v: unknown) => boolean): Pr
  */
 export async function loadOverlays(username?: string | null): Promise<Overlays> {
   const scoped = !!normalizeUsername(username);
+  const epoch = dataEpoch();
   const [own, ownRemoved, global, globalRemoved, legacy] = await Promise.all([
     readChecked<ManualAdds>(overlayKey('manualAdds', username), isPlainObject),
     readChecked<string[]>(overlayKey('removedIds', username), isStringArray),
@@ -617,6 +619,8 @@ export async function loadOverlays(username?: string | null): Promise<Overlays> 
     }
   }
   const removedIds = [...removed];
+  // "Delete all my data" ran while reading: write nothing back; nothing is saved now.
+  if (!isCurrentEpoch(epoch)) return { manualAdds: {}, removedIds: [], complete: false };
   try {
     if (addsChanged) await saveManualAdds(manualAdds, username);
     if (removedChanged) await saveRemovedIds(removedIds, username);

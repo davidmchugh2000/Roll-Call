@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { dealPrice, type DealPriceMode, type PriceOffer } from '@/services/prices';
 import { isPlainObject, parseSaved } from './safeStorage';
+import { dataEpoch } from '@/services/dataEpoch';
 
 /**
  * Price memory (I12): the lowest top-deal price seen per game, kept on the
@@ -241,8 +242,10 @@ let generation = 0;
 async function loadMemory(): Promise<PriceMemory> {
   if (cache) return cache;
   const gen = generation;
+  // The .corrupt copy of a damaged value is not written after a delete that ran during the read.
+  const epoch = dataEpoch();
   loading ??= AsyncStorage.getItem(PRICE_MEMORY_KEY)
-    .then(async (raw) => ((await parseSaved(PRICE_MEMORY_KEY, raw, isPlainObject)) ? parsePriceMemory(raw) : {}))
+    .then(async (raw) => ((await parseSaved(PRICE_MEMORY_KEY, raw, isPlainObject, epoch)) ? parsePriceMemory(raw) : {}))
     .catch(() => ({}));
   const loaded = await loading;
   if (gen === generation) cache = loaded;

@@ -84,9 +84,11 @@ export const FRIEND_SYNC_GAP_MS = 2000;
 export const AUTO_REFRESH_RETRY_MS = 60 * 60 * 1000;
 
 // One syncAllFriends at a time; a second call joins the running one, unless
-// it is forced and the running one is not (M23): then it runs right after.
-let syncAllInFlight: { promise: Promise<void>; forced: boolean } | null = null;
-let forcedAfterInFlight: Promise<void> | null = null;
+// it is forced and the running one is not (M23): then it runs right after; and
+// never one that started before "Delete all my data" (an older data epoch):
+// that one stops at the next friend.
+let syncAllInFlight: { promise: Promise<void>; forced: boolean; epoch: number } | null = null;
+let forcedAfterInFlight: { promise: Promise<void>; epoch: number } | null = null;
 // One download per friend at a time (the per-friend Sync, pull to refresh and
 // the background refresh can overlap); a second call joins it (M23), unless
 // it started before "Delete all my data" (an older data epoch).
@@ -270,25 +272,35 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   },
 
   syncAllFriends: (force = false) => {
-    if (syncAllInFlight) {
+    const epoch = dataEpoch();
+    if (syncAllInFlight && isCurrentEpoch(syncAllInFlight.epoch)) {
       if (syncAllInFlight.forced || !force) return syncAllInFlight.promise;
       // A pull to refresh during the background (non-forced) refresh: that run
       // may skip everyone as fresh, so force a run right after it (M23).
-      forcedAfterInFlight ??= syncAllInFlight.promise
-        .catch(() => undefined)
-        .then(() => {
-          forcedAfterInFlight = null;
-          return get().syncAllFriends(true);
-        });
-      return forcedAfterInFlight;
+      if (!forcedAfterInFlight || !isCurrentEpoch(forcedAfterInFlight.epoch)) {
+        const after: { promise: Promise<void>; epoch: number } = { promise: Promise.resolve(), epoch };
+        after.promise = syncAllInFlight.promise
+          .catch(() => undefined)
+          .then(() => {
+            if (forcedAfterInFlight === after) forcedAfterInFlight = null;
+            // Everything was deleted meanwhile: nothing to force.
+            if (!isCurrentEpoch(epoch)) return;
+            return get().syncAllFriends(true);
+          });
+        forcedAfterInFlight = after;
+      }
+      return forcedAfterInFlight.promise;
     }
     const run = async () => {
       let synced = false;
       for (const { username } of get().friends) {
+        // Everything was deleted meanwhile: stop.
+        if (!isCurrentEpoch(epoch)) return;
         // Skip friends removed meanwhile, and fresh ones without a network call.
         if (!get().friends.some((f) => f.username === username)) continue;
         if (!force && !(await isFriendCollectionStale(username))) continue;
         if (synced) await sleep(FRIEND_SYNC_GAP_MS);
+        if (!isCurrentEpoch(epoch)) return;
         synced = true;
         try {
           await get().syncFriend(username, true);
@@ -297,15 +309,16 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
         }
       }
     };
-    const promise = run().finally(() => {
-      syncAllInFlight = null;
+    const entry = { promise: Promise.resolve(), forced: force, epoch };
+    entry.promise = run().finally(() => {
+      if (syncAllInFlight === entry) syncAllInFlight = null;
     });
-    syncAllInFlight = { promise, forced: force };
-    return promise;
+    syncAllInFlight = entry;
+    return entry.promise;
   },
 
   refreshStaleFriends: async () => {
-    if (syncAllInFlight) return syncAllInFlight.promise;
+    if (syncAllInFlight && isCurrentEpoch(syncAllInFlight.epoch)) return syncAllInFlight.promise;
     if (Date.now() - lastAutoRefresh < AUTO_REFRESH_RETRY_MS) return;
     lastAutoRefresh = Date.now();
     try {
@@ -346,7 +359,7 @@ async function downloadFriend(username: string, epoch: number): Promise<void> {
     const partial = checkSyncAnswer(`friend:${username}`, existing, baseItems.length, expansionItems.length);
     if (partial) throw new Error(`${partial} Keeping saved games.`);
     const ids = allItems.map((i) => i.objectid);
-    const thingDetails = await fetchThingDetails(ids);
+    const thingDetails = await fetchThingDetails(ids, undefined, { isCancelled: () => !isCurrentEpoch(epoch) });
     if (!isCurrentEpoch(epoch)) return;
 
     // Read the user's changes now, after the network calls, so games removed
@@ -395,6 +408,7 @@ let friendsListUnreadable = false;
 
 /** The saved friends list, or null when there is none, it is damaged, or the read failed. */
 async function readFriendsList(): Promise<unknown[] | null> {
+  const epoch = dataEpoch();
   let raw: string | null;
   try {
     raw = await AsyncStorage.getItem(FRIENDS_KEY);
@@ -405,7 +419,7 @@ async function readFriendsList(): Promise<unknown[] | null> {
   }
   friendsListUnreadable = false;
   // An unreadable list loads as no friends, and its text is kept in @rfg/friends.corrupt.
-  return parseSaved<unknown[]>(FRIENDS_KEY, raw, Array.isArray);
+  return parseSaved<unknown[]>(FRIENDS_KEY, raw, Array.isArray, epoch);
 }
 
 /** Saves the list of usernames; a failed write is logged (the list stays for this run). */

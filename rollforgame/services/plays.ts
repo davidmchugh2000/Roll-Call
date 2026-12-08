@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isPlainObject, parseSaved } from './safeStorage';
+import { dataEpoch } from './dataEpoch';
 
 /**
  * The play log (B3): "We played this" taps, kept on the phone only, per game
@@ -153,9 +154,11 @@ export function byNotPlayedLately<T>(items: T[], idOf: (t: T) => string, log: Pl
  * never write a new log over one it hasn't seen (M22).
  */
 export async function readPlays(): Promise<PlayLog> {
+  const epoch = dataEpoch();
   const raw = await AsyncStorage.getItem(PLAYS_KEY);
-  // Unreadable text is kept in @rfg/plays.corrupt before the next play is saved over it.
-  return (await parseSaved(PLAYS_KEY, raw, isPlainObject)) ? parsePlays(raw) : {};
+  // Unreadable text is kept in @rfg/plays.corrupt before the next play is saved
+  // over it (not after a "Delete all my data" that ran during the read).
+  return (await parseSaved(PLAYS_KEY, raw, isPlainObject, epoch)) ? parsePlays(raw) : {};
 }
 
 /** The saved log, or an empty one when it can't be read. */
