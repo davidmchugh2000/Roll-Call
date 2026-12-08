@@ -1,4 +1,4 @@
-import { BAR_DOWN, BAR_UP, MAX_COLUMNS, countState, formatBestList, playerCountCard } from '@/services/playerCounts';
+import { BAR_DOWN, BAR_UP, MAX_COLUMNS, MIN_SEGMENT, countState, formatBestList, playerCountCard } from '@/services/playerCounts';
 import type { PlayerPollEntry } from '@/types/bgg';
 
 const p = (numPlayers: string, best: number, recommended: number, notRecommended: number): PlayerPollEntry => ({
@@ -70,11 +70,23 @@ describe('playerCountCard from the poll', () => {
     expect(three.bestUp / three.goodUp).toBeCloseTo(1240 / 600);
     const scale = BAR_UP / 1840;
     expect(col(m, '5').noDown).toBeCloseTo(420 * scale);
-    expect(col(m, '1').goodUp).toBeCloseTo(640 * scale);
+    expect(col(m, '2').goodUp).toBeCloseTo(980 * scale);
     for (const c of m!.columns) {
       expect(c.bestUp + c.goodUp).toBeLessThanOrEqual(BAR_UP + 1e-9);
       expect(c.noDown).toBeLessThanOrEqual(BAR_DOWN + 1e-9);
     }
+  });
+
+  it('keeps a small Best or Good segment visible without growing the column', () => {
+    const m = playerCountCard({ minPlayers: 1, maxPlayers: 5, poll: wingspan });
+    const scale = BAR_UP / 1840;
+    const one = col(m, '1'); // 120 best next to 640 good
+    expect(one.bestUp).toBe(MIN_SEGMENT);
+    expect(one.bestUp + one.goodUp).toBeCloseTo((120 + 640) * scale);
+    // A Best-heavy count (A War of Whispers at 4) still shows its Good part.
+    const heavy = playerCountCard({ minPlayers: 2, maxPlayers: 4, poll: [p('2', 10, 60, 200), p('3', 150, 300, 30), p('4', 900, 40, 5)] });
+    expect(col(heavy, '4').goodUp).toBe(MIN_SEGMENT);
+    expect(col(heavy, '4').bestUp + col(heavy, '4').goodUp).toBeCloseTo(BAR_UP);
   });
 
   it('lets a big no vote set the scale so it fits below the line', () => {

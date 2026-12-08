@@ -1,6 +1,6 @@
 import React from 'react';
 import { PlayerCountCard } from '@/components/PlayerCountCard';
-import { THEMES } from '@/theme/themes';
+import { THEMES, THEME_IDS, voteBarColors } from '@/theme/themes';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -58,7 +58,7 @@ const codenames = [
 ];
 
 describe('PlayerCountCard', () => {
-  it('draws vote bars: best solid up, good outlined up, not recommended below the line', () => {
+  it('draws vote bars: best dark and good light shades up, not recommended below the line', () => {
     const tree = render(<PlayerCountCard minPlayers={2} maxPlayers={7} poll={codenames} />);
     const text = textOf(tree);
     expect(text).toContain('Players · 2–7');
@@ -72,8 +72,9 @@ describe('PlayerCountCard', () => {
       'count-col-6-best',
       'count-col-7-thin',
     ]);
-    expect(styleOf(tree, 'bar-best-4').backgroundColor).toBe(THEMES.midnight.colors.primary);
-    expect(styleOf(tree, 'bar-good-4')).toMatchObject({ borderColor: THEMES.midnight.colors.primary, borderBottomWidth: 0 });
+    expect(styleOf(tree, 'bar-best-4').backgroundColor).toBe(voteBarColors(THEMES.midnight).best);
+    expect(styleOf(tree, 'bar-good-4').backgroundColor).toBe(voteBarColors(THEMES.midnight).good);
+    expect(styleOf(tree, 'bar-good-4').borderWidth).toBeUndefined();
     expect(styleOf(tree, 'bar-no-2').backgroundColor).toBe(THEMES.midnight.colors.danger);
     expect(styleOf(tree, 'bar-no-2').height).toBeGreaterThan(styleOf(tree, 'bar-no-4').height);
   });
@@ -119,3 +120,27 @@ describe('PlayerCountCard', () => {
     expect(render(<PlayerCountCard minPlayers={0} maxPlayers={0} />).toJSON()).toBeNull();
   });
 });
+
+describe('vote bar colors', () => {
+  // WCAG relative luminance and contrast ratio.
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+    return (x + 0.05) / (y + 0.05);
+  };
+
+  it.each(THEME_IDS)('%s: Best and Good are clearly different, and both stand out from the card', (id) => {
+    const theme = THEMES[id];
+    const { best, good } = voteBarColors(theme);
+    expect(contrast(best, good)).toBeGreaterThanOrEqual(1.6);
+    // The card and its tinted best column.
+    for (const bg of [theme.colors.surface, theme.colors.surfaceAlt]) {
+      expect(Math.max(contrast(best, bg), contrast(good, bg))).toBeGreaterThanOrEqual(1.5);
+      expect(contrast(best, bg) + contrast(good, bg)).toBeGreaterThan(2.6);
+    }
+  });
+});
+

@@ -356,3 +356,27 @@ export function complexityColor(theme: Theme, label: ComplexityLabel | null | un
       return theme.colors.textMuted;
   }
 }
+
+/** "#22C3DD" at 0.13 -> "rgba(34,195,221,0.13)"; other color forms are returned as they are. */
+export function withAlpha(color: string, alpha: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!m) return color;
+  return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${alpha})`;
+}
+
+/** "#RRGGBB" moved `t` (0–1) of the way toward `toward` ("#RRGGBB"). */
+export function mixHex(color: string, toward: string, t: number): string {
+  const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  if (!/^#[0-9a-f]{6}$/i.test(color) || !/^#[0-9a-f]{6}$/i.test(toward)) return color;
+  const [a, b] = [rgb(color), rgb(toward)];
+  return `#${a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+/**
+ * The player-count vote bars: Best a darker shade of the theme's primary,
+ * Good a lighter one, so the two read as two colors in every theme.
+ */
+export function voteBarColors(theme: Theme): { best: string; good: string } {
+  const p = theme.colors.primary;
+  return { best: mixHex(p, '#000000', 0.22), good: mixHex(p, '#FFFFFF', 0.5) };
+}

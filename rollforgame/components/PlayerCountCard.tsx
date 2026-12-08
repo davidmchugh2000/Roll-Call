@@ -1,16 +1,17 @@
 import { Text, View, type TextStyle } from 'react-native';
 import { BAR_DOWN, BAR_UP, playerCountCard, type CountColumn, type PlayerCountInput } from '@/services/playerCounts';
 import { useAppTheme } from '@/theme/useAppTheme';
-import type { Theme } from '@/theme/themes';
+import { voteBarColors, type Theme } from '@/theme/themes';
 import { cardShape } from '@/components/Themed';
 
+
 const BAR_WIDTH = 20;
-const OUTLINE = 1.5;
+
 
 /**
  * Players on the game page: "Players · 1–5 … Best 3–4" over one column of
  * vote bars per player count. Yes votes grow up from the line (best solid,
- * recommended outlined), not-recommended votes hang below it in the theme's
+ * recommended a lighter shade of the theme's primary, best a darker one), not-recommended votes hang below it in the theme's
  * danger color. Best counts get a tinted column and a bold number,
  * not-recommended ones a struck-through number, thin polls are faded.
  * Without a poll (custom games) it is just the title line. One summary is
@@ -45,8 +46,8 @@ export function PlayerCountCard(props: PlayerCountInput) {
             ))}
           </View>
           <View className="flex-row flex-wrap items-center mt-2" style={{ columnGap: 12, rowGap: 2 }}>
-            <Swatch label="Best" theme={theme} style={{ backgroundColor: c.primary }} />
-            <Swatch label="Good" theme={theme} style={{ borderWidth: OUTLINE, borderColor: c.primary }} />
+            <Swatch label="Best" theme={theme} style={{ backgroundColor: voteBarColors(theme).best }} />
+            <Swatch label="Good" theme={theme} style={{ backgroundColor: voteBarColors(theme).good }} />
             {model.mode === 'poll' && (
               <Swatch label="Not recommended (below the line)" theme={theme} style={{ backgroundColor: c.danger }} />
             )}
@@ -87,9 +88,7 @@ function Column({ col, theme, down }: { col: CountColumn; theme: Theme; down: nu
             testID={`bar-good-${col.label}`}
             style={{
               height: col.goodUp,
-              borderWidth: OUTLINE,
-              borderBottomWidth: 0,
-              borderColor: c.primary,
+              backgroundColor: voteBarColors(theme).good,
               borderTopLeftRadius: 4,
               borderTopRightRadius: 4,
             }}
@@ -100,7 +99,7 @@ function Column({ col, theme, down }: { col: CountColumn; theme: Theme; down: nu
             testID={`bar-best-${col.label}`}
             style={{
               height: col.bestUp,
-              backgroundColor: c.primary,
+              backgroundColor: voteBarColors(theme).best,
               borderTopLeftRadius: col.goodUp < 2 ? 4 : 0,
               borderTopRightRadius: col.goodUp < 2 ? 4 : 0,
             }}

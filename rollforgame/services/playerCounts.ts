@@ -16,6 +16,8 @@ export const MIN_VOTES = 5;
 /** Height for yes votes above the line and for no votes below it, in points. */
 export const BAR_UP = 36;
 export const BAR_DOWN = 26;
+/** The shortest a Best or Good segment is drawn, so a small one stays visible next to a big one. */
+export const MIN_SEGMENT = 5;
 /** Above this many counts the box range is cut short with an "N+" column (party games say 4–99). */
 export const MAX_COLUMNS = 10;
 
@@ -29,7 +31,7 @@ export type CountState = 'best' | 'good' | 'no' | 'thin';
 export type CountColumn = {
   label: string;
   state: CountState;
-  /** Heights in points: solid best and outlined recommended above the line, red below it. */
+  /** Heights in points: best (solid) and recommended (lighter tint) above the line, red below it. */
   bestUp: number;
   goodUp: number;
   noDown: number;
@@ -222,11 +224,22 @@ function pollColumns(drafts: Draft[]): CountColumn[] {
   const scale = Math.min(maxYes > 0 ? BAR_UP / maxYes : Infinity, maxNo > 0 ? BAR_DOWN / maxNo : Infinity);
   return drafts.map((d) => {
     if (!d.votes || !Number.isFinite(scale)) return { label: d.label, state: d.state, bestUp: 0, goodUp: 0, noDown: 0 };
+    let bestUp = height(votes(d.votes.best), scale);
+    let goodUp = height(votes(d.votes.recommended), scale);
+    // Both voted: keep each segment at least MIN_SEGMENT tall, taking the
+    // room from the other so the column never grows past its true total.
+    if (bestUp > 0 && goodUp > 0) {
+      const sum = bestUp + goodUp;
+      if (sum >= 2 * MIN_SEGMENT) {
+        if (goodUp < MIN_SEGMENT) [goodUp, bestUp] = [MIN_SEGMENT, sum - MIN_SEGMENT];
+        else if (bestUp < MIN_SEGMENT) [bestUp, goodUp] = [MIN_SEGMENT, sum - MIN_SEGMENT];
+      }
+    }
     return {
       label: d.label,
       state: d.state,
-      bestUp: height(votes(d.votes.best), scale),
-      goodUp: height(votes(d.votes.recommended), scale),
+      bestUp,
+      goodUp,
       noDown: height(votes(d.votes.notRecommended), scale),
     };
   });

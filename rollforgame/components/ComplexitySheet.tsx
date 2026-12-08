@@ -43,12 +43,8 @@ const GAME_CHAR_WIDTH = 7.2;
 
 const rankOf = (id: string) => getCatalogGame(id)?.rank;
 
-/** "#22C3DD" at 0.13 -> "rgba(34,195,221,0.13)"; other color forms are returned as they are. */
-export function withAlpha(color: string, alpha: number): string {
-  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
-  if (!m) return color;
-  return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${alpha})`;
-}
+import { withAlpha } from '@/theme/themes';
+export { withAlpha };
 
 /**
  * Bottom sheet from the Complexity chip: a ramp of effort to learn across
