@@ -20,7 +20,6 @@ type ReactTestRenderer = {
   toJSON(): unknown;
   unmount(): void;
 };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { act, create } = require('react-test-renderer') as {
   act: (fn: () => void) => void;
   create: (el: React.ReactElement) => ReactTestRenderer;

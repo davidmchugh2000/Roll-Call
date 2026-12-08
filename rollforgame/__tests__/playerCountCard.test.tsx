@@ -13,7 +13,6 @@ type ReactTestRenderer = {
   toJSON(): unknown;
   unmount(): void;
 };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { act, create } = require('react-test-renderer') as {
   act: (fn: () => void) => void;
   create: (el: React.ReactElement) => ReactTestRenderer;
@@ -141,6 +140,19 @@ describe('vote bar colors', () => {
       expect(Math.max(contrast(best, bg), contrast(good, bg))).toBeGreaterThanOrEqual(1.5);
       expect(contrast(best, bg) + contrast(good, bg)).toBeGreaterThan(2.6);
     }
+  });
+
+  it.each(THEME_IDS)('%s: the Good bar (its fill or its edge) is at least 3:1 against the card', (id) => {
+    const theme = THEMES[id];
+    const { good, goodEdge } = voteBarColors(theme);
+    for (const bg of [theme.colors.surface, theme.colors.surfaceAlt]) {
+      expect(Math.max(contrast(good, bg), goodEdge ? contrast(goodEdge, bg) : 0)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('draws the edge on the Good bar in a light theme only', () => {
+    expect(voteBarColors(THEMES.daylight).goodEdge).toBe(voteBarColors(THEMES.daylight).best);
+    expect(voteBarColors(THEMES.midnight).goodEdge).toBeUndefined();
   });
 });
 

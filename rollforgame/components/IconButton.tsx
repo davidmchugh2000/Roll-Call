@@ -11,6 +11,12 @@ export function hitSlopFor(width: number, height: number = width): Insets {
 }
 
 /**
+ * hitSlop for a short text link (Retry, Reset, Clear) set in 12-14 pt type,
+ * about 16 pt tall: 14 above and below makes it at least 44 pt tall.
+ */
+export const TEXT_LINK_HIT_SLOP: Insets = { top: 14, bottom: 14, left: 12, right: 12 };
+
+/**
  * A button whose face is an icon, an emoji or a symbol such as ✕ or +.
  * The label is required, since a screen reader cannot read the symbol
  * meaningfully. `size` is the drawn size; the touch area is at least 44 pt.

@@ -7,7 +7,6 @@ import fs from 'fs';
 import path from 'path';
 import { PRIVACY_POLICY_URL } from '@/services/links';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readPrivacyUrl, privacyUrlProblem, releaseProblems } = require('../scripts/check-release') as {
   readPrivacyUrl: (source: string) => string | null | undefined;
   privacyUrlProblem: (url: string | null | undefined) => string | null;

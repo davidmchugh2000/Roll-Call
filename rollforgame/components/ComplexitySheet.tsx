@@ -43,7 +43,6 @@ const GAME_CHAR_WIDTH = 7.2;
 const rankOf = (id: string) => getCatalogGame(id)?.rank;
 
 import { withAlpha } from '@/theme/themes';
-export { withAlpha };
 
 /**
  * Bottom sheet from the Complexity chip: a ramp of effort to learn across

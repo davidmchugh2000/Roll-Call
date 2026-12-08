@@ -10,6 +10,11 @@ import type { GameEntry } from '@/types/bgg';
 
 /** Rows shown before "Show all N". */
 export const EXPANSION_PREVIEW = 15;
+/**
+ * Most pictures asked for in one lookup (two BGG requests). With "Show all"
+ * the next ones are asked for once these land, and only while the page is open.
+ */
+export const THUMB_LOOKUP_MAX = 40;
 /** The thumbnail's side, in points. */
 export const EXPANSION_THUMB = 32;
 
@@ -49,6 +54,7 @@ export function ExpansionList({
   const asked = useRef(new Set<string>());
   const wantedKey = (open ? (all ? rows : rows.slice(0, EXPANSION_PREVIEW)) : [])
     .filter((r) => !r.thumbnail && !asked.current.has(r.id))
+    .slice(0, THUMB_LOOKUP_MAX)
     .map((r) => r.id)
     .join(',');
   useEffect(() => {
@@ -56,7 +62,8 @@ export function ExpansionList({
     const ids = wantedKey.split(',');
     ids.forEach((id) => asked.current.add(id));
     let live = true;
-    getExpansionThumbs(ids).then((got) => {
+    // Leaving the page (or closing the list) stops the lookup between batches.
+    getExpansionThumbs(ids, { isCancelled: () => !live }).then((got) => {
       if (live && Object.keys(got).length > 0) setThumbs((prev) => ({ ...prev, ...got }));
     });
     return () => {

@@ -1,10 +1,8 @@
 import { Share } from 'react-native';
 import { APP_SCHEME, bggGameUrl, gameDeepLink, gameShareMessage, shareGame } from '@/services/share';
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { extractExpoPathFromURL } = require('expo-router/build/fork/extractPathFromURL') as {
   extractExpoPathFromURL: (prefixes: string[], url: string) => string;
 };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const appJson = require('../app.json');
 
 describe('sharing a game', () => {

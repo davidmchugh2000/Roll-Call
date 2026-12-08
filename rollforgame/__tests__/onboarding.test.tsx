@@ -21,7 +21,6 @@ jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(() => Promise.resolve()),
   ImpactFeedbackStyle: { Medium: 'medium' },
 }));
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { AccessibilityInfo } = require('react-native');
 
 type ReactTestInstance = { type: unknown; props: Record<string, any>; children: (ReactTestInstance | string)[] };
@@ -30,7 +29,6 @@ type ReactTestRenderer = {
   toJSON(): unknown;
   unmount(): void;
 };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { act, create } = require('react-test-renderer') as {
   act: (fn: () => Promise<void> | void) => Promise<void>;
   create: (el: React.ReactElement) => ReactTestRenderer;
@@ -139,7 +137,7 @@ describe('inline onboarding on Roll (I4)', () => {
     const text = textOf(tree!);
     expect(text).toContain('Catan');
     expect(text).toContain('Tap for details');
-    expect(text).toContain('Re-Roll 🎲 · 1 game');
+    expect(text).toContain('Roll again 🎲 · 1 game');
   });
 
   it('does not roll by itself on a normal sync', async () => {
@@ -157,7 +155,7 @@ describe('inline onboarding on Roll (I4)', () => {
     await act(() =>
       useCollectionStore.setState({ fetchStatus: 'error', errorMessage: 'BGG error: Invalid username specified', syncProgress: null })
     );
-    expect(textOf(tree!)).toContain('Could not load collection');
+    expect(textOf(tree!)).toContain("Couldn't load collection");
     await act(() => pressText(tree!, 'Change username'));
     expect(useSettingsStore.getState().bggUsername).toBe('');
     expect(textOf(tree!)).toContain("What's your BoardGameGeek username?");

@@ -457,7 +457,6 @@ let catalogById: Map<string, CatalogGame> | null = null;
 
 function loadFile(): IndexFile {
   // Required lazily so the ~0.8 MB of JSON is only parsed when search is used.
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
   return require('@/data/search-index.json') as IndexFile;
 }
 

@@ -71,7 +71,6 @@ function pairsFor(id: (typeof THEME_IDS)[number]): Pair[] {
 
 const results: string[] = [];
 afterAll(() => {
-  // eslint-disable-next-line no-console
   console.log(`[B contrast failures]\n${results.join('\n')}`);
 });
 
@@ -109,7 +108,6 @@ describe('B Powered-by-BGG logo legibility in Settings > About', () => {
     expect(contrast('#3F3861', THEMES[id].colors.knob)).toBeGreaterThanOrEqual(3);
   });
   it('Settings draws the logo through PoweredByBgg, not on the bare card', () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
     const src: string = require('fs').readFileSync(require('path').join(__dirname, '../../app/(tabs)/settings.tsx'), 'utf8');
     expect(src).toContain('<PoweredByBgg');
     expect(src).not.toContain('powered-by-bgg.png');

@@ -1,4 +1,4 @@
-import { Text, View, type TextStyle } from 'react-native';
+import { Text, View, type TextStyle, type ViewStyle } from 'react-native';
 import { BAR_DOWN, BAR_UP, playerCountCard, type CountColumn, type PlayerCountInput } from '@/services/playerCounts';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { voteBarColors, type Theme } from '@/theme/themes';
@@ -47,7 +47,7 @@ export function PlayerCountCard(props: PlayerCountInput) {
           </View>
           <View className="flex-row flex-wrap items-center mt-2" style={{ columnGap: 12, rowGap: 2 }}>
             <Swatch label="Best" theme={theme} style={{ backgroundColor: voteBarColors(theme).best }} />
-            <Swatch label="Good" theme={theme} style={{ backgroundColor: voteBarColors(theme).good }} />
+            <Swatch label="Good" theme={theme} style={goodStyle(theme)} />
             {model.mode === 'poll' && (
               <Swatch label="Not recommended (below the line)" theme={theme} style={{ backgroundColor: c.danger }} />
             )}
@@ -56,6 +56,12 @@ export function PlayerCountCard(props: PlayerCountInput) {
       )}
     </View>
   );
+}
+
+/** The Good fill, with its thin edge on light themes. */
+function goodStyle(theme: Theme): ViewStyle {
+  const { good, goodEdge } = voteBarColors(theme);
+  return goodEdge ? { backgroundColor: good, borderWidth: 1, borderColor: goodEdge } : { backgroundColor: good };
 }
 
 function Column({ col, theme, down }: { col: CountColumn; theme: Theme; down: number }) {
@@ -88,7 +94,8 @@ function Column({ col, theme, down }: { col: CountColumn; theme: Theme; down: nu
             testID={`bar-good-${col.label}`}
             style={{
               height: col.goodUp,
-              backgroundColor: voteBarColors(theme).good,
+              ...goodStyle(theme),
+              borderBottomWidth: 0,
               borderTopLeftRadius: 4,
               borderTopRightRadius: 4,
             }}

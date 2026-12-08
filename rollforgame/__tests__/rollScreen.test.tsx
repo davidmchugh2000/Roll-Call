@@ -21,9 +21,7 @@ jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(() => Promise.resolve()),
   ImpactFeedbackStyle: { Medium: 'medium' },
 }));
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const Haptics = require('expo-haptics') as { impactAsync: jest.Mock };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { AccessibilityInfo } = require('react-native');
 
 // react-test-renderer comes with jest-expo and has no bundled types.
@@ -33,7 +31,6 @@ type ReactTestRenderer = {
   toJSON(): unknown;
   unmount(): void;
 };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { act, create } = require('react-test-renderer') as {
   act: (fn: () => Promise<void> | void) => Promise<void>;
   create: (el: React.ReactElement) => ReactTestRenderer;
@@ -129,7 +126,7 @@ describe('Roll screen', () => {
   it('keeps the full error screen when nothing is saved', async () => {
     useCollectionStore.setState({ games: [], fetchStatus: 'error', errorMessage: 'BGG down' });
     await render();
-    expect(textOf(tree!)).toContain('Could not load collection');
+    expect(textOf(tree!)).toContain("Couldn't load collection");
   });
 
   it('shows Reset only when a filter is set, and it clears them', async () => {
@@ -202,14 +199,14 @@ describe('Roll screen', () => {
       expect(textOf(tree!)).not.toContain('Seen everything');
 
       // Both seen (one vetoed): the session starts over, with a note.
-      await act(() => pressable(tree!, (l) => l.startsWith('Re-Roll')).props.onPress());
+      await act(() => pressable(tree!, (l) => l.startsWith('Roll again')).props.onPress());
       expect(textOf(tree!)).toContain('Seen everything, starting over');
     });
 
     it('a new pool starts a new session', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
       await render();
-      const roll = () => act(() => pressable(tree!, (l) => /Roll 🎲/.test(l)).props.onPress());
+      const roll = () => act(() => pressable(tree!, (l) => /Roll( again)? 🎲/.test(l)).props.onPress());
       await roll();
       await roll();
       await roll();
@@ -331,7 +328,7 @@ describe('Roll screen', () => {
       const { Share } = jest.requireActual('react-native');
       const spy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
       await render();
-      await act(() => pressable(tree!, (l) => /Roll 🎲/.test(l)).props.onPress());
+      await act(() => pressable(tree!, (l) => /Roll( again)? 🎲/.test(l)).props.onPress());
       const share = tree!.root.findAll((n) => /^Share Game [12]$/.test(n.props.accessibilityLabel ?? '') && n.props.onPress)[0];
       await act(() => share.props.onPress());
       expect(spy).toHaveBeenCalledWith({ message: expect.stringMatching(/^Tonight: Game [12]\n/) });

@@ -12,7 +12,6 @@ jest.mock('@/services/bggApi', () => ({ fetchThingDetails: (ids: string[]) => mo
 
 type Node = { parent: Node | null; props: Record<string, any>; children: (Node | string)[] };
 type Renderer = { root: { findAll(t: (n: Node) => boolean): Node[] }; toJSON(): unknown };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { act, create } = require('react-test-renderer') as {
   act: (fn: () => Promise<void> | void) => Promise<void>;
   create: (el: React.ReactElement) => Renderer;
@@ -152,7 +151,6 @@ describe('ExpansionList', () => {
     });
 
     it('one lookup of more than 20: a failed batch is left out, the answered batch is kept', async () => {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { getExpansionThumbs } = require('@/services/expansionThumbs') as typeof import('@/services/expansionThumbs');
       const ids = Array.from({ length: 30 }, (_, i) => String(400 + i));
       mockFetchThings.mockImplementation(async (batch: string[]) => (batch.includes('400') ? batch.map((id) => ({ id, thumbnail: '' })) : []));

@@ -5,7 +5,7 @@
  */
 import { fetchThingDetails } from './bggApi';
 import { complexityLabel, parseRating } from './xmlParser';
-import { NAMED_ENTITIES } from './htmlEntities';
+import { decodeEntityRefs } from './htmlEntities';
 import { cachedFetch, createDeviceCache, type Fetched } from './deviceCache';
 import type { BGGThingItem, ComplexityLabel, PlayerPollEntry } from '@/types/bgg';
 
@@ -83,30 +83,10 @@ export type CatalogDetails = {
  * name is left as it is.
  */
 export function decodeEntities(text: string): string {
-  return text
-    .replace(/&#x([0-9a-f]+);/gi, (m, hex) => safeFromCodePoint(parseInt(hex, 16), m))
-    .replace(/&#(\d+);/g, (m, dec) => safeFromCodePoint(parseInt(dec, 10), m))
-    .replace(/&([a-z][a-z0-9]*);/gi, (m, name: string) => namedEntity(name) ?? m)
+  return decodeEntityRefs(text)
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-}
-
-function namedEntity(name: string): string | undefined {
-  // A plain space for &nbsp;, so text wraps normally on the game page.
-  if (name === 'nbsp') return ' ';
-  // Exact first; then all-lower-case for shouting forms like &AMP; (never
-  // for a name that differs only in case, such as &Eacute;, found above).
-  const own = (n: string) => (Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, n) ? NAMED_ENTITIES[n] : undefined);
-  return own(name) ?? own(name.toLowerCase());
-}
-
-function safeFromCodePoint(code: number, fallback: string): string {
-  try {
-    return String.fromCodePoint(code);
-  } catch {
-    return fallback;
-  }
 }
 
 function trimText(text: string, max: number): string {
@@ -272,14 +252,14 @@ async function fetchCatalogDetails(id: string, timeoutMs: number): Promise<Catal
   try {
     const things = await Promise.race([request, deadline]);
     const thing = Array.isArray(things) ? things.find((t) => t && String(t.id) === id) : undefined;
-    if (!thing) throw new CatalogDetailsError('Could not load this game from BGG', 'failed');
+    if (!thing) throw new CatalogDetailsError("Couldn't load this game from BGG", 'failed');
     const details = toCatalogDetails(thing);
     // A game with no name is a broken response, not something to keep for a week.
     if (!details.name.trim()) throw new CatalogDetailsError('BGG sent a game without a name', 'failed');
     return details;
   } catch (err) {
     if (err instanceof CatalogDetailsError) throw err;
-    throw new CatalogDetailsError(err instanceof Error ? err.message : 'Could not load this game from BGG', 'failed');
+    throw new CatalogDetailsError(err instanceof Error ? err.message : "Couldn't load this game from BGG", 'failed');
   } finally {
     clearTimeout(timer);
   }

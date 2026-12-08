@@ -19,6 +19,8 @@ import { useRouter } from 'expo-router';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { complexityLabel } from '@/services/xmlParser';
+import { formatPlayers } from '@/services/catalogDetails';
+import { thumbUri } from '@/services/expansionThumbs';
 import { buildGameIndex, searchGames } from '@/services/search';
 import { byNotPlayedLately, daysAgoText, daysBetween, type PlayLog } from '@/services/plays';
 import { usePlaysStore } from '@/stores/playsStore';
@@ -34,7 +36,7 @@ const COMPLEXITY_ORDER = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'He
 
 type SortKey = 'name' | 'complexity' | 'players' | 'time' | 'played';
 const SORT_KEYS: SortKey[] = ['name', 'complexity', 'players', 'time', 'played'];
-const SORT_LABELS: Record<SortKey, string> = { name: 'A–Z', complexity: 'Weight', players: 'Players', time: 'Time', played: 'Not played' };
+const SORT_LABELS: Record<SortKey, string> = { name: 'A–Z', complexity: 'Complexity', players: 'Players', time: 'Time', played: 'Not played' };
 const SORT_SPOKEN: Record<SortKey, string> = {
   name: 'name',
   complexity: 'weight',
@@ -47,17 +49,6 @@ const SORT_SPOKEN: Record<SortKey, string> = {
 function playedNote(plays: PlayLog, id: string, now: number): string {
   const last = plays[id]?.last;
   return last ? `played ${daysAgoText(daysBetween(last, now))}` : 'never played';
-}
-
-function thumbUri(url: string): string {
-  if (!url) return '';
-  return url.startsWith('//') ? `https:${url}` : url;
-}
-
-function formatPlayers(min: number, max: number): string {
-  const n = min === max ? min : null;
-  if (n !== null) return `${n} ${n === 1 ? 'player' : 'players'}`;
-  return `${min}–${max} players`;
 }
 
 export default function CollectionScreen() {
@@ -255,7 +246,7 @@ export default function CollectionScreen() {
         )}
       />
 
-      {/* Add Custom Game Modal */}
+      {/* Add custom game modal */}
       <AddCustomGameModal
         visible={showAddModal}
         onClose={() => setShowAddModal(false)}
@@ -361,7 +352,7 @@ function AddCustomGameModal({
         >
           <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
             <View className="px-4 pt-4 pb-3 flex-row items-center justify-between">
-              <Text className="text-textPrimary text-xl font-bold">Add Custom Game</Text>
+              <Text className="text-textPrimary text-xl font-bold">Add custom game</Text>
               <TouchableOpacity onPress={handleClose} hitSlop={12} accessibilityRole="button">
                 <Text className="text-textMuted text-sm font-semibold">Cancel</Text>
               </TouchableOpacity>
@@ -459,7 +450,7 @@ function AddCustomGameModal({
                 onPress={handleSave}
                 accessibilityRole="button"
               >
-                <Text className="text-onPrimary font-bold text-base">Add to Collection</Text>
+                <Text className="text-onPrimary font-bold text-base">Add to collection</Text>
               </TouchableOpacity>
             </View>
           </ScrollView>

@@ -36,3 +36,30 @@ export const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   rang: '〉', loz: '◊', spades: '♠', clubs: '♣', hearts: '♥', diams: '♦',
   apos: "'",
 };
+
+/**
+ * Replaces numeric (&#233; &#xE9;) and named (&eacute;) character references.
+ * Named ones are looked up case-sensitively, then all-lower-case for shouting
+ * forms like &AMP;; &nbsp; becomes a plain space so text wraps normally. An
+ * unknown name or out-of-range number is left as written.
+ */
+export function decodeEntityRefs(text: string): string {
+  return text
+    .replace(/&#x([0-9a-f]+);/gi, (m, hex) => safeFromCodePoint(parseInt(hex, 16), m))
+    .replace(/&#(\d+);/g, (m, dec) => safeFromCodePoint(parseInt(dec, 10), m))
+    .replace(/&([a-z][a-z0-9]*);/gi, (m, name: string) => namedEntity(name) ?? m);
+}
+
+function namedEntity(name: string): string | undefined {
+  if (name === 'nbsp') return ' ';
+  const own = (n: string) => (Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, n) ? NAMED_ENTITIES[n] : undefined);
+  return own(name) ?? own(name.toLowerCase());
+}
+
+function safeFromCodePoint(code: number, fallback: string): string {
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return fallback;
+  }
+}

@@ -6,6 +6,7 @@ import type {
   PlayerPollEntry,
   ComplexityLabel,
 } from '@/types/bgg';
+import { decodeEntityRefs } from './htmlEntities';
 
 // parseTagValue: false keeps element text as written: with it on, a title
 // like "007" read as the number 7 and "1e5" as 100000. Attributes were
@@ -18,16 +19,13 @@ const parser = new XMLParser({
     ['item', 'name', 'link', 'poll', 'result', 'results'].includes(name),
 });
 
+/**
+ * Decodes titles at parse time and on cache load. BGG double-encodes some
+ * titles (&amp;apos;, &amp;#039;), so &amp; is undone first; then every
+ * numeric and named entity (&eacute;, &#233;) via the shared table.
+ */
 export function decodeHtml(str: string): string {
-  return str
-    .replace(/&amp;apos;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-fA-F]+);/gi, (_, code) => String.fromCharCode(parseInt(code, 16)))
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)));
+  return decodeEntityRefs(str.replace(/&amp;/g, '&'));
 }
 
 export function complexityLabel(weight: number): ComplexityLabel {

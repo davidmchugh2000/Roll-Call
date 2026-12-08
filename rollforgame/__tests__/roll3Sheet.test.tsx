@@ -19,7 +19,6 @@ type ReactTestRenderer = {
   update(el: React.ReactElement): void;
   unmount(): void;
 };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { act, create } = require('react-test-renderer') as {
   act: (fn: () => Promise<void> | void) => Promise<void>;
   create: (el: React.ReactElement) => ReactTestRenderer;

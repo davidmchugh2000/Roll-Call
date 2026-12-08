@@ -337,9 +337,7 @@ describe('A6 large collections', () => {
     const total = sizes.reduce((a, b) => a + b, 0);
     const max = Math.max(...sizes);
     const sum = (re: RegExp) => Object.entries(storage).filter(([k]) => re.test(k)).reduce((a, [, v]) => a + v.length, 0);
-    // eslint-disable-next-line no-console
     console.log(`rows=${(sum(/\/rows\//) / 1e6).toFixed(2)}MB desc=${(sum(/\/desc\//) / 1e6).toFixed(2)}MB perGameRow=${Math.round(sum(/\/rows\//) / 5000)}B`);
-    // eslint-disable-next-line no-console
     console.log(`5000 games: keys=${sizes.length} total=${(total / 1e6).toFixed(2)}MB maxRow=${(max / 1e6).toFixed(2)}MB save=${saveMs}ms load=${loadMs}ms`);
     expect(loaded!.length).toBe(5000);
     expect(max).toBeLessThan(2e6); // Android per-row CursorWindow ~2MB

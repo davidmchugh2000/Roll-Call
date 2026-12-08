@@ -17,7 +17,6 @@ jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(() => Promise.resolve()),
   ImpactFeedbackStyle: { Medium: 'medium' },
 }));
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { AccessibilityInfo } = require('react-native');
 
 // react-test-renderer comes with jest-expo and has no bundled types.
@@ -27,7 +26,6 @@ type ReactTestRenderer = {
   toJSON(): unknown;
   unmount(): void;
 };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { act, create } = require('react-test-renderer') as {
   act: (fn: () => Promise<void> | void) => Promise<void>;
   create: (el: React.ReactElement) => ReactTestRenderer;

@@ -18,6 +18,7 @@ import { SearchResultRow } from '@/components/SearchResultRow';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, controlShape } from '@/components/Themed';
+import { TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { useRecentSearchesStore } from '@/stores/recentSearchesStore';
@@ -200,7 +201,7 @@ export default function SearchScreen() {
                 </Text>
                 <TouchableOpacity
                   onPress={clearRecent}
-                  hitSlop={12}
+                  hitSlop={TEXT_LINK_HIT_SLOP}
                   accessibilityRole="button"
                   accessibilityLabel="Clear recent searches"
                 >

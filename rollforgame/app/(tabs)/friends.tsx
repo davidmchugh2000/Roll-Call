@@ -26,11 +26,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { Toggle } from '@/components/Toggle';
 import { formatAge } from '@/services/deviceCache';
 import { searchGames } from '@/services/search';
-
-function thumbUri(url: string): string {
-  if (!url) return '';
-  return url.startsWith('//') ? `https:${url}` : url;
-}
+import { thumbUri } from '@/services/expansionThumbs';
 
 export default function FriendsScreen() {
   const theme = useAppTheme();
@@ -68,7 +64,7 @@ export default function FriendsScreen() {
       await addFriend(username);
       setInput('');
     } catch {
-      Alert.alert('Error', `Could not load collection for "${username}". Check the username and try again.`);
+      Alert.alert('Error', `Couldn't load collection for "${username}". Check the username and try again.`);
     } finally {
       setAdding(false);
     }
@@ -76,7 +72,7 @@ export default function FriendsScreen() {
 
   const handleRemove = (username: string) => {
     Alert.alert(
-      'Remove Friend',
+      'Remove friend',
       `Remove ${username}'s collection from Roll For Game?`,
       [
         { text: 'Cancel', style: 'cancel' },
@@ -310,7 +306,7 @@ function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry
 
   const handleRemove = () => {
     Alert.alert(
-      'Remove Game',
+      'Remove game',
       `Remove "${game.title}" from ${username}'s games?`,
       [
         { text: 'Cancel', style: 'cancel' },

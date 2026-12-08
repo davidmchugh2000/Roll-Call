@@ -8,12 +8,13 @@ import {
   Alert,
   Image,
   Linking,
-  Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { formatAge } from '@/services/deviceCache';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
+import { Toggle } from '@/components/Toggle';
+import { thumbUri } from '@/services/expansionThumbs';
 import { useRouter } from 'expo-router';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
@@ -121,9 +122,9 @@ export default function SettingsScreen() {
           </View>
 
           {/* BGG Account section */}
-          <SectionHeader title="BoardGameGeek Account" />
+          <SectionHeader title="BoardGameGeek account" />
           <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
-            <Text className="text-textSecondary text-sm mb-2">BGG Username</Text>
+            <Text className="text-textSecondary text-sm mb-2">BGG username</Text>
             <TextInput
               className="bg-background text-textPrimary px-4 py-3 border-border mb-3"
               style={controlShape(theme)}
@@ -139,9 +140,10 @@ export default function SettingsScreen() {
               style={primaryButtonShape(theme)}
               onPress={handleSaveAccount}
               disabled={fetchStatus === 'loading'}
+              accessibilityRole="button"
             >
               <Text className="text-onPrimary font-semibold">
-                {fetchStatus === 'loading' ? 'Syncing…' : 'Save & Sync'}
+                {fetchStatus === 'loading' ? 'Syncing…' : 'Save & sync'}
               </Text>
             </TouchableOpacity>
             <Text className="text-textMuted text-xs mt-2">{lastUpdatedText}</Text>
@@ -151,7 +153,7 @@ export default function SettingsScreen() {
           </View>
 
           {/* Roll settings */}
-          <SectionHeader title="Roll Settings" />
+          <SectionHeader title="Roll settings" />
           <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
             <Text className="text-textSecondary text-sm mb-1">
               Not Recommended threshold: <Text className="text-textPrimary font-semibold">{notRecommendedThreshold}%</Text>
@@ -208,11 +210,9 @@ export default function SettingsScreen() {
                     : 'Deals show the product price alone, and rank by it. The total with shipping is shown underneath. Stores with unknown shipping come last.'}
                 </Text>
               </View>
-              <Switch
+              <Toggle
                 value={dealPriceMode === 'withShipping'}
-                onValueChange={(on) => setDealPriceMode(on ? 'withShipping' : 'withoutShipping')}
-                trackColor={{ false: theme.colors.surfaceAlt, true: theme.colors.primary }}
-                thumbColor={theme.colors.knob}
+                onValueChange={() => setDealPriceMode(dealPriceMode === 'withShipping' ? 'withoutShipping' : 'withShipping')}
                 accessibilityLabel="Prices include shipping"
               />
             </View>
@@ -225,11 +225,9 @@ export default function SettingsScreen() {
                     : 'Deals include stores abroad, after the ones in your country.'}
                 </Text>
               </View>
-              <Switch
+              <Toggle
                 value={dealsLocalOnly}
-                onValueChange={setDealsLocalOnly}
-                trackColor={{ false: theme.colors.surfaceAlt, true: theme.colors.primary }}
-                thumbColor={theme.colors.knob}
+                onValueChange={() => setDealsLocalOnly(!dealsLocalOnly)}
                 accessibilityLabel="Only stores in my country"
               />
             </View>
@@ -242,9 +240,10 @@ export default function SettingsScreen() {
               className="flex-row items-center justify-between"
               onPress={handleForceSync}
               disabled={fetchStatus === 'loading'}
+              accessibilityRole="button"
             >
               <View>
-                <Text className="text-textPrimary font-semibold">Force Sync Collection</Text>
+                <Text className="text-textPrimary font-semibold">Force sync collection</Text>
                 <Text className="text-textMuted text-xs mt-0.5">
                   Re-fetch your collection from BGG now
                 </Text>
@@ -255,15 +254,17 @@ export default function SettingsScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Excluded Games section */}
+          {/* Excluded games section */}
           {blacklistedIds.length > 0 && (
             <>
               <TouchableOpacity
                 onPress={() => setExcludedExpanded((v) => !v)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: excludedExpanded }}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
               >
                 <Text style={{ color: theme.colors.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
-                  Excluded Games ({blacklistedIds.length})
+                  Excluded games ({blacklistedIds.length})
                 </Text>
                 <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{excludedExpanded ? '▲' : '▼'}</Text>
               </TouchableOpacity>
@@ -274,9 +275,7 @@ export default function SettingsScreen() {
                 </Text>
                 {blacklistedIds.map((id) => {
                   const info = blacklistedGames[id];
-                  const uri = info?.thumbnail?.startsWith('//')
-                    ? `https:${info.thumbnail}`
-                    : info?.thumbnail ?? '';
+                  const uri = thumbUri(info?.thumbnail);
                   return (
                     <View
                       key={id}
@@ -297,6 +296,8 @@ export default function SettingsScreen() {
                       </Text>
                       <TouchableOpacity
                         onPress={() => unblacklistGame(id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Restore ${info?.title ?? id}`}
                         style={{ paddingHorizontal: 12, paddingVertical: 6, ...controlShape(theme), borderColor: theme.colors.border, marginLeft: 8 }}
                       >
                         <Text className="text-link text-xs font-semibold">Restore</Text>
@@ -306,36 +307,39 @@ export default function SettingsScreen() {
                 })}
                 <TouchableOpacity
                   className="mt-4 items-center"
+                  accessibilityRole="button"
                   onPress={() => {
                     Alert.alert(
-                      'Clear All Exclusions',
+                      'Clear all exclusions',
                       'Restore all excluded games? They will return on your next sync.',
                       [
                         { text: 'Cancel', style: 'cancel' },
                         {
-                          text: 'Clear All',
+                          text: 'Clear all',
                           onPress: () => blacklistedIds.forEach((id) => unblacklistGame(id)),
                         },
                       ]
                     );
                   }}
                 >
-                  <Text className="text-danger text-sm font-semibold">Clear All Exclusions</Text>
+                  <Text className="text-link text-sm font-semibold">Clear all exclusions</Text>
                 </TouchableOpacity>
               </View>
               )}
             </>
           )}
 
-          {/* Excluded Friend Games section */}
+          {/* Excluded friend games section */}
           {allRemovedFriendEntries.length > 0 && (
             <>
               <TouchableOpacity
                 onPress={() => setExcludedFriendExpanded((v) => !v)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: excludedFriendExpanded }}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
               >
                 <Text style={{ color: theme.colors.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
-                  Excluded Friend Games ({allRemovedFriendEntries.length})
+                  Excluded friend games ({allRemovedFriendEntries.length})
                 </Text>
                 <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{excludedFriendExpanded ? '▲' : '▼'}</Text>
               </TouchableOpacity>
@@ -345,9 +349,7 @@ export default function SettingsScreen() {
                   These games are hidden from friends' collections and won't return on sync.
                 </Text>
                 {allRemovedFriendEntries.map(({ username, game }) => {
-                  const uri = game.thumbnail?.startsWith('//')
-                    ? `https:${game.thumbnail}`
-                    : game.thumbnail ?? '';
+                  const uri = thumbUri(game.thumbnail);
                   return (
                     <View
                       key={`${username}-${game.bggId}`}
@@ -369,6 +371,8 @@ export default function SettingsScreen() {
                       </View>
                       <TouchableOpacity
                         onPress={() => restoreFriendGame(username, game.bggId)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Restore ${game.title}`}
                         style={{ paddingHorizontal: 12, paddingVertical: 6, ...controlShape(theme), borderColor: theme.colors.border, marginLeft: 8 }}
                       >
                         <Text className="text-link text-xs font-semibold">Restore</Text>
@@ -381,12 +385,12 @@ export default function SettingsScreen() {
                   accessibilityRole="button"
                   onPress={() => {
                     Alert.alert(
-                      'Restore All Friend Games',
+                      'Restore all friend games',
                       'Restore all excluded friend games? They will return on your next sync.',
                       [
                         { text: 'Cancel', style: 'cancel' },
                         {
-                          text: 'Restore All',
+                          text: 'Restore all',
                           onPress: () =>
                             allRemovedFriendEntries.forEach(({ username, game }) =>
                               restoreFriendGame(username, game.bggId)
@@ -396,7 +400,7 @@ export default function SettingsScreen() {
                     );
                   }}
                 >
-                  <Text className="text-danger text-sm font-semibold">Restore all</Text>
+                  <Text className="text-link text-sm font-semibold">Restore all</Text>
                 </TouchableOpacity>
               </View>
               )}

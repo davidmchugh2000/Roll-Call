@@ -35,7 +35,7 @@ import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
 import { Chip } from '@/components/Chip';
-import { IconButton } from '@/components/IconButton';
+import { IconButton, TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
 import { TimeRangeSlider } from '@/components/TimeRangeSlider';
 import { FirstSyncProgress, InlineSetup } from '@/components/Onboarding';
 import { Roll3Sheet } from '@/components/Roll3Sheet';
@@ -293,7 +293,7 @@ export default function RollScreen() {
   if (fetchStatus === 'error' && !hasAnyGames) {
     return (
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
-        <Text className="text-textPrimary text-lg font-semibold mb-2">Could not load collection</Text>
+        <Text className="text-textPrimary text-lg font-semibold mb-2">Couldn't load collection</Text>
         <Text className="text-textSecondary text-sm text-center mb-2">
           Check your internet connection and your BGG username.
         </Text>
@@ -302,7 +302,7 @@ export default function RollScreen() {
         ) : null}
         <TouchableOpacity
           className="bg-surface border-border px-6 py-3 mt-2"
-          style={controlShape(theme)}
+          style={[controlShape(theme), { minHeight: 44, justifyContent: 'center' }]}
           onPress={() => syncCollection(bggUsername, true)}
           accessibilityRole="button"
         >
@@ -333,7 +333,7 @@ export default function RollScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Heading className="text-textPrimary text-2xl mb-0.5">Roll For Game</Heading>
             {hasActiveFilters && (
-              <TouchableOpacity onPress={resetFilters} hitSlop={12} accessibilityRole="button" accessibilityLabel="Reset filters">
+              <TouchableOpacity onPress={resetFilters} hitSlop={TEXT_LINK_HIT_SLOP} accessibilityRole="button" accessibilityLabel="Reset filters">
                 <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Reset</Text>
               </TouchableOpacity>
             )}
@@ -356,7 +356,7 @@ export default function RollScreen() {
               </Text>
               <TouchableOpacity
                 onPress={() => syncCollection(bggUsername, true)}
-                hitSlop={12}
+                hitSlop={TEXT_LINK_HIT_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel="Retry sync"
               >
@@ -505,7 +505,7 @@ export default function RollScreen() {
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: c.border }}>
                     <TouchableOpacity
                       onPress={() => { clearMechanismFilter(); setShowMechModal(false); }}
-                      hitSlop={12}
+                      hitSlop={TEXT_LINK_HIT_SLOP}
                       accessibilityRole="button"
                       accessibilityLabel="Clear mechanisms"
                     >
@@ -584,7 +584,7 @@ export default function RollScreen() {
           >
             {pool.length > 0 ? (
               <Text className="text-onPrimary text-xl font-bold">
-                {`${result ? 'Re-Roll' : 'Roll'} 🎲 · ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`}
+                {`${result ? 'Roll again' : 'Roll'} 🎲 · ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`}
               </Text>
             ) : (
               <Text className="text-textSecondary text-base font-semibold">

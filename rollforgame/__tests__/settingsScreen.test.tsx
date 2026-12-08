@@ -36,7 +36,6 @@ type ReactTestRenderer = {
   toJSON(): unknown;
   unmount(): void;
 };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { act, create } = require('react-test-renderer') as {
   act: (fn: () => Promise<void> | void) => Promise<void>;
   create: (el: React.ReactElement) => ReactTestRenderer;
@@ -122,7 +121,7 @@ describe('Settings screen', () => {
     useCollectionStore.setState({ syncCollection: sync });
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await render();
-    await press('Force Sync Collection');
+    await press('Force sync collection');
     expect(alert.mock.calls[0][0]).toBe('Force sync');
     const buttons = alert.mock.calls[0][2]!;
     buttons.find((b) => b.text === 'Sync')!.onPress!();
@@ -148,10 +147,35 @@ describe('Settings screen', () => {
     });
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await render();
-    await press('Excluded Friend Games (3)');
+    await press('Excluded friend games (3)');
     await press('Restore all');
-    alert.mock.calls[0][2]!.find((b) => b.text === 'Restore All')!.onPress!();
+    alert.mock.calls[0][2]!.find((b) => b.text === 'Restore all')!.onPress!();
     expect(restore.mock.calls).toEqual([['bob', '1'], ['ann', '2'], ['ann', '3']]);
+  });
+});
+
+describe('Settings: accessibility', () => {
+  it('excluded-game headers say whether they are open, and Restore names the game', async () => {
+    useFriendsStore.setState({
+      removedFriendGames: { bob: [game('1', { title: 'Azul', source: 'friend', friendUsername: 'bob' })] },
+    });
+    await render();
+    const header = () =>
+      tree!.root.findAll((n) => typeof n.props.onPress === 'function' && text(n).startsWith('Excluded friend games (1)'))[0];
+    expect(header().props).toMatchObject({ accessibilityRole: 'button', accessibilityState: { expanded: false } });
+    await act(() => header().props.onPress());
+    expect(header().props.accessibilityState).toEqual({ expanded: true });
+    const restore = tree!.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel === 'Restore Azul');
+    expect(restore[0].props.accessibilityRole).toBe('button');
+  });
+
+  it("uses the app's Toggle for the deal switches", async () => {
+    useSettingsStore.setState({ dealsLocalOnly: false });
+    await render();
+    const sw = () =>
+      tree!.root.findAll((n) => n.props.accessibilityLabel === 'Only stores in my country' && n.props.accessibilityRole === 'switch')[0];
+    await act(() => sw().props.onPress());
+    expect(useSettingsStore.getState().dealsLocalOnly).toBe(true);
   });
 });
 

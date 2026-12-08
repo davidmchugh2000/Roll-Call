@@ -47,7 +47,6 @@ type ReactTestRenderer = {
   toJSON(): unknown;
   unmount(): void;
 };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { act, create } = require('react-test-renderer') as {
   act: (fn: () => Promise<void> | void) => Promise<void>;
   create: (el: React.ReactElement) => ReactTestRenderer;
@@ -325,6 +324,32 @@ describe('game page for a game in the collection', () => {
     expect(useCollectionStore.getState().games[0].enabled).toBe(false);
   });
 
+  it("uses the app's Toggle (role switch) for Include in rolls", async () => {
+    await act(async () => useCollectionStore.setState({ games: [owned] }));
+    const tree = await render();
+    const sw = tree.root.findAll((n) => n.props.accessibilityLabel === 'Include in rolls' && n.props.accessibilityRole === 'switch');
+    expect(sw.length).toBeGreaterThan(0);
+    expect(sw[0].props.accessibilityState).toMatchObject({ checked: true });
+  });
+
+  it('gives the links and the preference chips roles and spoken labels', async () => {
+    await act(async () =>
+      useCollectionStore.setState({ games: [owned], gamePrefs: { '13': { preferredPlayerCounts: [3], preferredPlaytime: 120 } } })
+    );
+    const tree = await render();
+    const bgg = tree.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityRole === 'link');
+    expect(bgg.length).toBeGreaterThan(0);
+    await act(async () => pressByLabel(tree, 'Edit your preferences for this game'));
+    const chip = (label: string) =>
+      tree.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel === label)[0];
+    expect(chip('3 players').props).toMatchObject({ accessibilityRole: 'button', accessibilityState: { selected: true } });
+    expect(chip('1 player').props.accessibilityState).toEqual({ selected: false });
+    expect(chip('Play time 2 hours').props.accessibilityState).toEqual({ selected: true });
+    expect(chip('Play time 90 minutes').props.accessibilityState).toEqual({ selected: false });
+    expect(chip('Play time any').props.accessibilityState).toEqual({ selected: false });
+    expect(chip('Complexity Medium Heavy').props.accessibilityRole).toBe('button');
+  });
+
   it('asks before removing', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await act(async () => useCollectionStore.setState({ games: [owned] }));
@@ -459,7 +484,6 @@ describe('rating and rank pills', () => {
 
 describe('per-game play time presets', () => {
   it('offers marathon lengths and shows them in hours', () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { prefSummary, formatPrefTime } = require('@/components/GamePrefsSheet');
     expect(formatPrefTime(90)).toBe('90 min');
     expect(formatPrefTime(360)).toBe('6 h');

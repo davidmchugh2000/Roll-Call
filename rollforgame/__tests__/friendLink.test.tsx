@@ -18,7 +18,6 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
   SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { extractExpoPathFromURL } = require('expo-router/build/fork/extractPathFromURL') as {
   extractExpoPathFromURL: (prefixes: string[], url: string) => string;
 };
@@ -30,7 +29,6 @@ type ReactTestRenderer = {
   toJSON(): unknown;
   unmount(): void;
 };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { act, create } = require('react-test-renderer') as {
   act: (fn: () => Promise<void> | void) => Promise<void>;
   create: (el: React.ReactElement) => ReactTestRenderer;

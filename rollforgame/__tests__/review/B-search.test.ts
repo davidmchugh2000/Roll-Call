@@ -5,7 +5,6 @@
 import { performance } from 'perf_hooks';
 import { getCatalogIndex, getCatalogGame, normalize, searchCatalog, searchIndex, buildSearchIndex } from '@/services/search';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const file = require('@/data/search-index.json') as { v: number; count: number; source: string; games: [number, string, number, number][] };
 
 const names = (q: string, n = 5) => searchCatalog(q, 40).slice(0, n).map((r) => r.name);
@@ -31,7 +30,6 @@ describe('B search index file', () => {
     const t0 = performance.now();
     buildSearchIndex(file.games);
     const ms = performance.now() - t0;
-    // eslint-disable-next-line no-console
     console.log(`[B perf] buildSearchIndex(20k) = ${ms.toFixed(1)} ms`);
     expect(ms).toBeLessThan(2000);
   });
@@ -96,7 +94,6 @@ describe('B search behaviour', () => {
     const t0 = performance.now();
     const r = searchCatalog(q, 40);
     const ms = performance.now() - t0;
-    // eslint-disable-next-line no-console
     console.log(`[B perf] 10k-char query = ${ms.toFixed(1)} ms, ${r.length} results`);
     expect(ms).toBeLessThan(500);
   });
@@ -113,7 +110,6 @@ describe('B search behaviour', () => {
       }
     }
     times.sort((a, b) => b.ms - a.ms);
-    // eslint-disable-next-line no-console
     console.log(`[B perf] slowest keystrokes: ${times.slice(0, 5).map((t) => `"${t.q}" ${t.ms.toFixed(1)}ms`).join(', ')}`);
     expect(times[0].ms).toBeLessThan(100);
   });

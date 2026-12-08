@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Linking, ScrollView, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Image, Linking, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -11,6 +11,8 @@ import {
   type CatalogDetails,
 } from '@/services/catalogDetails';
 import { formatRating } from '@/services/xmlParser';
+import { bggGameUrl } from '@/services/share';
+import { Toggle } from '@/components/Toggle';
 import { formatAge } from '@/services/deviceCache';
 import { getCatalogGame } from '@/services/search';
 import { useCollectionStore } from '@/stores/collectionStore';
@@ -177,7 +179,7 @@ export default function GameScreen() {
       ]);
       return;
     }
-    Alert.alert('Remove Game', `What would you like to do with "${owned.title}"?`, [
+    Alert.alert('Remove game', `What would you like to do with "${owned.title}"?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove (this session)',
@@ -327,7 +329,12 @@ export default function GameScreen() {
                 {description}
               </Text>
               {(expanded || descriptionMayOverflow) && (
-                <TouchableOpacity onPress={() => setExpanded((e) => !e)} className="pt-2">
+                <TouchableOpacity
+                  onPress={() => setExpanded((e) => !e)}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded }}
+                  className="pt-2"
+                >
                   <Text className="text-link text-sm font-semibold">{expanded ? 'Show less' : 'Show more'}</Text>
                 </TouchableOpacity>
               )}
@@ -342,13 +349,17 @@ export default function GameScreen() {
           )}
           {details && details.mechanics.length > 0 && (
             <Text className="text-textMuted text-xs mb-1">
-              <Text className="text-textSecondary font-semibold">Mechanics: </Text>
+              <Text className="text-textSecondary font-semibold">Mechanisms: </Text>
               {details.mechanics.join(', ')}
             </Text>
           )}
 
           {bgg && (
-            <TouchableOpacity onPress={() => Linking.openURL(`https://boardgamegeek.com/boardgame/${id}`).catch(() => undefined)} className="py-3">
+            <TouchableOpacity
+              onPress={() => Linking.openURL(bggGameUrl(id)).catch(() => undefined)}
+              accessibilityRole="link"
+              className="py-3"
+            >
               <Text className="text-link text-sm font-semibold">View on BoardGameGeek →</Text>
             </TouchableOpacity>
           )}
@@ -371,11 +382,9 @@ export default function GameScreen() {
               </TouchableOpacity>
               <View className="flex-row items-center justify-between px-4 py-2 border-t border-border">
                 <Text className="text-textSecondary text-sm">Include in rolls</Text>
-                <Switch
+                <Toggle
                   value={owned.enabled}
                   onValueChange={() => toggleGame(owned.bggId)}
-                  trackColor={{ false: theme.colors.surfaceAlt, true: theme.colors.primary }}
-                  thumbColor={theme.colors.knob}
                   accessibilityLabel="Include in rolls"
                 />
               </View>

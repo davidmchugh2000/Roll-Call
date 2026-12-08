@@ -18,7 +18,6 @@ const deviceRegionMock = deviceRegion as jest.MockedFunction<typeof deviceRegion
 
 type ReactTestInstance = { props: Record<string, any>; children: (ReactTestInstance | string)[] };
 type ReactTestRenderer = { root: { findAll(test: (n: ReactTestInstance) => boolean): ReactTestInstance[] }; toJSON(): unknown };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { act, create } = require('react-test-renderer') as {
   act: (fn: () => Promise<void> | void) => Promise<void>;
   create: (el: React.ReactElement) => ReactTestRenderer;

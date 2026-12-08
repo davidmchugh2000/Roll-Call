@@ -19,7 +19,6 @@ jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(() => Promise.resolve()),
   ImpactFeedbackStyle: { Medium: 'medium' },
 }));
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { AccessibilityInfo } = require('react-native');
 
 // react-test-renderer comes with jest-expo and has no bundled types.
@@ -29,7 +28,6 @@ type ReactTestRenderer = {
   toJSON(): unknown;
   unmount(): void;
 };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { act, create } = require('react-test-renderer') as {
   act: (fn: () => Promise<void> | void) => Promise<void>;
   create: (el: React.ReactElement) => ReactTestRenderer;
@@ -123,7 +121,7 @@ describe('E: Roll screen review', () => {
         jest.advanceTimersByTime(2000);
       });
       timing.mockClear();
-      const again = pressable(tree!, (l) => l.startsWith('Re-Roll')).props.onPress;
+      const again = pressable(tree!, (l) => l.startsWith('Roll again')).props.onPress;
       await act(() => {
         again();
         again();
@@ -135,7 +133,7 @@ describe('E: Roll screen review', () => {
       });
       // and the button works again after it lands
       timing.mockClear();
-      await act(() => pressable(tree!, (l) => l.startsWith('Re-Roll')).props.onPress());
+      await act(() => pressable(tree!, (l) => l.startsWith('Roll again')).props.onPress());
       expect(timing.mock.calls.length).toBeGreaterThan(0);
       timing.mockRestore();
     } finally {

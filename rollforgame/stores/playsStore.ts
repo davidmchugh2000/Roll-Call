@@ -33,6 +33,9 @@ type PlaysState = {
 let loading: Promise<void> | null = null;
 // Bumped by resetPlays: a read started before it is ignored.
 let generation = 0;
+// Plays removed before the saved log was read: taken out again once it is, so
+// a removed play can't come back with the read (or a retried one).
+let removedBeforeLoad: { id: string; at: number }[] = [];
 
 export const usePlaysStore = create<PlaysState>((set, get) => ({
   plays: {},
@@ -62,6 +65,8 @@ export const usePlaysStore = create<PlaysState>((set, get) => ({
       for (const [id, entry] of Object.entries(now)) {
         for (const at of entry.recent) if (!saved[id]?.recent.includes(at)) merged = addPlay(merged, id, at);
       }
+      for (const { id, at } of removedBeforeLoad) merged = removePlay(merged, id, at);
+      removedBeforeLoad = [];
       set({ plays: merged, loaded: true, loadFailed: false });
       if (merged !== saved) await savePlays(merged);
     })();
@@ -91,6 +96,7 @@ export const usePlaysStore = create<PlaysState>((set, get) => ({
     const plays = removePlay(get().plays, pending.id, pending.at);
     set({ plays, lastLogged: null });
     if (get().loaded) void savePlays(plays);
+    else removedBeforeLoad.push({ id: pending.id, at: pending.at });
   },
 
   removePlayAt: (id, at) => {
@@ -99,7 +105,10 @@ export const usePlaysStore = create<PlaysState>((set, get) => ({
     const pending = get().lastLogged;
     set({ plays, lastLogged: pending && pending.id === id && pending.at === at ? null : pending });
     if (get().loaded) void savePlays(plays);
-    else void get().loadPlays();
+    else {
+      removedBeforeLoad.push({ id, at });
+      void get().loadPlays();
+    }
   },
 
   dismissUndo: () => set({ lastLogged: null }),
@@ -107,6 +116,7 @@ export const usePlaysStore = create<PlaysState>((set, get) => ({
   resetPlays: () => {
     generation++;
     loading = null;
+    removedBeforeLoad = [];
     set({ plays: {}, loaded: true, loadFailed: false, lastLogged: null });
   },
 }));

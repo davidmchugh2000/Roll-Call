@@ -374,9 +374,14 @@ export function mixHex(color: string, toward: string, t: number): string {
 
 /**
  * The player-count vote bars: Best a darker shade of the theme's primary,
- * Good a lighter one, so the two read as two colors in every theme.
+ * Good a lighter one, so the two read as two colors in every theme. On a
+ * light card the light shade is faint, so there Good is a little deeper and
+ * gets a thin Best-colored edge (`goodEdge`), which keeps it at 3:1 or more
+ * against the card.
  */
-export function voteBarColors(theme: Theme): { best: string; good: string } {
+export function voteBarColors(theme: Theme): { best: string; good: string; goodEdge?: string } {
   const p = theme.colors.primary;
-  return { best: mixHex(p, '#000000', 0.22), good: mixHex(p, '#FFFFFF', 0.5) };
+  const best = mixHex(p, '#000000', 0.22);
+  if (theme.dark) return { best, good: mixHex(p, '#FFFFFF', 0.5) };
+  return { best, good: mixHex(p, '#FFFFFF', 0.35), goodEdge: best };
 }

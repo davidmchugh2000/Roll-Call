@@ -83,7 +83,6 @@ export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcoun
     setCount(Math.max(2, Math.min(MAX_VOTERS, headcount ?? 2)));
     start(false);
     // Only on opening: the session changes as soon as we draw.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
   const nextTurn = () => {

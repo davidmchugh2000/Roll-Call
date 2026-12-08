@@ -44,7 +44,6 @@ export function SimilarRoll({ source }: { source: SimilarSource }) {
     if (!rollWhenPoolChanges.current) return;
     rollWhenPoolChanges.current = false;
     roll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pool]);
 
   const clearFilters = () => {
