@@ -3,6 +3,7 @@ import * as api from '@/services/bggApi';
 import { useFriendsStore, FRIEND_SYNC_GAP_MS, AUTO_REFRESH_RETRY_MS } from '@/stores/friendsStore';
 import { loadFriendCollection, saveFriendCollection } from '@/services/cache';
 import { colItem, thingItem, game } from './helpers/fixtures';
+import { resetSyncAnswerChecks } from '@/services/collectionMerge';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -274,5 +275,19 @@ describe('overlapping syncs (review M23)', () => {
     const s = useFriendsStore.getState();
     await Promise.all([s.syncAllFriends(true), s.syncAllFriends()]);
     expect(mocked.fetchCollection).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a friend who really removed all expansions (H1 follow-up)', () => {
+  it('the second empty expansion answer in a row is accepted', async () => {
+    resetSyncAnswerChecks();
+    const saved = [game('1', { source: 'friend', friendUsername: BOB }), game('10', { source: 'friend', friendUsername: BOB, isExpansion: true })];
+    await saveFriendCollection(BOB, saved);
+    useFriendsStore.setState({ friends: [{ username: BOB, games: saved, lastUpdated: 1, fetchStatus: 'idle' }] });
+    bggHas('1');
+    await expect(useFriendsStore.getState().syncFriend(BOB, true)).rejects.toThrow('sync again to confirm');
+    expect((await loadFriendCollection(BOB))?.map((g) => g.bggId)).toEqual(['1', '10']);
+    await useFriendsStore.getState().syncFriend(BOB, true);
+    expect((await loadFriendCollection(BOB))?.map((g) => g.bggId)).toEqual(['1']);
   });
 });

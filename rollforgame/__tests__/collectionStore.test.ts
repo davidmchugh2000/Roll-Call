@@ -3,6 +3,7 @@ import * as api from '@/services/bggApi';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { saveCollection, loadCollection, isCollectionStale } from '@/services/cache';
 import { colItem, thingItem, game } from './helpers/fixtures';
+import { checkSyncAnswer, resetSyncAnswerChecks } from '@/services/collectionMerge';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -25,6 +26,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   useCollectionStore.setState(initialState, true);
   mocked.fetchExpansions.mockResolvedValue([]);
+  resetSyncAnswerChecks();
 });
 
 describe('syncCollection: failed BGG responses (H2)', () => {
@@ -104,6 +106,45 @@ describe('syncCollection: partial BGG answers (review H1)', () => {
     await useCollectionStore.getState().syncCollection(USER, true);
     expect(useCollectionStore.getState().fetchStatus).toBe('error');
     expect((await loadCollection(USER))?.map((g) => g.bggId)).toEqual(['1', '2', '10']);
+  });
+
+  it('two empty expansion answers in a row (base games fine) are taken as real: all expansions removed', async () => {
+    mocked.fetchCollection.mockResolvedValue([colItem('1'), colItem('2')]);
+    mocked.fetchExpansions.mockResolvedValue([]);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('1'), thingItem('2')]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().errorMessage).toContain('sync again to confirm');
+    expect((await loadCollection(USER))?.map((g) => g.bggId)).toEqual(['1', '2', '10']);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().fetchStatus).toBe('success');
+    expect((await loadCollection(USER))?.map((g) => g.bggId)).toEqual(['1', '2']);
+    expect(useCollectionStore.getState().games.find((g) => g.bggId === '1')?.enabled).toBe(false);
+  });
+
+  it('empty expansions, then a good answer, then empty again: still refused', async () => {
+    mocked.fetchCollection.mockResolvedValue([colItem('1'), colItem('2')]);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('1'), thingItem('2'), thingItem('10')]);
+    mocked.fetchExpansions.mockResolvedValueOnce([]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    mocked.fetchExpansions.mockResolvedValueOnce([colItem('10', { subtype: 'boardgameexpansion' })]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().fetchStatus).toBe('success');
+    mocked.fetchExpansions.mockResolvedValueOnce([]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().fetchStatus).toBe('error');
+    expect((await loadCollection(USER))?.map((g) => g.bggId).sort()).toEqual(['1', '10', '2']);
+  });
+
+  it('the rule: base broken never counts, and collections are counted apart', () => {
+    const saved = [game('1'), game('10', { isExpansion: true })];
+    expect(checkSyncAnswer('own:a', saved, 0, 0)).toBe('BGG returned an empty collection.');
+    expect(checkSyncAnswer('own:a', saved, 0, 0)).toBe('BGG returned an empty collection.');
+    expect(checkSyncAnswer('own:a', saved, 1, 0)).toContain('BGG returned no expansions.');
+    expect(checkSyncAnswer('friend:a', saved, 1, 0)).toContain('BGG returned no expansions.');
+    expect(checkSyncAnswer('own:a', saved, 0, 0)).toBe('BGG returned an empty collection.'); // resets the count
+    expect(checkSyncAnswer('own:a', saved, 1, 0)).toContain('BGG returned no expansions.');
+    expect(checkSyncAnswer('own:a', saved, 1, 0)).toBeNull();
+    expect(checkSyncAnswer('friend:a', saved, 1, 0)).toBeNull();
   });
 
   it('a toggle while a game is missing from the screen keeps its saved on/off state', async () => {

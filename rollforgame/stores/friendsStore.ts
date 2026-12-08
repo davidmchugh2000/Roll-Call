@@ -18,7 +18,7 @@ import {
   loadRemovedFriendGames,
 } from '@/services/cache';
 import { logFailure, parseSaved } from '@/services/safeStorage';
-import { suspiciousAnswer } from '@/services/collectionMerge';
+import { checkSyncAnswer } from '@/services/collectionMerge';
 import { useFilterStore } from '@/stores/filterStore';
 
 type FriendEntry = {
@@ -311,8 +311,9 @@ async function downloadFriend(username: string): Promise<void> {
     const existingMap = new Map(existing.map((g) => [g.bggId, g]));
     // An empty base or expansion list while some are saved is treated as a
     // failed sync, so a partial answer can't replace the saved games and
-    // their on/off states (H1).
-    const partial = suspiciousAnswer(existing, baseItems.length, expansionItems.length);
+    // their on/off states (H1); an empty expansion list is accepted on the
+    // second sync in a row (checkSyncAnswer).
+    const partial = checkSyncAnswer(`friend:${username}`, existing, baseItems.length, expansionItems.length);
     if (partial) throw new Error(`${partial} Keeping saved games.`);
     const ids = allItems.map((i) => i.objectid);
     const thingDetails = await fetchThingDetails(ids);
