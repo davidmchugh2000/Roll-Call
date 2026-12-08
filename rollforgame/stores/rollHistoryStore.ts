@@ -8,14 +8,25 @@ type RollHistoryState = {
   loadHistory: () => Promise<void>;
   /** Notes a game the dice (or a Roll 3 vote) landed on. */
   noteRoll: (id: string) => void;
+  /**
+   * Empties the history in memory, for a "Delete all my data" (call it before
+   * removing ROLL_HISTORY_KEY). A load already running is dropped, so it can't
+   * save the deleted history back.
+   */
+  resetHistory: () => void;
 };
+
+// Bumped by resetHistory: a load started before it is ignored.
+let generation = 0;
 
 export const useRollHistoryStore = create<RollHistoryState>((set, get) => ({
   history: [],
   loaded: false,
 
   loadHistory: async () => {
+    const gen = generation;
     const saved = await loadRollHistory();
+    if (gen !== generation) return; // reset meanwhile: the saved history is being deleted
     // Rolls made while loading go on top of what was saved.
     let merged = saved;
     for (const id of [...get().history].reverse()) merged = addToRollHistory(merged, id);
@@ -29,5 +40,10 @@ export const useRollHistoryStore = create<RollHistoryState>((set, get) => ({
     // Never write over the saved history before it is read.
     if (get().loaded) void saveRollHistory(history);
     else void get().loadHistory();
+  },
+
+  resetHistory: () => {
+    generation++;
+    set({ history: [], loaded: true });
   },
 }));

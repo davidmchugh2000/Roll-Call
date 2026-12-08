@@ -207,4 +207,17 @@ describe('roll history store (B4)', () => {
     await AsyncStorage.setItem(ROLL_HISTORY_KEY, '{oops');
     expect(await loadRollHistory()).toEqual([]);
   });
+
+  it('a reset (Delete all my data) during a load is not undone by that load', async () => {
+    await AsyncStorage.setItem(ROLL_HISTORY_KEY, JSON.stringify(['a', 'b']));
+    useRollHistoryStore.getState().noteRoll('c'); // starts a load that would merge and save
+    useRollHistoryStore.getState().resetHistory();
+    await AsyncStorage.removeItem(ROLL_HISTORY_KEY);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(await AsyncStorage.getItem(ROLL_HISTORY_KEY)).toBeNull();
+    expect(useRollHistoryStore.getState().history).toEqual([]);
+    useRollHistoryStore.getState().noteRoll('d');
+    await new Promise((r) => setTimeout(r, 10));
+    expect(await loadRollHistory()).toEqual(['d']);
+  });
 });

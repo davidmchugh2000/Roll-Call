@@ -141,3 +141,22 @@ describe('price memory (I12)', () => {
     expect(saved.games['13'].variants[variantKey(US)].low).toBe(40);
   });
 });
+
+describe('price memory vs a reset (Delete all my data)', () => {
+  const V: PriceVariant = { currency: 'USD', destination: 'US', mode: 'withShipping', localOnly: true };
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    resetPriceMemoryCache();
+  });
+
+  it('a first load still reading when the cache is reset neither saves nor becomes the cache', async () => {
+    await AsyncStorage.setItem(PRICE_MEMORY_KEY, JSON.stringify({ v: 1, games: { '9': { used: 1, variants: { [variantKey(V)]: { low: 10, lowAt: 1, high: 10, seen: 1 } } } } }));
+    const p = rememberPrice('1', V, 30, 1000);
+    resetPriceMemoryCache();
+    await AsyncStorage.removeItem(PRICE_MEMORY_KEY);
+    await p;
+    expect(await AsyncStorage.getItem(PRICE_MEMORY_KEY)).toBeNull();
+    await rememberPrice('2', V, 30, 1000);
+    expect(Object.keys(JSON.parse((await AsyncStorage.getItem(PRICE_MEMORY_KEY))!).games)).toEqual(['2']);
+  });
+});

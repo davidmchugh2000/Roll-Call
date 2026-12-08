@@ -226,14 +226,19 @@ export function parsePriceMemory(raw: string | null): PriceMemory {
 // One copy in memory for the app's run; read once, written after each change.
 let cache: PriceMemory | null = null;
 let loading: Promise<PriceMemory> | null = null;
+// Bumped by resetPriceMemoryCache (and so by a "Delete all my data"): work
+// started before it must not bring the deleted memory back.
+let generation = 0;
 
 async function loadMemory(): Promise<PriceMemory> {
   if (cache) return cache;
+  const gen = generation;
   loading ??= AsyncStorage.getItem(PRICE_MEMORY_KEY)
     .then(async (raw) => ((await parseSaved(PRICE_MEMORY_KEY, raw, isPlainObject)) ? parsePriceMemory(raw) : {}))
     .catch(() => ({}));
-  cache = await loading;
-  return cache;
+  const loaded = await loading;
+  if (gen === generation) cache = loaded;
+  return loaded;
 }
 
 /** Records the top deal for a game and returns the line to show under it (if any). */
@@ -244,8 +249,11 @@ export async function rememberPrice(
   at: number,
   now: number = Date.now()
 ): Promise<PriceMemoryLine | null> {
+  const gen = generation;
   const memory = await loadMemory();
   const res = observePrice(memory, gameId, variant, price, at, now);
+  // Reset (Delete all my data) while this was loading: save nothing.
+  if (gen !== generation) return res.line;
   cache = res.memory;
   if (res.memory !== memory) {
     try {
@@ -257,8 +265,13 @@ export async function rememberPrice(
   return res.line;
 }
 
-/** Tests: forget the in-memory copy. */
+/**
+ * Forgets the in-memory copy, and stops any rememberPrice already running from
+ * saving (tests, and for a "Delete all my data": call it before removing
+ * PRICE_MEMORY_KEY).
+ */
 export function resetPriceMemoryCache() {
+  generation++;
   cache = null;
   loading = null;
 }

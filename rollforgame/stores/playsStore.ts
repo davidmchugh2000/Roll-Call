@@ -19,10 +19,18 @@ type PlaysState = {
   undoLastPlay: () => void;
   /** Hides the Undo offer, keeping the play. */
   dismissUndo: () => void;
+  /**
+   * Empties the log in memory, for a "Delete all my data" (call it before
+   * removing PLAYS_KEY). A read already running is dropped, so it can't save
+   * the deleted plays back.
+   */
+  resetPlays: () => void;
 };
 
 // The read in flight, shared by startup and taps made before it lands.
 let loading: Promise<void> | null = null;
+// Bumped by resetPlays: a read started before it is ignored.
+let generation = 0;
 
 export const usePlaysStore = create<PlaysState>((set, get) => ({
   plays: {},
@@ -34,6 +42,7 @@ export const usePlaysStore = create<PlaysState>((set, get) => ({
     if (get().loaded) return Promise.resolve();
     // One read at a time; taps made meanwhile are merged in when it lands.
     loading ??= (async () => {
+      const gen = generation;
       let saved: PlayLog;
       try {
         saved = await readPlays();
@@ -41,9 +50,10 @@ export const usePlaysStore = create<PlaysState>((set, get) => ({
         // Not "nothing saved": keep what was tapped in memory, write nothing,
         // and try reading again on the next play (M22).
         console.warn('[plays] could not read the play log; not saving until it can be read:', err);
-        set({ loadFailed: true });
+        if (gen === generation) set({ loadFailed: true });
         return;
       }
+      if (gen !== generation) return; // reset meanwhile: the saved log is being deleted
       // A tap made while loading is kept on top of what was saved.
       const now = get().plays;
       let merged = saved;
@@ -52,10 +62,12 @@ export const usePlaysStore = create<PlaysState>((set, get) => ({
       }
       set({ plays: merged, loaded: true, loadFailed: false });
       if (merged !== saved) await savePlays(merged);
-    })().finally(() => {
-      loading = null;
+    })();
+    const run = loading;
+    void run.finally(() => {
+      if (loading === run) loading = null;
     });
-    return loading;
+    return run;
   },
 
   logPlay: (id, title, at = Date.now()) => {
@@ -80,4 +92,10 @@ export const usePlaysStore = create<PlaysState>((set, get) => ({
   },
 
   dismissUndo: () => set({ lastLogged: null }),
+
+  resetPlays: () => {
+    generation++;
+    loading = null;
+    set({ plays: {}, loaded: true, loadFailed: false, lastLogged: null });
+  },
 }));

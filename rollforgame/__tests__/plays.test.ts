@@ -170,4 +170,17 @@ describe('plays store (B3)', () => {
     read.mockImplementation(realGet);
     warn.mockRestore();
   });
+
+  it('a reset (Delete all my data) during the startup read is not undone by it', async () => {
+    await savePlays(addPlay({}, '7', NOW - DAY));
+    usePlaysStore.getState().logPlay('1', 'A', NOW); // starts a read that would merge and save
+    usePlaysStore.getState().resetPlays();
+    await AsyncStorage.removeItem(PLAYS_KEY);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(await AsyncStorage.getItem(PLAYS_KEY)).toBeNull();
+    expect(usePlaysStore.getState().plays).toEqual({});
+    usePlaysStore.getState().logPlay('2', 'B', NOW);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(Object.keys(await loadPlays())).toEqual(['2']);
+  });
 });
