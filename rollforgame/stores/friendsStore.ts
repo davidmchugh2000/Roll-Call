@@ -179,7 +179,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     const updated = friends.find((f) => f.username === username);
     await logFailure('Saving a removed friend game', () =>
       Promise.all([
-        updated ? saveFriendCollection(username, updated.games) : Promise.resolve(),
+        updated ? saveFriendCollection(username, updated.games, 'keep') : Promise.resolve(),
         saveRemovedFriendGames(removedFriendGames),
       ])
     );
@@ -203,7 +203,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     await logFailure('Saving a restored friend game', () =>
       Promise.all([
         saveRemovedFriendGames(removedFriendGames),
-        friend ? saveFriendCollection(username, friend.games) : Promise.resolve(),
+        friend ? saveFriendCollection(username, friend.games, 'keep') : Promise.resolve(),
       ])
     );
   },
@@ -216,7 +216,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     });
     set({ friends });
     const friend = friends.find((f) => f.username === username);
-    if (friend) await logFailure(`Saving ${username}'s games`, () => saveFriendCollection(username, friend.games));
+    if (friend) await logFailure(`Saving ${username}'s games`, () => saveFriendCollection(username, friend.games, 'keep'));
   },
 
   toggleFriendGame: async (username, bggId) => {
@@ -229,7 +229,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     });
     set({ friends });
     const friend = friends.find((f) => f.username === username);
-    if (friend) await logFailure(`Saving ${username}'s games`, () => saveFriendCollection(username, friend.games));
+    if (friend) await logFailure(`Saving ${username}'s games`, () => saveFriendCollection(username, friend.games, 'keep'));
   },
 
   syncFriend: async (username, force = false) => {

@@ -372,11 +372,13 @@ async function savedCollectionBytes(exceptPrefix: string): Promise<number> {
  * Saves a friend's collection, unless all saved collections would then take
  * more than FRIEND_STORAGE_BUDGET: then it throws StorageFullError and the
  * saved copy is left as it was (the friend's games stay in memory for this run).
+ * markFresh: true after a complete download, false after an incomplete one,
+ * 'keep' for the user's own edits (the sync time is left alone).
  */
 export async function saveFriendCollection(
   username: string,
   games: GameEntry[],
-  markFresh = true
+  markFresh: boolean | 'keep' = true
 ): Promise<void> {
   const prefix = KEYS.friendCollectionV2(username);
   const encoded = encodeChunks(games);
@@ -384,6 +386,9 @@ export async function saveFriendCollection(
     throw new StorageFullError(`${username}'s ${games.length} games are too many to keep on this phone with your other collections.`);
   }
   await saveChunked(prefix, KEYS.friendCollection(username), games, encoded);
+  // 'keep': an edit (toggle, remove, restore), not a download, so the sync
+  // time stays as it was; a half-downloaded collection stays stale (M5).
+  if (markFresh === 'keep') return;
   if (markFresh) {
     await AsyncStorage.setItem(KEYS.friendTimestamp(username), Date.now().toString());
   } else {
