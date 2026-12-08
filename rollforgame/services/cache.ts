@@ -42,14 +42,21 @@ const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every
 export const CHUNK_SIZE = 200;
 export const MAX_DESCRIPTION = 2000;
 
-type ChunkMeta = { v: 2; chunks: number; count: number };
+/**
+ * The manifest. `gen` names the generation the chunks were written under;
+ * saves from before generations had none and used `<prefix>/rows/<i>`.
+ */
+type ChunkMeta = { v: 2; chunks: number; count: number; gen?: number };
 type SlimGame = Omit<GameEntry, 'description'>;
 
-const chunkKeys = (prefix: string) => ({
-  meta: `${prefix}/meta`,
-  rows: (i: number) => `${prefix}/rows/${i}`,
-  desc: (i: number) => `${prefix}/desc/${i}`,
-});
+const metaKey = (prefix: string) => `${prefix}/meta`;
+const chunkKeys = (prefix: string, gen: number | undefined) => {
+  const base = gen ? `${prefix}/g${gen}` : prefix;
+  return {
+    rows: (i: number) => `${base}/rows/${i}`,
+    desc: (i: number) => `${base}/desc/${i}`,
+  };
+};
 
 export function trimDescription(text: string): string {
   if (!text || text.length <= MAX_DESCRIPTION) return text ?? '';
@@ -64,9 +71,31 @@ export function slimGame(g: GameEntry): SlimGame {
   return rest;
 }
 
+/** A parsed manifest, or null when there is none or it is unreadable. */
+function parseMeta(metaRaw: string | null): ChunkMeta | null {
+  if (!metaRaw) return null;
+  try {
+    const meta = JSON.parse(metaRaw) as ChunkMeta | null;
+    const okInt = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+    if (!meta || !okInt(meta.chunks) || (meta.gen !== undefined && !okInt(meta.gen))) return null;
+    return meta;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Saves a chunked collection atomically (review M1). The chunks go under a new
+ * generation, so the ones the current manifest points at are never touched;
+ * the manifest is flipped to the new generation last, in one write. A crash or
+ * a failed write before that leaves the old manifest pointing at complete old
+ * data. Leftovers (the old generation, or a half-written one from an earlier
+ * crash) are removed afterwards.
+ */
 async function saveChunked(prefix: string, legacyKey: string, games: GameEntry[]): Promise<void> {
-  const k = chunkKeys(prefix);
-  const oldChunks = chunkCount(await AsyncStorage.getItem(k.meta));
+  const old = parseMeta(await AsyncStorage.getItem(metaKey(prefix)));
+  const gen = (old?.gen ?? 0) + 1;
+  const k = chunkKeys(prefix, gen);
 
   const pairs: [string, string][] = [];
   const chunks = Math.ceil(games.length / CHUNK_SIZE);
@@ -77,25 +106,18 @@ async function saveChunked(prefix: string, legacyKey: string, games: GameEntry[]
     for (const g of part) if (g.description) desc[g.bggId] = trimDescription(g.description);
     pairs.push([k.desc(i), JSON.stringify(desc)]);
   }
-  // Write data first and the manifest last, so a crash mid-save leaves the
-  // previous manifest pointing at complete data.
   if (pairs.length) await AsyncStorage.multiSet(pairs);
-  const meta: ChunkMeta = { v: 2, chunks, count: games.length };
-  await AsyncStorage.setItem(k.meta, JSON.stringify(meta));
+  const meta: ChunkMeta = { v: 2, chunks, count: games.length, gen };
+  await AsyncStorage.multiSet([[metaKey(prefix), JSON.stringify(meta)]]);
 
-  const stale: string[] = [legacyKey];
-  for (let i = chunks; i < oldChunks; i++) stale.push(k.rows(i), k.desc(i));
-  await AsyncStorage.multiRemove(stale);
-}
-
-/** Chunks listed in a saved manifest; 0 when there is none or it is unreadable. */
-function chunkCount(metaRaw: string | null): number {
-  if (!metaRaw) return 0;
+  // The new data is in place; anything else under the prefix is garbage.
+  const keep = new Set([metaKey(prefix), ...pairs.map(([key]) => key)]);
   try {
-    const n = (JSON.parse(metaRaw) as ChunkMeta | null)?.chunks;
-    return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0;
-  } catch {
-    return 0;
+    const stale = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(`${prefix}/`) && !keep.has(key));
+    await AsyncStorage.multiRemove([legacyKey, ...stale]);
+  } catch (err) {
+    // Leftovers only cost space; the next save tries again.
+    console.warn(`[storage] Could not remove old chunks of ${prefix}:`, err instanceof Error ? err.message : err);
   }
 }
 
@@ -103,9 +125,8 @@ function chunkCount(metaRaw: string | null): number {
 const CORRUPT = Symbol('corrupt');
 
 async function loadChunked(prefix: string, legacyKey: string): Promise<GameEntry[] | null | typeof CORRUPT> {
-  const k = chunkKeys(prefix);
   try {
-    const metaRaw = await AsyncStorage.getItem(k.meta);
+    const metaRaw = await AsyncStorage.getItem(metaKey(prefix));
     if (!metaRaw) {
       const legacy = await AsyncStorage.getItem(legacyKey);
       if (!legacy) return null;
@@ -113,23 +134,31 @@ async function loadChunked(prefix: string, legacyKey: string): Promise<GameEntry
       if (!Array.isArray(parsed)) return CORRUPT;
       return (parsed as GameEntry[]).map((g) => ({ ...g, title: decodeHtml(g.title) }));
     }
-    const meta = JSON.parse(metaRaw) as ChunkMeta | null;
-    const chunks = meta?.chunks;
-    if (typeof chunks !== 'number' || !Number.isInteger(chunks) || chunks < 0) return CORRUPT;
+    // An unreadable manifest counts as no data (and a resync), never as an error forever.
+    const meta = parseMeta(metaRaw);
+    if (!meta) return CORRUPT;
+    const { chunks } = meta;
+    const k = chunkKeys(prefix, meta.gen);
     const keys: string[] = [];
     for (let i = 0; i < chunks; i++) keys.push(k.rows(i), k.desc(i));
     const values = new Map(await AsyncStorage.multiGet(keys));
     const games: GameEntry[] = [];
+    let rowCount = 0;
     for (let i = 0; i < chunks; i++) {
-      const rows: unknown = JSON.parse(values.get(k.rows(i)) ?? '[]');
+      const rowsRaw = values.get(k.rows(i));
+      // A missing chunk would silently drop up to CHUNK_SIZE games (M1).
+      if (rowsRaw == null) return CORRUPT;
+      const rows: unknown = JSON.parse(rowsRaw);
       const desc: unknown = JSON.parse(values.get(k.desc(i)) ?? '{}');
       if (!Array.isArray(rows)) return CORRUPT;
+      rowCount += rows.length;
       const descs = isPlainObject(desc) ? (desc as Record<string, string>) : {};
       for (const r of rows as SlimGame[]) {
         if (!r || typeof r.bggId !== 'string') continue;
         games.push({ ...r, description: descs[r.bggId] ?? '', expansionIds: r.expansionIds ?? [] });
       }
     }
+    if (typeof meta.count === 'number' && meta.count !== rowCount) return CORRUPT;
     return games;
   } catch {
     return CORRUPT;
@@ -152,12 +181,10 @@ async function loadChunkedOrResync(prefix: string, legacyKey: string, timestampK
   return null;
 }
 
+/** Removes a chunked collection: its manifest, every generation's chunks and the legacy blob. */
 async function removeChunked(prefix: string, legacyKey: string): Promise<void> {
-  const k = chunkKeys(prefix);
-  const chunks = chunkCount(await AsyncStorage.getItem(k.meta));
-  const keys = [k.meta, legacyKey];
-  for (let i = 0; i < chunks; i++) keys.push(k.rows(i), k.desc(i));
-  await AsyncStorage.multiRemove(keys);
+  const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(`${prefix}/`));
+  await AsyncStorage.multiRemove([metaKey(prefix), legacyKey, ...keys]);
 }
 
 /**

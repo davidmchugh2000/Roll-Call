@@ -104,6 +104,28 @@ describe('chunked collection storage (H3)', () => {
     expect(await loadCollection('alice')).toHaveLength(5);
   });
 
+  it('a save that fails before the manifest keeps the old data, and the next save sweeps its chunks (M1)', async () => {
+    await saveCollection('alice', many(CHUNK_SIZE + 1));
+    const real = (AsyncStorage.multiSet as jest.Mock).getMockImplementation()!;
+    (AsyncStorage.multiSet as jest.Mock).mockImplementation(async (pairs: [string, string][]) => {
+      if (pairs.some(([k]) => k.endsWith('/meta'))) throw new Error('crash');
+      return real(pairs);
+    });
+    await expect(saveCollection('alice', many(3))).rejects.toThrow('crash');
+    (AsyncStorage.multiSet as jest.Mock).mockImplementation(real);
+    expect(await loadCollection('alice')).toHaveLength(CHUNK_SIZE + 1);
+    await saveCollection('alice', many(2));
+    expect(await loadCollection('alice')).toHaveLength(2);
+    expect((await allKeys()).filter((k) => k.includes('/rows/'))).toHaveLength(1);
+  });
+
+  it('a manifest whose count does not match its rows loads as nothing (M1)', async () => {
+    await saveCollection('alice', many(3));
+    const meta = JSON.parse((await AsyncStorage.getItem('@rfg/v2/collection/alice/meta'))!);
+    await AsyncStorage.setItem('@rfg/v2/collection/alice/meta', JSON.stringify({ ...meta, count: 4 }));
+    expect(await loadCollection('alice')).toBeNull();
+  });
+
   it('reads the old single-blob format and removes it on the next save', async () => {
     await AsyncStorage.setItem('@rfg/collection/alice', JSON.stringify([game('old')]));
     expect((await loadCollection('alice'))!.map((g) => g.bggId)).toEqual(['old']);

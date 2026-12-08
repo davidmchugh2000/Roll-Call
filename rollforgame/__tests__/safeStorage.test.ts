@@ -245,7 +245,8 @@ describe('corrupt collection data', () => {
   it('an unreadable saved collection loads as nothing and is synced again', async () => {
     await saveCollection('dave', [game('1')]);
     expect(await isCollectionStale('dave')).toBe(false);
-    await AsyncStorage.setItem('@rfg/v2/collection/dave/rows/0', '[{"bggId"');
+    const rowKey = (await AsyncStorage.getAllKeys()).find((k) => k.startsWith('@rfg/v2/collection/dave/') && k.endsWith('/rows/0'))!;
+    await AsyncStorage.setItem(rowKey, '[{"bggId"');
     expect(await loadCollection('dave')).toBeNull();
     expect(await isCollectionStale('dave')).toBe(true);
   });
