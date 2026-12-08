@@ -148,11 +148,15 @@ export default function RollScreen() {
     if (fetchStatus === 'loading') setErrorDismissed(false);
   }, [fetchStatus]);
 
+  // Mechanisms of your games and your friends' games, so a mechanism only a
+  // friend's game has can still be picked (review L28).
   const allMechanisms = useMemo(() => {
     const mechs = new Set<string>();
-    games.forEach((g) => g.mechanisms?.forEach((m) => mechs.add(m)));
+    const add = (g: { mechanisms?: string[] }) => g.mechanisms?.forEach((m) => mechs.add(m));
+    games.forEach(add);
+    friends.forEach((f) => f.games.forEach(add));
     return Array.from(mechs).sort();
-  }, [games]);
+  }, [games, friends]);
 
   const friendNames = useMemo(() => friends.map((f) => f.username), [friends]);
 
