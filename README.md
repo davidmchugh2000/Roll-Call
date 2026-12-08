@@ -96,10 +96,10 @@ BGG's XML API now requires a registered application and a Bearer token.
 
    ```bash
    cd rollforgame
-   npm run encode-token -- <your-token>
+   npm run encode-token
    ```
 
-   This writes `rollforgame/secrets.ts` (gitignored) with the token XOR-obfuscated, so it does not appear as plain text in the app bundle. It never prints the token. An old plain-text `secrets.ts` (`export const BGG_API_TOKEN = '...'`) still works but logs a warning in development.
+   Paste the token when asked (typing is hidden), or pipe it in (`pbpaste | npm run encode-token`). Don't pass it as an argument: npm prints the command line and your shell history keeps it, so the script refuses one. This writes `rollforgame/secrets.ts` (gitignored) with the token XOR-obfuscated, so it does not appear as plain text in the app bundle. It never prints the token. An old plain-text `secrets.ts` (`export const BGG_API_TOKEN = '...'`) still works but logs a warning in development.
 
 **This is obfuscation, not security.** Roll For Game has no server (on purpose, to keep running costs at $0), so the token has to ship inside the app, and a determined person can still recover it. If it leaks or gets abused, revoke it and create a new one at [boardgamegeek.com/applications](https://boardgamegeek.com/applications), then ship a build with the new token. Builds up to 1.0 shipped the token as plain text, so rotate it before the next release.
 

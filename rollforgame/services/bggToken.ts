@@ -6,7 +6,7 @@
  * recover it from the bundle or by watching network traffic. What this does
  * is keep it out of plain sight, so `strings` on the IPA/APK or a grep of the
  * JS bundle does not find it. secrets.ts holds the token XOR-ed with a random
- * key (generate it with `npm run encode-token -- <token>`), and it is only
+ * key (generate it with `npm run encode-token`, which asks for the token), and it is only
  * decoded in memory when a request is made.
  *
  * If the token leaks anyway, rotate it at boardgamegeek.com/applications and
@@ -50,7 +50,7 @@ export function getBggToken(): string {
     // in the bundle.
     if (__DEV__ && !warned) {
       warned = true;
-      console.warn('[BGG] secrets.ts has a plain-text token. Run `npm run encode-token -- <token>` to obfuscate it.');
+      console.warn('[BGG] secrets.ts has a plain-text token. Run `npm run encode-token` to obfuscate it.');
     }
     cached = s.BGG_API_TOKEN;
   } else {

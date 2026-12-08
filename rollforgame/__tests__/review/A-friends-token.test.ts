@@ -145,8 +145,11 @@ describe('A8 BGG token', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  // Review M6, not fixed yet.
-  it.failing('encode script via the documented `npm run encode-token -- <token>` echoes the token (npm banner)', () => {
+  // Adapted with the M6 fix: the documented command is now `npm run
+  // encode-token` with the token typed at a hidden prompt or piped in, since
+  // npm prints any argument in its banner and nothing in the script can stop
+  // that. This runs the documented command, then checks an argument is refused.
+  it('encode script via the documented `npm run encode-token` (token on stdin) never echoes the token', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'enc-'));
     fs.mkdirSync(path.join(dir, 'scripts'));
     fs.copyFileSync(path.join(__dirname, '../../scripts/encode-bgg-token.js'), path.join(dir, 'scripts/encode-bgg-token.js'));
@@ -155,8 +158,40 @@ describe('A8 BGG token', () => {
       JSON.stringify({ name: 'x', version: '1.0.0', scripts: { 'encode-token': 'node scripts/encode-bgg-token.js' } })
     );
     const token = 'abcd1234-ef56-7890-abcd-1234567890ef';
-    const out = execFileSync('npm', ['run', 'encode-token', '--', token], { cwd: dir, encoding: 'utf8' });
-    fs.rmSync(dir, { recursive: true, force: true });
+    const env = { ...process.env };
+    delete env.BGG_API_TOKEN;
+    const out = execFileSync('npm', ['run', 'encode-token'], { cwd: dir, encoding: 'utf8', input: `${token}\n`, env });
     expect(out).not.toContain(token);
+    const src = fs.readFileSync(path.join(dir, 'secrets.ts'), 'utf8');
+    expect(src).not.toContain(token);
+    const nums = (name: string) => JSON.parse(new RegExp(`${name}: (\\[[^\\]]*\\])`).exec(src)![1]) as number[];
+    expect(decodeToken({ data: nums('data'), key: nums('key') })).toBe(token);
+
+    // The old form is refused: nothing is written, and the script says why.
+    fs.rmSync(path.join(dir, 'secrets.ts'));
+    let refused: { status?: number; stderr?: string } = {};
+    try {
+      execFileSync('node', [path.join(dir, 'scripts/encode-bgg-token.js'), token], { cwd: dir, encoding: 'utf8', stdio: 'pipe', env });
+    } catch (err) {
+      refused = err as { status?: number; stderr?: string };
+    }
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/argument/);
+    expect(refused.stderr).not.toContain(token);
+    expect(fs.existsSync(path.join(dir, 'secrets.ts'))).toBe(false);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('a BGG error that echoes the token never carries it into a message', () => {
+    const { BGGError, checkBGGResponse } = realApi;
+    expect(new BGGError(`failed for Bearer ${TOKEN}`).message).not.toContain(TOKEN);
+    let message = '';
+    try {
+      checkBGGResponse({ status: 200, body: `<errors><error><message>bad token ${TOKEN}</message></error></errors>` });
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain('bad token');
+    expect(message).not.toContain(TOKEN);
   });
 });

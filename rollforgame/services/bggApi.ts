@@ -52,9 +52,19 @@ const bggQueue = createRequestQueue(BGG_REQUEST_GAP_MS);
 
 
 /** Thrown for responses that must never be treated as data. */
+/**
+ * Replaces the BGG token in text that may be logged or shown (review M6). The
+ * app never puts it in a message itself; this guards against one echoed back
+ * in an error body or a platform network error.
+ */
+export function redactToken(text: string): string {
+  const token = getBggToken();
+  return token && token.length >= 4 ? text.split(token).join('[token]') : text;
+}
+
 export class BGGError extends Error {
   constructor(message: string, public readonly status?: number, public readonly retryable = false) {
-    super(message);
+    super(redactToken(message));
     this.name = 'BGGError';
   }
 }
@@ -187,7 +197,7 @@ export async function fetchThingDetails(
       const xml = await fetchWithRetry(url);
       results.push(...parseThings(xml));
     } catch (err) {
-      console.warn('[BGG] /thing fetch failed:', err instanceof Error ? err.message : err);
+      console.warn('[BGG] /thing fetch failed:', redactToken(err instanceof Error ? err.message : String(err)));
     }
     // Batches are spaced by the shared queue (about one request a second).
     onProgress?.(Math.min(i + BATCH_SIZE, ids.length), ids.length);
