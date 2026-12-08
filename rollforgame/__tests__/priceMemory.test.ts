@@ -160,3 +160,16 @@ describe('price memory vs a reset (Delete all my data)', () => {
     expect(Object.keys(JSON.parse((await AsyncStorage.getItem(PRICE_MEMORY_KEY))!).games)).toEqual(['2']);
   });
 });
+
+describe('editions', () => {
+  const V: PriceVariant = { currency: 'USD', destination: 'US', mode: 'withShipping', localOnly: true };
+  it('each BoardGamePrices item is remembered on its own: switching editions is not a drop', () => {
+    const m = observePrice({}, '13', { ...V, item: 949 }, 50, 1000).memory;
+    expect(observePrice(m, '13', { ...V, item: 9608 }, 30, 2000).line).toBeNull();
+    expect(observePrice(m, '13', { ...V, item: 949 }, 30, 2000).line).toMatchObject({ kind: 'drop', amount: 20 });
+  });
+  it('no item keeps the old key', () => {
+    expect(variantKey(V)).toBe('USD|US|withShipping|local');
+    expect(variantKey({ ...V, item: 949 })).toBe('USD|US|withShipping|local|949');
+  });
+});

@@ -6,7 +6,8 @@ import { isPlainObject, parseSaved } from './safeStorage';
  * Price memory (I12): the lowest top-deal price seen per game, kept on the
  * phone, so Deals can say "↓ $5 since Tue" or "Lowest we've seen". Prices are
  * only compared like with like: the same currency, destination, price mode
- * (with or without shipping) and store filter (home stores only or all).
+ * (with or without shipping), store filter (home stores only or all) and
+ * edition (BoardGamePrices item).
  */
 
 export const PRICE_MEMORY_KEY = '@rfg/priceMemory';
@@ -20,6 +21,12 @@ export type PriceVariant = {
   destination: string;
   mode: DealPriceMode;
   localOnly: boolean;
+  /**
+   * The BoardGamePrices item (edition) the top deal is for. A switch to
+   * another edition is not a price drop, so each edition is remembered on
+   * its own. Left out, the price is for any edition.
+   */
+  item?: string | number;
 };
 
 export type PriceRecord = {
@@ -41,7 +48,8 @@ export type PriceMemory = Record<string, GamePrices>;
 export type PriceMemoryLine = { kind: 'drop'; amount: number; since: number } | { kind: 'lowest' };
 
 export function variantKey(v: PriceVariant): string {
-  return `${v.currency.toUpperCase()}|${v.destination.toUpperCase()}|${v.mode}|${v.localOnly ? 'local' : 'all'}`;
+  const key = `${v.currency.toUpperCase()}|${v.destination.toUpperCase()}|${v.mode}|${v.localOnly ? 'local' : 'all'}`;
+  return v.item === undefined || v.item === '' ? key : `${key}|${v.item}`;
 }
 
 /** A change worth a line: at least 1 (in the currency) and at least 3%. */

@@ -354,9 +354,14 @@ describe('DealsSection price memory (I12)', () => {
   // The fixture's top with-shipping deal has unknown shipping, which is not
   // remembered (M21); these tests use the offers with known shipping.
   const known: PriceInfo = { ...info, items: info.items.map((it) => ({ ...it, offers: it.offers.filter((o) => o.shipping !== null) })) };
-  const top = () => dealPrice(bestDeals(known, region.languages, 5, region.destination, 'withShipping', true)[0], 'withShipping');
-  const seed = async (low: number, lowAt: number, variant: { mode: DealPriceMode; localOnly: boolean } = { mode: 'withShipping', localOnly: true }) => {
-    const key = variantKey({ currency: info.currency, destination: region.destination, ...variant });
+  const topDeal = () => bestDeals(known, region.languages, 5, region.destination, 'withShipping', true)[0];
+  const top = () => dealPrice(topDeal(), 'withShipping');
+  const seed = async (
+    low: number,
+    lowAt: number,
+    variant: { mode: DealPriceMode; localOnly: boolean; item?: number } = { mode: 'withShipping', localOnly: true }
+  ) => {
+    const key = variantKey({ currency: info.currency, destination: region.destination, item: topDeal().itemId, ...variant });
     await AsyncStorage.setItem(
       PRICE_MEMORY_KEY,
       JSON.stringify({ v: 1, games: { '13': { used: lowAt, variants: { [key]: { low, lowAt, high: low, seen: lowAt } } } } })
@@ -399,5 +404,11 @@ describe('DealsSection price memory (I12)', () => {
     expect(textOf(tree)).not.toContain('↓');
     const saved = JSON.parse((await AsyncStorage.getItem(PRICE_MEMORY_KEY))!);
     expect(Object.values(saved.games['13'].variants)[0]).toMatchObject({ low: 50 });
+  });
+
+  it('a lower price for another edition (BoardGamePrices item) is not a drop', async () => {
+    await seed(top() + 10, Date.now() - 20 * DAY, { mode: 'withShipping', localOnly: true, item: topDeal().itemId + 1 });
+    getPricesMock.mockResolvedValue({ value: known, savedAt: Date.now(), stale: false });
+    expect(textOf(await render())).not.toContain('↓');
   });
 });

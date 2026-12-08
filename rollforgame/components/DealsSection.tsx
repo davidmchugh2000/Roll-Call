@@ -101,13 +101,16 @@ export function DealsSection({ bggId }: { bggId: string }) {
   // Skipped when it can't be compared like with like (out of stock, or
   // unknown shipping in with-shipping mode: M21).
   const topPrice = top ? memoryPrice(top, mode) : null;
+  // Each edition (BoardGamePrices item) is remembered on its own, so a switch
+  // to a cheaper edition doesn't read as a price drop.
+  const topItem = top?.itemId;
   const currency = state.status === 'ready' ? state.info.currency : '';
   const seenAt = state.status === 'ready' ? state.savedAt : 0;
   useEffect(() => {
     setMemoryLine(null);
     if (topPrice === null || !currency) return;
     let cancelled = false;
-    rememberPrice(bggId, { currency, destination: region.destination, mode, localOnly: filtering }, topPrice, seenAt)
+    rememberPrice(bggId, { currency, destination: region.destination, mode, localOnly: filtering, item: topItem }, topPrice, seenAt)
       .then((line) => {
         if (!cancelled) setMemoryLine(line);
       })
@@ -115,7 +118,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [bggId, currency, region, mode, filtering, topPrice, seenAt]);
+  }, [bggId, currency, region, mode, filtering, topPrice, topItem, seenAt]);
 
   const abroadLink =
     abroad > 0 ? (
