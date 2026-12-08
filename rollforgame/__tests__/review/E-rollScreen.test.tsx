@@ -162,11 +162,9 @@ describe('E: Roll screen review', () => {
     expect(textOf(tree!)).toContain('Roll 🎲 · 1 game');
   });
 
-  // Review L24, not fixed: "8 or more players" is really "exactly 8", so a
-  // 10-20 player party game is not in the pool. Relabel the chip "8" or make
-  // it mean "8 or more" (it also lights for a Who's playing count of 9+): an
-  // owner's call, so it stays visible as it.failing.
-  it.failing('8+ chip keeps a game for 10 to 20 players', async () => {
+  // Review L24, fixed: the "8+" chip, picked by hand, means 8 or more
+  // (playerCountMeansAtLeast), so a 10-20 player party game is in the pool.
+  it('8+ chip keeps a game for 10 to 20 players', async () => {
     useCollectionStore.setState({ games: [game('1', { minPlayers: 10, maxPlayers: 20 }), game('2', { minPlayers: 2, maxPlayers: 4 })] });
     await render();
     await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === '8 or more players' && n.props.onPress)[0].props.onPress());

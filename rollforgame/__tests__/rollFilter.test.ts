@@ -4,6 +4,7 @@ import {
   playerChipActive,
   playerChipLabel,
   playerChipSpoken,
+  playerCountMeansAtLeast,
   suggestExpansion,
   buildRollPool,
   filterGames,
@@ -405,6 +406,21 @@ describe('Players chips', () => {
     const big = game({ bggId: 'big', minPlayers: 2, maxPlayers: 10 });
     const small = game({ bggId: 'small', minPlayers: 2, maxPlayers: 4 });
     expect(filterGames([big, small], {}, { ...anyFilters, playerCount: 9, includeFriendGames: false }).map((g) => g.bggId)).toEqual(['big']);
+  });
+
+  it('8+ picked by hand means 8 or more (L24); a count from Who\'s playing stays exact', () => {
+    expect(playerCountMeansAtLeast(8, true)).toBe(true);
+    expect(playerCountMeansAtLeast(8, false)).toBe(false);
+    expect(playerCountMeansAtLeast(7, true)).toBe(false);
+    expect(playerCountMeansAtLeast(null, true)).toBe(false);
+    const party = game({ minPlayers: 10, maxPlayers: 20 });
+    expect(matches(party, { playerCount: 8, playerCountAtLeast: true })).toBe(true);
+    expect(matches(party, { playerCount: 8 })).toBe(false); // 8 people can't play it
+    expect(matches(game({ minPlayers: 2, maxPlayers: 8 }), { playerCount: 8, playerCountAtLeast: true })).toBe(true);
+    expect(matches(game({ minPlayers: 2, maxPlayers: 7 }), { playerCount: 8, playerCountAtLeast: true })).toBe(false);
+    // Preferred counts: any of them at 8 or more.
+    expect(matches(party, { playerCount: 8, playerCountAtLeast: true }, { preferredPlayerCounts: [4, 6] })).toBe(false);
+    expect(matches(game(), { playerCount: 8, playerCountAtLeast: true }, { preferredPlayerCounts: [4, 9] })).toBe(true);
   });
 });
 

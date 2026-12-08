@@ -20,6 +20,11 @@ export type RollFilterOptions = {
    * count "Not Recommended". Pass null to skip the poll check entirely.
    */
   notRecommendedThreshold: number | null;
+  /**
+   * `playerCount` means "this many or more" (the "8+" chip, picked by hand):
+   * a game passes when it plays some count at or above it (L24).
+   */
+  playerCountAtLeast?: boolean;
 };
 
 /** Resolves per-game preferred player counts, migrating the old single-value pref. */
@@ -65,7 +70,16 @@ export function gameMatchesFilters(
   }
 
   // Player count: preferred counts override the BGG range and poll.
-  if (playerCount !== null) {
+  if (playerCount !== null && opts.playerCountAtLeast) {
+    // "8 or more": any count from playerCount up. The poll check is about one
+    // exact count, so it doesn't apply here.
+    const prefPcs = preferredPlayerCounts(pref);
+    if (prefPcs && prefPcs.length > 0) {
+      if (!prefPcs.some((c) => c >= playerCount)) return false;
+    } else if (range.max < playerCount) {
+      return false;
+    }
+  } else if (playerCount !== null) {
     const prefPcs = preferredPlayerCounts(pref);
     if (prefPcs && prefPcs.length > 0) {
       if (!prefPcs.includes(playerCount)) return false;
@@ -270,6 +284,14 @@ export function playerChipSpoken(chip: number | null): string {
   if (chip === null) return 'Any number of players';
   if (chip >= PLAYER_CHIP_MAX) return `${PLAYER_CHIP_MAX} or more players`;
   return chip === 1 ? '1 player' : `${chip} players`;
+}
+
+/**
+ * Whether Players means "this many or more": only the last chip ("8+") picked
+ * by hand. A count from Who's playing is how many people there are, exactly.
+ */
+export function playerCountMeansAtLeast(playerCount: number | null, manual: boolean): boolean {
+  return manual && playerCount !== null && playerCount >= PLAYER_CHIP_MAX;
 }
 
 /** The last chip lights up for 8 and above (Who's playing can set 9, 10, ...). */

@@ -30,6 +30,7 @@ import {
   playerChipSpoken,
   playerCountFit,
   playerCountFitLabel,
+  playerCountMeansAtLeast,
   suggestExpansion,
 } from '@/services/rollFilter';
 import type { GameEntry, ComplexityLabel } from '@/types/bgg';
@@ -178,6 +179,7 @@ export default function RollScreen() {
         minTime: minTime,
         maxTime: maxTime,
         notRecommendedThreshold,
+        playerCountAtLeast: playerCountMeansAtLeast(playerCount, playerCountManual),
         includeExpansions: includeExpansions,
         mechanismFilter: mechanismFilter,
       }),
@@ -186,6 +188,7 @@ export default function RollScreen() {
       gamePrefs,
       notRecommendedThreshold,
       playerCount,
+      playerCountManual,
       complexityLabels,
       minTime,
       maxTime,
