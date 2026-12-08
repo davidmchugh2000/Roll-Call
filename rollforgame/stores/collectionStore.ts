@@ -74,7 +74,10 @@ type CollectionStore = {
 // One sync per username at a time. Saving a username in Settings and the
 // root layout's [bggUsername] effect both start a sync; the second call now
 // joins the first instead of running a full second download.
-const inFlight = new Map<string, Promise<void>>();
+// A forced sync (Force sync, pull to refresh) that finds a plain one running
+// waits for it and then downloads, rather than joining a run that may skip
+// the download because the cache looked fresh (review L3).
+const inFlight = new Map<string, { promise: Promise<void>; force: boolean }>();
 // Bumped whenever a sync puts fresh games on screen, so a slower
 // loadFromCache that started earlier cannot replace them with older data.
 let syncGeneration = 0;
@@ -176,10 +179,16 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
     syncCollection: (username, force = false) => {
       if (!username) return Promise.resolve();
       const running = inFlight.get(username);
-      if (running) return running;
-      const p = runSync(username, force).finally(() => inFlight.delete(username));
-      inFlight.set(username, p);
-      return p;
+      if (running && (running.force || !force)) return running.promise;
+      const run = running
+        ? running.promise.catch(() => {}).then(() => runSync(username, true))
+        : runSync(username, force);
+      const entry = { promise: run, force };
+      entry.promise = run.finally(() => {
+        if (inFlight.get(username) === entry) inFlight.delete(username);
+      });
+      inFlight.set(username, entry);
+      return entry.promise;
     },
 
     toggleGame: async (bggId) => {
