@@ -1,14 +1,17 @@
-import { useMemo, useState } from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Image, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MIN_TARGET } from '@/components/IconButton';
 import { cardShape } from '@/components/Themed';
 import { mergeExpansions, type ExpansionLink } from '@/services/expansions';
+import { getExpansionThumbs, thumbUri } from '@/services/expansionThumbs';
 import { useAppTheme } from '@/theme/useAppTheme';
 import type { GameEntry } from '@/types/bgg';
 
 /** Rows shown before "Show all N". */
 export const EXPANSION_PREVIEW = 15;
+/** The thumbnail's side, in points. */
+export const EXPANSION_THUMB = 32;
 
 /**
  * "Expansions (N)" under a base game's main info: collapsed until tapped,
@@ -38,6 +41,28 @@ export function ExpansionList({
     () => (isExpansion ? [] : mergeExpansions({ baseId, baseName, ownGames, friendGames, links })),
     [isExpansion, baseId, baseName, ownGames, friendGames, links]
   );
+  // Pictures for the rows on screen that have none from a collection,
+  // looked up only once the list is open.
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const wanted = useMemo(
+    () =>
+      open
+        ? (all ? rows : rows.slice(0, EXPANSION_PREVIEW)).filter((r) => !r.thumbnail && thumbs[r.id] === undefined).map((r) => r.id)
+        : [],
+    [open, all, rows, thumbs]
+  );
+  const wantedKey = wanted.join(',');
+  useEffect(() => {
+    if (!wantedKey) return;
+    let live = true;
+    getExpansionThumbs(wantedKey.split(',')).then((got) => {
+      if (live && Object.keys(got).length > 0) setThumbs((prev) => ({ ...prev, ...got }));
+    });
+    return () => {
+      live = false;
+    };
+  }, [wantedKey]);
+
   if (rows.length === 0) return null;
   const shown = all ? rows : rows.slice(0, EXPANSION_PREVIEW);
   const c = theme.colors;
@@ -63,9 +88,10 @@ export function ExpansionList({
               onPress={() => router.push({ pathname: '/game/[id]', params: { id: r.id, name: r.name } })}
               accessibilityRole="button"
               accessibilityLabel={`${r.name}${r.year ? `, ${r.year}` : ''}${r.owned ? ', owned' : ''}`}
-              className="flex-row items-center px-4 border-t border-border"
-              style={{ minHeight: MIN_TARGET }}
+              className="px-4 border-t border-border"
+              style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center' }}
             >
+              <ExpansionThumb uri={thumbUri(r.thumbnail || thumbs[r.id])} fallback={c.surfaceAlt} />
               <View className="flex-1 pr-3">
                 <Text className="text-textPrimary text-sm" numberOfLines={2}>
                   {r.name}
@@ -88,5 +114,22 @@ export function ExpansionList({
         </View>
       )}
     </View>
+  );
+}
+
+/** A small square picture, or a plain tile when there is none (yet). */
+function ExpansionThumb({ uri, fallback }: { uri: string; fallback: string }) {
+  const [failed, setFailed] = useState(false);
+  const box = { width: EXPANSION_THUMB, height: EXPANSION_THUMB, borderRadius: 4, marginRight: 10 };
+  if (!uri || failed) return <View testID="expansion-thumb-empty" style={{ ...box, backgroundColor: fallback }} />;
+  return (
+    <Image
+      testID="expansion-thumb"
+      source={{ uri }}
+      style={{ ...box, backgroundColor: fallback }}
+      resizeMode="cover"
+      accessibilityIgnoresInvertColors
+      onError={() => setFailed(true)}
+    />
   );
 }

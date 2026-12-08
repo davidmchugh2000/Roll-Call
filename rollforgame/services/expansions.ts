@@ -12,6 +12,8 @@ export type ExpansionRow = {
   /** 0 when unknown. */
   year: number;
   owned: boolean;
+  /** A collection entry's thumbnail; '' when the row came from BGG's links only. */
+  thumbnail: string;
 };
 
 export type ExpansionLink = { id: string; name: string };
@@ -51,6 +53,7 @@ export function mergeExpansions(opts: {
       name: stripBasePrefix(prev?.name ?? g.title, baseName),
       year: prev?.year || g.yearPublished || 0,
       owned: (prev?.owned ?? false) || owned,
+      thumbnail: prev?.thumbnail || g.thumbnail || '',
     });
   };
   ownGames.forEach((g) => fromEntry(g, true));
@@ -59,7 +62,7 @@ export function mergeExpansions(opts: {
     if (!l || !l.id || l.id === baseId || byId.has(l.id)) continue;
     const name = stripBasePrefix(l.name ?? '', baseName);
     if (!name) continue;
-    byId.set(l.id, { id: l.id, name, year: 0, owned: false });
+    byId.set(l.id, { id: l.id, name, year: 0, owned: false, thumbnail: '' });
   }
   // An expansion the user owns may be linked from BGG only; mark it owned.
   const ownIds = new Set(ownGames.map((g) => g.bggId));

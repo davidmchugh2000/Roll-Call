@@ -7,6 +7,8 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 );
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+const mockFetchThings = jest.fn(async (_ids: string[]) => [] as { id: string; thumbnail: string }[]);
+jest.mock('@/services/bggApi', () => ({ fetchThingDetails: (ids: string[]) => mockFetchThings(ids) }));
 
 type Node = { parent: Node | null; props: Record<string, any>; children: (Node | string)[] };
 type Renderer = { root: { findAll(t: (n: Node) => boolean): Node[] }; toJSON(): unknown };
@@ -51,7 +53,15 @@ async function render(props: Partial<React.ComponentProps<typeof ExpansionList>>
   return tree;
 }
 
-beforeEach(() => mockPush.mockClear());
+beforeEach(async () => {
+  mockPush.mockClear();
+  mockFetchThings.mockReset().mockResolvedValue([]);
+  await AsyncStorage.clear();
+});
+const AsyncStorage = require('@react-native-async-storage/async-storage') as { clear(): Promise<void> };
+const thumbSrc = (t: Renderer) =>
+  t.root.findAll((n) => n.props.testID === 'expansion-thumb' && typeof n.props.source === 'object').map((n) => n.props.source.uri);
+const emptyThumbs = (t: Renderer) => t.root.findAll((n) => n.props.testID === 'expansion-thumb-empty' && !!n.props.style);
 
 describe('ExpansionList', () => {
   it('is collapsed by default and expands on tap', async () => {
@@ -91,5 +101,45 @@ describe('ExpansionList', () => {
     await act(async () => buttons(tree)[buttons(tree).length - 1].props.onPress());
     expect(buttons(tree)).toHaveLength(21);
     expect(textOf(tree)).not.toContain('Show all');
+  });
+
+  describe('thumbnails', () => {
+    it('uses the collection picture and fetches the rest only once opened', async () => {
+      mockFetchThings.mockResolvedValue([{ id: '5', thumbnail: '//cf.example/5.jpg' }]);
+      const tree = await render({ ownGames: [exp('3', 'Catan: Seafarers', { thumbnail: '//thumb/3' })] });
+      expect(mockFetchThings).not.toHaveBeenCalled();
+      await act(async () => buttons(tree)[0].props.onPress());
+      expect(mockFetchThings).toHaveBeenCalledTimes(1);
+      expect(mockFetchThings).toHaveBeenCalledWith(['5']); // 3 has its collection thumbnail
+      expect(new Set(thumbSrc(tree))).toEqual(new Set(['https://thumb/3', 'https://cf.example/5.jpg']));
+    });
+
+    it('shows a plain tile when BGG has no picture, and remembers that', async () => {
+      mockFetchThings.mockResolvedValue([{ id: '5', thumbnail: '' }]);
+      const tree = await render({ ownGames: [] });
+      await act(async () => buttons(tree)[0].props.onPress());
+      expect(thumbSrc(tree)).toEqual([]);
+      expect(emptyThumbs(tree).length).toBeGreaterThan(0);
+      const again = await render({ ownGames: [] });
+      await act(async () => buttons(again)[0].props.onPress());
+      expect(mockFetchThings).toHaveBeenCalledTimes(1); // answered from the device cache
+    });
+
+    it('keeps a plain tile when the lookup fails, and asks again next time', async () => {
+      mockFetchThings.mockResolvedValue([]);
+      const tree = await render({ ownGames: [] });
+      await act(async () => buttons(tree)[0].props.onPress());
+      expect(emptyThumbs(tree).length).toBeGreaterThan(0);
+      const again = await render({ ownGames: [] });
+      await act(async () => buttons(again)[0].props.onPress());
+      expect(mockFetchThings).toHaveBeenCalledTimes(2);
+    });
+
+    it('only looks up the rows on screen', async () => {
+      const many = Array.from({ length: 20 }, (_, i) => ({ id: String(100 + i), name: `Add-on ${String(i).padStart(2, '0')}` }));
+      const tree = await render({ ownGames: [], links: many });
+      await act(async () => buttons(tree)[0].props.onPress());
+      expect(mockFetchThings.mock.calls[0][0]).toHaveLength(EXPANSION_PREVIEW);
+    });
   });
 });
