@@ -444,3 +444,15 @@ describe('description "Show more" (review L11)', () => {
     expect(textOf(tree)).not.toContain('Show more');
   });
 });
+
+describe('rating and rank pills', () => {
+  it('puts the ★ rating before the BGG rank', async () => {
+    await act(async () => {
+      useCollectionStore.setState({ games: [game('13', { title: 'Catan', bggRating: 7.1 })], gamePrefs: {} });
+    });
+    const t = textOf(await render());
+    expect(t).toContain('★ 7.1');
+    expect(t).toContain('BGG rank #');
+    expect(t.indexOf('★ 7.1')).toBeLessThan(t.indexOf('BGG rank #'));
+  });
+});

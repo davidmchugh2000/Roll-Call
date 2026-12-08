@@ -246,8 +246,8 @@ export default function GameScreen() {
           <Heading className="text-textPrimary text-2xl mb-0.5">{name}</Heading>
           <View className="flex-row flex-wrap items-center mb-4" style={{ gap: 8 }}>
             {year !== 0 && <Text className="text-textMuted text-sm">{year < 0 ? `${-year} BC` : year}</Text>}
-            {indexed && <Pill text={`BGG rank #${indexed.rank.toLocaleString()}`} />}
             {rating && <Pill text={`★ ${rating}`} label={`BGG rating ${rating} out of 10`} />}
+            {indexed && <Pill text={`BGG rank #${indexed.rank.toLocaleString()}`} />}
             {isExpansion && <Pill text="Expansion" />}
             {isCustom && <Pill text="Custom game" />}
           </View>
