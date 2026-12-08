@@ -484,8 +484,8 @@ export function buildGameIndex(items: ReadonlyArray<Titled>): SearchIndex {
 
 /**
  * The games a search shows, in their original order: titles that contain the
- * query (as before), plus fuzzy matches, so "wingspn" finds "Wingspan". A
- * blank query shows everything. Pass an index from buildGameIndex to reuse it.
+ * query (as before) or match it word by word; when there are none, typo
+ * matches, so "wingspn" finds "Wingspan". A blank query shows everything. Pass an index from buildGameIndex to reuse it.
  */
 export function searchGames<T extends Titled>(
   items: ReadonlyArray<T>,
@@ -494,6 +494,12 @@ export function searchGames<T extends Titled>(
 ): T[] {
   if (typeof query !== 'string' || !query.trim()) return [...items];
   const lower = query.toLowerCase();
-  const fuzzy = new Set(searchIndex(index, query, Math.max(items.length, 1)).map((r) => r.id));
-  return items.filter((g) => g.title.toLowerCase().includes(lower) || fuzzy.has(g.bggId));
+  const found = searchIndex(index, query, Math.max(items.length, 1));
+  const plain = new Set(found.filter((r) => r.edits === 0).map((r) => r.id));
+  const exact = items.filter((g) => g.title.toLowerCase().includes(lower) || plain.has(g.bggId));
+  // Typo matches only when nothing matches as typed, so "king" doesn't also
+  // show (and "Enable N shown" switch) Wingspan (review M10).
+  if (exact.length > 0) return exact;
+  const typos = new Set(found.map((r) => r.id));
+  return items.filter((g) => typos.has(g.bggId));
 }
