@@ -9,6 +9,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+  SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 jest.mock('@/services/bggApi', () => ({ searchGames: jest.fn() }));
 const searchOnline = searchGames as jest.MockedFunction<typeof searchGames>;

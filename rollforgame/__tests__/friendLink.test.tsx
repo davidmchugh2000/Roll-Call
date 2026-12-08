@@ -16,6 +16,7 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+  SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { extractExpoPathFromURL } = require('expo-router/build/fork/extractPathFromURL') as {

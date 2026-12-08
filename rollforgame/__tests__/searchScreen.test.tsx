@@ -17,6 +17,7 @@ const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+  SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 jest.mock('@/services/bggApi', () => ({ searchGames: jest.fn() }));
 const searchOnline = searchGames as jest.MockedFunction<typeof searchGames>;

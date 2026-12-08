@@ -26,6 +26,7 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+  SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 jest.mock('@/services/catalogDetails', () => {
   const actual = jest.requireActual('@/services/catalogDetails');

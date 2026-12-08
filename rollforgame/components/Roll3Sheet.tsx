@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, Modal, ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { GameEntry } from '@/types/bgg';
 import type { RollSession } from '@/services/rollPick';
@@ -102,6 +102,8 @@ export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcoun
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+      {/* A full-screen Modal is its own native root, so it needs its own provider for real insets */}
+      <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
         {/* Header */}
         <View
@@ -191,6 +193,7 @@ export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcoun
           )}
         </ScrollView>
       </SafeAreaView>
+      </SafeAreaProvider>
     </Modal>
   );
 }
