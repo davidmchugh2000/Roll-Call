@@ -244,3 +244,35 @@ describe('setAllFriendGamesEnabled with shown ids (review L23)', () => {
     expect(on((await loadFriendCollection('sam'))!)).toEqual([['1', true], ['2', false], ['3', true]]);
   });
 });
+
+describe('overlapping syncs (review M23)', () => {
+  beforeEach(async () => {
+    bggHas('1');
+    await useFriendsStore.getState().addFriend(BOB);
+    jest.clearAllMocks();
+  });
+
+  it('two Syncs of one friend at once download once; a later Sync downloads again', async () => {
+    const s = useFriendsStore.getState();
+    await Promise.all([s.syncFriend(BOB, true), s.syncFriend(BOB, true)]);
+    expect(mocked.fetchCollection).toHaveBeenCalledTimes(1);
+    await s.syncFriend(BOB, true);
+    expect(mocked.fetchCollection).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed download is reported to every caller that joined it, and the next Sync tries again', async () => {
+    mocked.fetchCollection.mockRejectedValueOnce(new Error('down'));
+    const s = useFriendsStore.getState();
+    const results = await Promise.allSettled([s.syncFriend(BOB, true), s.syncFriend(BOB, true)]);
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    expect(mocked.fetchCollection).toHaveBeenCalledTimes(1);
+    await s.syncFriend(BOB, true);
+    expect(mocked.fetchCollection).toHaveBeenCalledTimes(2);
+  });
+
+  it('a non-forced call during a forced run joins it', async () => {
+    const s = useFriendsStore.getState();
+    await Promise.all([s.syncAllFriends(true), s.syncAllFriends()]);
+    expect(mocked.fetchCollection).toHaveBeenCalledTimes(1);
+  });
+});

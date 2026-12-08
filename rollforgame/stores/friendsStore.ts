@@ -75,8 +75,13 @@ export const FRIEND_SYNC_GAP_MS = 2000;
 /** After an automatic refresh, wait this long before trying another (e.g. BGG was down). */
 export const AUTO_REFRESH_RETRY_MS = 60 * 60 * 1000;
 
-// One syncAllFriends at a time; a second call joins the running one.
-let syncAllInFlight: Promise<void> | null = null;
+// One syncAllFriends at a time; a second call joins the running one, unless
+// it is forced and the running one is not (M23): then it runs right after.
+let syncAllInFlight: { promise: Promise<void>; forced: boolean } | null = null;
+let forcedAfterInFlight: Promise<void> | null = null;
+// One download per friend at a time (the per-friend Sync, pull to refresh and
+// the background refresh can overlap); a second call joins it (M23).
+const friendSyncs = new Map<string, Promise<void>>();
 let lastAutoRefresh = 0;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -223,64 +228,31 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   syncFriend: async (username, force = false) => {
     const stale = force || (await isFriendCollectionStale(username));
     if (!stale) return;
-
-    set({
-      friends: get().friends.map((f) =>
-        f.username === username ? { ...f, fetchStatus: 'loading' } : f
-      ),
-    });
-
+    // Already downloading this friend: that download is as fresh as a new one.
+    const running = friendSyncs.get(username);
+    if (running) return running;
+    const run = downloadFriend(username);
+    friendSyncs.set(username, run);
     try {
-      const [baseItems, expansionItems] = await Promise.all([
-        fetchCollection(username),
-        fetchExpansions(username),
-      ]);
-      const allItems = [...baseItems, ...expansionItems];
-      // Saved details to fall back on if some /thing batches fail, including
-      // games the user removed (so a restored game keeps its details).
-      const existing = [
-        ...(get().friends.find((f) => f.username === username)?.games ?? []),
-        ...(get().removedFriendGames[username] ?? []),
-      ];
-      const existingMap = new Map(existing.map((g) => [g.bggId, g]));
-      // An empty base or expansion list while some are saved is treated as a
-      // failed sync, so a partial answer can't replace the saved games and
-      // their on/off states (H1).
-      const partial = suspiciousAnswer(existing, baseItems.length, expansionItems.length);
-      if (partial) throw new Error(`${partial} Keeping saved games.`);
-      const ids = allItems.map((i) => i.objectid);
-      const thingDetails = await fetchThingDetails(ids);
-
-      // Read the user's changes now, after the network calls, so games removed
-      // or toggled during the sync are kept.
-      const current = get().friends.find((f) => f.username === username);
-      if (!current) return; // friend was removed while syncing
-      const enabledNow = new Map(current.games.map((g) => [g.bggId, g.enabled]));
-      const removedIds = new Set((get().removedFriendGames[username] ?? []).map((g) => g.bggId));
-      const games = mergeCollectionWithDetails(allItems, thingDetails, 'friend', username, existingMap)
-        .filter((g) => !removedIds.has(g.bggId))
-        .map((g) => ({ ...g, enabled: enabledNow.get(g.bggId) ?? g.enabled }));
-
-      await saveFriendCollection(username, games, hasAllDetails(ids, thingDetails, existingMap));
-      set({
-        friends: get().friends.map((f) =>
-          f.username === username
-            ? { ...f, games, fetchStatus: 'success', lastUpdated: Date.now() }
-            : f
-        ),
-      });
-    } catch (err) {
-      set({
-        friends: get().friends.map((f) =>
-          f.username === username ? { ...f, fetchStatus: 'error' } : f
-        ),
-      });
-      throw err;
+      await run;
+    } finally {
+      if (friendSyncs.get(username) === run) friendSyncs.delete(username);
     }
   },
 
   syncAllFriends: (force = false) => {
-    if (syncAllInFlight) return syncAllInFlight;
+    if (syncAllInFlight) {
+      if (syncAllInFlight.forced || !force) return syncAllInFlight.promise;
+      // A pull to refresh during the background (non-forced) refresh: that run
+      // may skip everyone as fresh, so force a run right after it (M23).
+      forcedAfterInFlight ??= syncAllInFlight.promise
+        .catch(() => undefined)
+        .then(() => {
+          forcedAfterInFlight = null;
+          return get().syncAllFriends(true);
+        });
+      return forcedAfterInFlight;
+    }
     const run = async () => {
       let synced = false;
       for (const { username } of get().friends) {
@@ -296,14 +268,15 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
         }
       }
     };
-    syncAllInFlight = run().finally(() => {
+    const promise = run().finally(() => {
       syncAllInFlight = null;
     });
-    return syncAllInFlight;
+    syncAllInFlight = { promise, forced: force };
+    return promise;
   },
 
   refreshStaleFriends: async () => {
-    if (syncAllInFlight) return syncAllInFlight;
+    if (syncAllInFlight) return syncAllInFlight.promise;
     if (Date.now() - lastAutoRefresh < AUTO_REFRESH_RETRY_MS) return;
     lastAutoRefresh = Date.now();
     try {
@@ -313,6 +286,64 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     }
   },
 }));
+
+// A friend's download (syncFriend checks staleness and the per-friend guard first).
+async function downloadFriend(username: string): Promise<void> {
+  const { setState: set, getState: get } = useFriendsStore;
+  set({
+    friends: get().friends.map((f) =>
+      f.username === username ? { ...f, fetchStatus: 'loading' } : f
+    ),
+  });
+
+  try {
+    const [baseItems, expansionItems] = await Promise.all([
+      fetchCollection(username),
+      fetchExpansions(username),
+    ]);
+    const allItems = [...baseItems, ...expansionItems];
+    // Saved details to fall back on if some /thing batches fail, including
+    // games the user removed (so a restored game keeps its details).
+    const existing = [
+      ...(get().friends.find((f) => f.username === username)?.games ?? []),
+      ...(get().removedFriendGames[username] ?? []),
+    ];
+    const existingMap = new Map(existing.map((g) => [g.bggId, g]));
+    // An empty base or expansion list while some are saved is treated as a
+    // failed sync, so a partial answer can't replace the saved games and
+    // their on/off states (H1).
+    const partial = suspiciousAnswer(existing, baseItems.length, expansionItems.length);
+    if (partial) throw new Error(`${partial} Keeping saved games.`);
+    const ids = allItems.map((i) => i.objectid);
+    const thingDetails = await fetchThingDetails(ids);
+
+    // Read the user's changes now, after the network calls, so games removed
+    // or toggled during the sync are kept.
+    const current = get().friends.find((f) => f.username === username);
+    if (!current) return; // friend was removed while syncing
+    const enabledNow = new Map(current.games.map((g) => [g.bggId, g.enabled]));
+    const removedIds = new Set((get().removedFriendGames[username] ?? []).map((g) => g.bggId));
+    const games = mergeCollectionWithDetails(allItems, thingDetails, 'friend', username, existingMap)
+      .filter((g) => !removedIds.has(g.bggId))
+      .map((g) => ({ ...g, enabled: enabledNow.get(g.bggId) ?? g.enabled }));
+
+    await saveFriendCollection(username, games, hasAllDetails(ids, thingDetails, existingMap));
+    set({
+      friends: get().friends.map((f) =>
+        f.username === username
+          ? { ...f, games, fetchStatus: 'success', lastUpdated: Date.now() }
+          : f
+      ),
+    });
+  } catch (err) {
+    set({
+      friends: get().friends.map((f) =>
+        f.username === username ? { ...f, fetchStatus: 'error' } : f
+      ),
+    });
+    throw err;
+  }
+}
 
 // True while the saved friends list could not be read (a storage error, not
 // a damaged value: that one is kept in @rfg/friends.corrupt and loads as no
