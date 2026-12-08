@@ -10,6 +10,7 @@ import {
   filterGames,
   gameMatchesFilters,
   preferredPlayerCounts,
+  MAX_TIME_ANY,
   type CollectionFilterOptions,
 } from '@/services/rollFilter';
 import { complexityLabel } from '@/services/xmlParser';
@@ -117,9 +118,21 @@ describe('gameMatchesFilters', () => {
       expect(matches(g, { maxTime: 20 })).toBe(false);
     });
 
-    it('treats a max of 240 as "Any"', () => {
-      expect(matches(game({ minPlaytime: 300, maxPlaytime: 600 }), { maxTime: 240 })).toBe(true);
+    it('treats a max of MAX_TIME_ANY as "Any"', () => {
+      expect(matches(game({ minPlaytime: 300, maxPlaytime: 600 }), { maxTime: MAX_TIME_ANY })).toBe(true);
       expect(matches(game({ minPlaytime: 300, maxPlaytime: 600 }), { maxTime: 180 })).toBe(false);
+    });
+
+    it('handles marathon games: 4h and 6h are real limits, and "at least 6h" finds 6h+ games', () => {
+      const epic = game({ minPlaytime: 360, maxPlaytime: 480 });
+      const long = game({ minPlaytime: 180, maxPlaytime: 240 });
+      expect(matches(epic, { maxTime: 240 })).toBe(false);
+      expect(matches(long, { maxTime: 240 })).toBe(true);
+      expect(matches(epic, { maxTime: 360 })).toBe(true);
+      expect(matches(epic, { minTime: 360, maxTime: MAX_TIME_ANY })).toBe(true);
+      expect(matches(long, { minTime: 360, maxTime: MAX_TIME_ANY })).toBe(false);
+      // A per-game play time of 6h counts as 6h.
+      expect(matches(long, { minTime: 360, maxTime: MAX_TIME_ANY }, { preferredPlaytime: 360 })).toBe(true);
     });
 
     it('does not drop games with unknown max play time on the minimum', () => {

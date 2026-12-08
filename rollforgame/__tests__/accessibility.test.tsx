@@ -184,8 +184,8 @@ describe('screens', () => {
     expect(time.props.accessibilityRole).toBe('adjustable');
     expect(time.props.accessibilityValue).toEqual({ text: 'Any length' });
     await act(() => time.props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
-    expect(useFilterStore.getState().maxTime).toBe(180);
-    expect(byLabel(tree, 'Play time').props.accessibilityValue).toEqual({ text: 'Up to 3 hours' });
+    expect(useFilterStore.getState().maxTime).toBe(360);
+    expect(byLabel(tree, 'Play time').props.accessibilityValue).toEqual({ text: 'Up to 6 hours' });
 
     const roll = tree.root.findAll((n) => typeof n.type === 'string' && /^Roll, \d+ games?$/.test(n.props.accessibilityLabel ?? ''))[0];
     expect(roll.props.accessibilityRole).toBe('button');

@@ -4,8 +4,13 @@ import { complexityLabel } from './xmlParser';
 /** Number of complexity labels; selecting all of them means "Any". */
 export const COMPLEXITY_LABEL_COUNT = 5;
 
-/** Slider ceiling for play time. A max of this value means "Any". */
-export const MAX_TIME_ANY = 240;
+/**
+ * Slider ceiling for play time. A max of this value means "Any" (no limit);
+ * the stop below it is 6 hours. Builds before 1.1 used 240 for Any.
+ */
+export const MAX_TIME_ANY = 480;
+/** The "Any" value older saved filters used, before the 4h and 6h stops. */
+export const OLD_MAX_TIME_ANY = 240;
 
 /** Minimum BGG poll votes before the "Not Recommended" check applies. */
 export const MIN_POLL_VOTES = 10;

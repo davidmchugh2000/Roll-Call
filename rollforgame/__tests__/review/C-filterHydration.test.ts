@@ -61,7 +61,7 @@ describe('C: remembered filters hydration (startup gate depends on it)', () => {
     expect(s.playerCount).toBeNull();
     expect(s.complexityLabels).toHaveLength(5);
     expect(s.minTime).toBe(0);
-    expect(s.maxTime).toBe(240);
+    expect(s.maxTime).toBe(480);
     expect(s.mechanismFilter).toEqual([]);
     expect(s.playingFriends).toEqual([]);
     expect(s.meIsPlaying).toBe(true);

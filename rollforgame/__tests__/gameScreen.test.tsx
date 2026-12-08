@@ -456,3 +456,13 @@ describe('rating and rank pills', () => {
     expect(t.indexOf('★ 7.1')).toBeLessThan(t.indexOf('BGG rank #'));
   });
 });
+
+describe('per-game play time presets', () => {
+  it('offers marathon lengths and shows them in hours', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { prefSummary, formatPrefTime } = require('@/components/GamePrefsSheet');
+    expect(formatPrefTime(90)).toBe('90 min');
+    expect(formatPrefTime(360)).toBe('6 h');
+    expect(prefSummary({ preferredPlaytime: 480 })).toBe('8 h');
+  });
+});

@@ -1,10 +1,11 @@
 import { Text, View, type AccessibilityActionEvent } from 'react-native';
 import { Slider } from '@miblanchard/react-native-slider';
+import { MAX_TIME_ANY } from '@/services/rollFilter';
 import { useAppTheme } from '@/theme/useAppTheme';
 
 /** Play time stops in minutes; 0 at the low end means no minimum, the top stop means any length. */
-export const TIME_STEPS = [0, 30, 45, 60, 90, 120, 180, 240];
-const TIME_STEP_LABELS = ['', '30m', '45m', '1h', '90m', '2h', '3h', 'Any'];
+export const TIME_STEPS = [0, 30, 45, 60, 90, 120, 180, 240, 360, MAX_TIME_ANY];
+const TIME_STEP_LABELS = ['', '30m', '45m', '1h', '90m', '2h', '3h', '4h', '6h', 'Any'];
 
 export type TimeRangeAction = 'increment' | 'decrement' | 'longerMinimum' | 'shorterMinimum';
 

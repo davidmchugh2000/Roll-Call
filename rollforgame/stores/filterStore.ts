@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { reportHydrationErrors, safeAsyncStorage } from '@/services/safeStorage';
+import { MAX_TIME_ANY, OLD_MAX_TIME_ANY } from '@/services/rollFilter';
 import type { ComplexityLabel } from '@/types/bgg';
 
 const ALL_COMPLEXITY: ComplexityLabel[] = [
@@ -52,7 +53,7 @@ const DEFAULT_STATE = {
   playerCount: null as number | null,
   complexityLabels: [...ALL_COMPLEXITY],
   minTime: 0,
-  maxTime: 240,
+  maxTime: MAX_TIME_ANY,
   includeExpansions: false,
   mechanismFilter: [] as string[],
   meIsPlaying: true,
@@ -67,6 +68,16 @@ export const FILTERS_STORAGE_KEY = '@rfg/filters';
 const isNumberOrNull = (v: unknown): v is number | null => v === null || typeof v === 'number';
 const isStringArray = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === 'string');
+
+/**
+ * Saved filters from an older version: before version 2 a longest play time
+ * of 240 meant "Any", so it becomes MAX_TIME_ANY instead of "up to 4 hours".
+ */
+export function migrateFilters(persisted: unknown, version: number): Partial<SavedFilters> {
+  const s = (persisted && typeof persisted === 'object' ? persisted : {}) as Partial<SavedFilters>;
+  if (version < 2 && s.maxTime === OLD_MAX_TIME_ANY) return { ...s, maxTime: MAX_TIME_ANY };
+  return s;
+}
 
 /** Saved filters, with anything missing or malformed falling back to the default. */
 export function restoreFilters(saved: Partial<SavedFilters> | undefined): SavedFilters {
@@ -173,7 +184,7 @@ export const useFilterStore = create<FilterStore>()(
           playingFriends.length > 0 ||
           complexityLabels.length < ALL_COMPLEXITY.length ||
           minTime > 0 ||
-          maxTime < 240 ||
+          maxTime < MAX_TIME_ANY ||
           includeExpansions !== DEFAULT_STATE.includeExpansions ||
           mechanismFilter.length > 0
         );
@@ -181,7 +192,9 @@ export const useFilterStore = create<FilterStore>()(
     }),
     {
       name: FILTERS_STORAGE_KEY,
-      version: 1,
+      // 2: play time "Any" moved from 240 to MAX_TIME_ANY when 4h and 6h stops came in.
+      version: 2,
+      migrate: (persisted, version) => migrateFilters(persisted, version),
       storage: createJSONStorage(() => safeAsyncStorage),
       onRehydrateStorage: reportHydrationErrors<FilterStore>(FILTERS_STORAGE_KEY),
       partialize: (s): SavedFilters => ({

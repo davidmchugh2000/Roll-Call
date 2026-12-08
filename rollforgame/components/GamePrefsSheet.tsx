@@ -23,7 +23,16 @@ const PREF_TIME_OPTIONS = [
   { label: '90m', value: 90 },
   { label: '2h', value: 120 },
   { label: '3h', value: 180 },
+  { label: '4h', value: 240 },
+  { label: '5h', value: 300 },
+  { label: '6h', value: 360 },
+  { label: '8h', value: 480 },
 ];
+
+/** "90 min", or whole hours from 2 up: "6 h". */
+export function formatPrefTime(minutes: number): string {
+  return minutes >= 120 && minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`;
+}
 
 /** Preferred player counts, reading the old single-count field too. */
 export function prefCounts(pref: GamePref | undefined): number[] {
@@ -37,7 +46,7 @@ export function prefSummary(pref: GamePref | undefined): string {
   const counts = [...prefCounts(pref)].sort((a, b) => a - b);
   const parts: string[] = [];
   if (counts.length) parts.push(`${counts.join(', ')} ${counts.length === 1 && counts[0] === 1 ? 'player' : 'players'}`);
-  if (pref.preferredPlaytime != null) parts.push(`${pref.preferredPlaytime} min`);
+  if (pref.preferredPlaytime != null) parts.push(formatPrefTime(pref.preferredPlaytime));
   if (pref.manualWeight != null) parts.push(complexityLabel(pref.manualWeight));
   return parts.join(' · ');
 }

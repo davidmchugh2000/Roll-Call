@@ -17,7 +17,7 @@ describe('filterStore', () => {
     expect(s.playerCount).toBeNull();
     expect(s.complexityLabels).toEqual(ALL);
     expect(s.minTime).toBe(0);
-    expect(s.maxTime).toBe(240);
+    expect(s.maxTime).toBe(480);
     expect(s.hasActiveFilters()).toBe(false);
   });
 
@@ -133,6 +133,18 @@ describe('filterStore persistence (Q5)', () => {
     expect(r.maxTime).toBe(90);
     expect(r.includeExpansions).toBe(true);
     expect(r.mechanismFilter).toEqual(['Deck Building']);
+  });
+
+  it('an older build\'s "Any" play time (240) stays Any, not "up to 4h"; other limits stay', async () => {
+    const load = async (maxTime: number, version: number) => {
+      await AsyncStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify({ state: { maxTime, minTime: 0 }, version }));
+      await useFilterStore.persist.rehydrate();
+      return useFilterStore.getState().maxTime;
+    };
+    expect(await load(240, 1)).toBe(480);
+    expect(useFilterStore.getState().hasActiveFilters()).toBe(false);
+    expect(await load(180, 1)).toBe(180);
+    expect(await load(240, 2)).toBe(240); // saved by this build: a real 4h limit
   });
 
   it('falls back to defaults for junk in storage', async () => {
