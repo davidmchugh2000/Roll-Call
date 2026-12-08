@@ -80,7 +80,7 @@ describe('E: friend sync is unchanged by the poll check (no extra /thing calls, 
     expect(await isFriendCollectionStale('sam')).toBe(true);
   });
 
-  // EXPECTED TO FAIL (pre-existing, same gap as the own-collection guard)
+  // Failed at review (H1, fixed in 67c622a): same gap as the own-collection guard.
   it('friend: empty base list with expansions present keeps the saved base games', async () => {
     const saved = [fg('1'), fg('2')];
     await saveFriendCollection('sam', saved);

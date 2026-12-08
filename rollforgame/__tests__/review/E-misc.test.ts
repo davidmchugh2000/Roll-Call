@@ -31,7 +31,7 @@ describe('E: formatAge', () => {
     expect(formatAge(now - 60 * 60_000, now)).toBe('1 h ago');
     expect(formatAge(now - 24 * 60 * 60_000, now)).toBe('1 day ago');
   });
-  // EXPECTED TO FAIL (LOW): a corrupt saved timestamp (parseInt -> NaN) shows "NaN days ago".
+  // Failed at review (L25, fixed): a corrupt saved timestamp (parseInt -> NaN) showed "NaN days ago".
   it('an invalid timestamp does not print NaN', () => {
     expect(formatAge(NaN, now)).not.toMatch(/NaN/);
   });
