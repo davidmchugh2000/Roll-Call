@@ -133,11 +133,25 @@ describe('play log on the game page (B3)', () => {
     await act(async () => pressByText(tree, 'Log a play'));
     expect(textOf(tree)).toContain('Played once · today');
     expect(textOf(tree)).toContain('Logged a play of Catan');
+    const later = Date.now() + 1500; // past the double-tap guard
+    jest.spyOn(Date, 'now').mockReturnValue(later);
     await act(async () => pressByText(tree, 'Log a play'));
+    jest.restoreAllMocks();
     expect(textOf(tree)).toContain('Played twice · last today');
     await act(async () => pressByText(tree, 'Undo'));
     expect(textOf(tree)).toContain('Played once · today');
     expect(textOf(tree)).not.toContain('Logged a play');
+  });
+
+  it('a double tap on "Log a play" logs one play', async () => {
+    const tree = await render();
+    await act(async () => {
+      pressByText(tree, 'Log a play');
+      pressByText(tree, 'Log a play');
+    });
+    await act(async () => pressByText(tree, 'Log a play'));
+    expect(usePlaysStore.getState().plays['13'].count).toBe(1);
+    expect(textOf(tree)).toContain('Played once · today');
   });
 });
 

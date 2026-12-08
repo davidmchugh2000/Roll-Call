@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Linking, ScrollView, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -32,6 +32,8 @@ import { Heading, cardShape } from '@/components/Themed';
 type Load = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; stale: boolean; savedAt: number } | { status: 'error' };
 
 const isBggId = (id: string) => /^\d{1,9}$/.test(id);
+/** Taps on "Log a play" closer together than this count as one (a double tap). */
+const LOG_PLAY_TAP_GUARD_MS = 1000;
 
 /**
  * The one game page, for any game: from Search (BGG details and deals), from
@@ -70,6 +72,15 @@ export default function GameScreen() {
   const [expanded, setExpanded] = useState(false);
   const playEntry = usePlaysStore((s) => s.plays[id]);
   const logPlay = usePlaysStore((s) => s.logPlay);
+  // A double tap on "Log a play" logs one play; a second real play can be
+  // logged a moment later (the line updates at once to show the first).
+  const lastLogTap = useRef(0);
+  const onLogPlay = () => {
+    const now = Date.now();
+    if (now - lastLogTap.current < LOG_PLAY_TAP_GUARD_MS) return;
+    lastLogTap.current = now;
+    logPlay(id, name);
+  };
   const [editing, setEditing] = useState(false);
 
   const fetchDetails = useCallback(() => {
@@ -211,7 +222,7 @@ export default function GameScreen() {
             <Text className="text-textMuted text-xs">{playSummary(playEntry, Date.now())}</Text>
             <Text className="text-textMuted text-xs">·</Text>
             <TouchableOpacity
-              onPress={() => logPlay(id, name)}
+              onPress={onLogPlay}
               accessibilityRole="button"
               accessibilityHint="Logs a play of this game on this phone"
               hitSlop={12}
