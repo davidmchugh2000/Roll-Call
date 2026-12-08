@@ -395,8 +395,15 @@ function byId(a: string, b: string): number {
  */
 export const BASE_MATCH_RANK_PENALTY = 4;
 
-/** Exact matches and base-of-the-title matches sort together. */
-const rankTier = (c: Candidate) => (c.lead ? TIER_EXACT : c.tier);
+/**
+ * Exact matches and base-of-the-title matches sort together. A whole-title
+ * typo match ("gloom" for "gloomh") drops below the titles that start with
+ * what was typed, when there are any: the user is most likely still typing
+ * "Gloomhaven" (review M11). With no such title it keeps its place ("catann"
+ * -> Catan).
+ */
+const rankTier = (c: Candidate, typedPrefix: boolean) =>
+  c.lead ? TIER_EXACT : typedPrefix && c.tier === TIER_NEAR ? TIER_PREFIX + 0.5 : c.tier;
 
 /**
  * Searches the index. Best matches first, then by BGG rank, shortest name and
@@ -422,11 +429,13 @@ export function searchIndex(index: SearchIndex, query: string, rawLimit = 30): S
   let bestExact = Infinity;
   for (const c of found.values()) if (c.tier === TIER_EXACT && c.edits === 0) bestExact = Math.min(bestExact, c.entry.game.rank);
   for (const c of found.values()) c.lead = !!c.lead && c.entry.game.rank * BASE_MATCH_RANK_PENALTY < bestExact;
+  let typedPrefix = false;
+  for (const c of found.values()) if (c.tier === TIER_PREFIX) typedPrefix = true;
 
   return Array.from(found.values())
     .sort(
       (a, b) =>
-        rankTier(a) - rankTier(b) ||
+        rankTier(a, typedPrefix) - rankTier(b, typedPrefix) ||
         a.edits - b.edits ||
         (a.tier === TIER_FUZZY ? a.whole - b.whole : 0) ||
         a.entry.game.rank - b.entry.game.rank ||
