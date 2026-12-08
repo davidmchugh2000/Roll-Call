@@ -19,9 +19,12 @@ android/app/build/
 
 # Environment & secrets
 .env
-.env.local
-.env.*.local
-rollforgame/secrets.ts
+.env.*
+!.env.example
+**/secrets.ts
+!**/secrets.example.ts
+credentials.json
+*.netrc
 
 # macOS
 .DS_Store
@@ -42,8 +45,18 @@ test-bgg.js
 # IDE — machine-specific paths and simulator UUIDs
 .vscode/
 
-# App Store Connect API keys: never commit
+# Apple signing and App Store Connect API keys: never commit
 *.p8
+*.p12
+*.cer
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
 AuthKey_*
 .appstoreconnect/
 rollcall.env
+
+# Android signing
+*.jks
+*.keystore
