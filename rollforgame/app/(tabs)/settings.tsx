@@ -7,12 +7,12 @@ import {
   ScrollView,
   Alert,
   Image,
-  Linking,
   Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { formatAge } from '@/services/deviceCache';
+import { PoweredByBgg } from '@/components/PoweredByBgg';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
@@ -379,13 +379,10 @@ export default function SettingsScreen() {
           <View className="bg-surface p-4 border-border" style={cardShape(theme)}>
             <Text className="text-textSecondary text-sm">A small passion project — because my buddies and I can never decide on a game.</Text>
             <Text className="text-textSecondary text-sm mt-2">Roll For Game v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
-            <TouchableOpacity className="mt-4 items-center" onPress={() => Linking.openURL('https://boardgamegeek.com')}>
-              <Image
-                source={require('@/assets/powered-by-bgg.png')}
-                style={{ width: 160, height: 50 }}
-                resizeMode="contain"
-              />
-            </TouchableOpacity>
+            {/* Light backdrop so the navy logo stays legible on dark themes (review M15). */}
+            <View className="mt-2">
+              <PoweredByBgg width={160} />
+            </View>
           </View>
         </View>
       </ScrollView>
