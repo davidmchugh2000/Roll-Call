@@ -24,6 +24,7 @@ import {
   saveManualAdds,
   saveRemovedIds,
   loadOverlays,
+  normalizeUsername,
   type BlacklistInfo,
   type ManualAdds,
 } from '@/services/cache';
@@ -46,8 +47,14 @@ type CollectionStore = {
   gamePrefs: Record<string, GamePref>;
   manualAdds: ManualAdds;
   removedIds: string[];
-  /** Username whose collection is on screen. */
+  /** Username whose collection is on screen ('' when none is set). */
   activeUser: string | null;
+  /**
+   * The username ('' for none) whose saved hand-added and removed games are
+   * in memory, or null before they were read. Until they are, a change to
+   * them is merged with the saved lists before writing (review M4).
+   */
+  overlaysFor: string | null;
   fetchStatus: 'idle' | 'loading' | 'success' | 'error' | 'queued';
   errorMessage: string | null;
   lastUpdated: number | null;
@@ -81,6 +88,8 @@ const inFlight = new Map<string, { promise: Promise<void>; force: boolean }>();
 // Bumped whenever a sync puts fresh games on screen, so a slower
 // loadFromCache that started earlier cannot replace them with older data.
 let syncGeneration = 0;
+/** The username whose hand-added and removed games are on screen ('' when none is set). */
+const scopeOf = (activeUser: string | null) => normalizeUsername(activeUser);
 
 export const useCollectionStore = create<CollectionStore>((set, get) => {
   async function runSync(username: string, force: boolean): Promise<void> {
@@ -150,6 +159,43 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
     }
   }
 
+  /**
+   * Writes the hand-added and removed games on screen (and `alsoSave`). If
+   * the saved lists were never read for this username (no username set, or
+   * a tap before loadFromCache finished), they are read first and merged:
+   * this run's changes win, nothing saved earlier is dropped (review M4). If
+   * they can't be read, nothing is written over them this time.
+   */
+  async function persistOverlays(what: string, alsoSave?: () => Promise<unknown>): Promise<boolean> {
+    let ok = false;
+    await logFailure(what, async () => {
+      const user = get().activeUser;
+      const scope = scopeOf(user);
+      if (get().overlaysFor !== scope) {
+        const saved = await loadOverlays(user);
+        if (scopeOf(get().activeUser) !== scope) return;
+        if (!saved.complete) {
+          await alsoSave?.();
+          throw new Error('the saved hand-added and removed games could not be read, so they were not written over');
+        }
+        const { manualAdds: mine, removedIds: myRemoved, games, blacklistedIds } = get();
+        const manualAdds = { ...saved.manualAdds };
+        for (const id of myRemoved) delete manualAdds[id];
+        Object.assign(manualAdds, mine);
+        const removedIds = [...new Set([...saved.removedIds.filter((id) => !mine[id]), ...myRemoved])];
+        // Saved hand-added games show up now too.
+        const onScreen = new Set(games.map((g) => g.bggId));
+        const hidden = new Set(blacklistedIds);
+        const extra = Object.values(manualAdds).filter((g) => !onScreen.has(g.bggId) && !hidden.has(g.bggId));
+        set({ manualAdds, removedIds, games: extra.length ? [...games, ...extra] : games, overlaysFor: scope });
+      }
+      const { manualAdds, removedIds } = get();
+      await Promise.all([saveRemovedIds(removedIds, user), saveManualAdds(manualAdds, user), alsoSave?.()]);
+      ok = true;
+    });
+    return ok;
+  }
+
   return {
     games: [],
     blacklistedIds: [],
@@ -158,6 +204,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
     manualAdds: {},
     removedIds: [],
     activeUser: null,
+    overlaysFor: null,
     fetchStatus: 'idle',
     errorMessage: null,
     lastUpdated: null,
@@ -169,19 +216,30 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
         // Switching user: don't leave the previous user's games on screen.
         set({ activeUser: username, games: [], lastUpdated: null });
       }
-      const [cached, enabledStates, blacklistedIds, blacklistedGames, gamePrefs, { manualAdds, removedIds }, age] =
+      // Reading them again: a change made meanwhile merges with what is saved.
+      set({ overlaysFor: null });
+      // With no username ('') there is no BGG collection, but hand-added and
+      // custom games still load (review M4).
+      const [cached, enabledStates, blacklistedIds, blacklistedGames, gamePrefs, overlays, age] =
         await Promise.all([
-          loadCollection(username),
+          username ? loadCollection(username) : null,
           loadEnabledStates(),
           loadBlacklist(),
           loadBlacklistInfo(),
           loadGamePrefs(),
           // Hand-added and removed games are kept per username (review M2).
           loadOverlays(username),
-          getCollectionAge(username),
+          username ? getCollectionAge(username) : null,
         ]);
 
+      // A change made while this load ran was already merged with the saved
+      // lists and written (persistOverlays): keep it.
+      const scope = scopeOf(username);
+      const sameUser = scopeOf(get().activeUser) === scope;
+      const changedMeanwhile = sameUser && get().overlaysFor === scope;
+      const { manualAdds, removedIds } = changedMeanwhile ? get() : overlays;
       set({ blacklistedIds, blacklistedGames, gamePrefs, manualAdds, removedIds });
+      if (sameUser && !changedMeanwhile && overlays.complete) set({ overlaysFor: scope });
       if (generation !== syncGeneration || get().activeUser !== username) return;
       const games = buildCollection(cached ?? [], { enabledStates, blacklistedIds, removedIds, manualAdds });
       set({ games, lastUpdated: age != null ? Date.now() - age : null });
@@ -217,9 +275,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const manualAdds = { ...get().manualAdds };
       delete manualAdds[bggId];
       set({ games, removedIds, manualAdds });
-      await logFailure('Saving a removed game', () =>
-        Promise.all([saveRemovedIds(removedIds, get().activeUser), saveManualAdds(manualAdds, get().activeUser), saveEnabledStates(enabledStatesOf(games))])
-      );
+      await persistOverlays('Saving a removed game', () => saveEnabledStates(enabledStatesOf(games)));
     },
 
     blacklistGame: async (bggId) => {
@@ -252,7 +308,9 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       set({ blacklistedIds, blacklistedGames, games, manualAdds });
       await logFailure('Saving a restored game', async () => {
         // The hand-added copy is written before the excluded entry is dropped.
-        if (keepAsAdd) await saveManualAdds(manualAdds, get().activeUser);
+        if (keepAsAdd && !(await persistOverlays('Saving a restored custom game'))) {
+          throw new Error('kept in the excluded list, since it could not be saved as a hand-added game');
+        }
         await Promise.all([saveBlacklist(blacklistedIds), saveBlacklistInfo(blacklistedGames)]);
         if (gameToRestore) await saveEnabledStates(enabledStatesOf(games));
       });
@@ -271,9 +329,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const removedIds = get().removedIds.filter((id) => id !== game.bggId);
       const manualAdds = { ...get().manualAdds, [game.bggId]: game };
       set({ games, removedIds, manualAdds });
-      await logFailure('Saving an added game', () =>
-        Promise.all([saveRemovedIds(removedIds, get().activeUser), saveManualAdds(manualAdds, get().activeUser), saveEnabledStates(enabledStatesOf(games))])
-      );
+      await persistOverlays('Saving an added game', () => saveEnabledStates(enabledStatesOf(games)));
     },
 
     // Custom games are hand-added games: stored in manualAdds so they survive
@@ -287,9 +343,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const manualAdds = { ...get().manualAdds };
       delete manualAdds[bggId];
       set({ games, manualAdds });
-      await logFailure('Deleting a custom game', () =>
-        Promise.all([saveManualAdds(manualAdds, get().activeUser), saveEnabledStates(enabledStatesOf(games))])
-      );
+      await persistOverlays('Deleting a custom game', () => saveEnabledStates(enabledStatesOf(games)));
     },
 
     setEnabledForAll: async (enabled, ids) => {

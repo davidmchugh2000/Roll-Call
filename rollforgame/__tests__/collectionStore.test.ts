@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as api from '@/services/bggApi';
 import { useCollectionStore } from '@/stores/collectionStore';
-import { saveCollection, loadCollection, isCollectionStale } from '@/services/cache';
+import { saveCollection, loadCollection, isCollectionStale, saveManualAdds, loadManualAdds } from '@/services/cache';
 import { colItem, thingItem, game } from './helpers/fixtures';
 import { checkSyncAnswer, resetSyncAnswerChecks } from '@/services/collectionMerge';
 
@@ -399,5 +399,46 @@ describe('sync progress for first run (I4)', () => {
     await useCollectionStore.getState().syncCollection(USER, true);
     expect(useCollectionStore.getState().syncProgress).toBeNull();
     expect(useCollectionStore.getState().fetchStatus).toBe('error');
+  });
+});
+
+describe('hand-added games before the saved lists are read (review M4)', () => {
+  it('with no username, loadFromCache("") shows saved custom games and adds keep them', async () => {
+    await saveManualAdds({ c1: game('c1', { source: 'custom' }) });
+    await useCollectionStore.getState().loadFromCache('');
+    expect(useCollectionStore.getState().games.map((g) => g.bggId)).toEqual(['c1']);
+    await useCollectionStore.getState().addCustomGame(game('c2', { source: 'custom' }));
+    expect(Object.keys(await loadManualAdds()).sort()).toEqual(['c1', 'c2']);
+  });
+
+  it('an add during a cold start (before loadFromCache finished) keeps the saved ones', async () => {
+    await saveCollection(USER, [game('1')]);
+    await saveManualAdds({ '99': game('99') }, USER);
+    useCollectionStore.setState({ activeUser: USER });
+    await useCollectionStore.getState().addGame(game('100'));
+    expect(Object.keys(await loadManualAdds(USER)).sort()).toEqual(['100', '99']);
+    // The saved one shows up as well.
+    expect(useCollectionStore.getState().games.map((g) => g.bggId).sort()).toEqual(['100', '99']);
+    await useCollectionStore.getState().loadFromCache(USER);
+    expect(useCollectionStore.getState().games.map((g) => g.bggId).sort()).toEqual(['1', '100', '99']);
+  });
+
+  it('does not write over saved lists that could not be read', async () => {
+    await saveManualAdds({ '99': game('99') }, USER);
+    useCollectionStore.setState({ activeUser: USER });
+    const real = (AsyncStorage.getItem as jest.Mock).getMockImplementation()!;
+    (AsyncStorage.getItem as jest.Mock).mockImplementation(async (key: string) => {
+      if (key.includes('/manualAdds')) throw new Error('read failed');
+      return real(key);
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await useCollectionStore.getState().addGame(game('100'));
+    } finally {
+      (AsyncStorage.getItem as jest.Mock).mockImplementation(real);
+      warn.mockRestore();
+    }
+    expect(Object.keys(await loadManualAdds(USER))).toEqual(['99']);
+    expect(useCollectionStore.getState().games.map((g) => g.bggId)).toEqual(['100']);
   });
 });

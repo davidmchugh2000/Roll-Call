@@ -85,7 +85,8 @@ export default function RootLayout() {
           friendsLoaded,
           usePlaysStore.getState().loadPlays(),
           useRollHistoryStore.getState().loadHistory(),
-          username ? loadFromCache(username) : null,
+          // With no username this still loads hand-added and custom games (review M4).
+          loadFromCache(username || ''),
           whenHydrated(useFilterStore.persist, FILTERS_STORAGE_KEY),
         ]);
       };

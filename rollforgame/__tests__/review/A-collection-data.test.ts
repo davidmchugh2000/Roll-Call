@@ -234,8 +234,7 @@ describe('A3 v1/v1.1 legacy key migration', () => {
 });
 
 describe('A4 overlays (manual adds / removals / toggles)', () => {
-  // Review M4, not fixed yet.
-  it.failing('adding a game before loadFromCache ran (e.g. no BGG username set) wipes saved manual adds', async () => {
+  it('adding a game before loadFromCache ran (e.g. no BGG username set) wipes saved manual adds', async () => {
     await saveManualAdds({ '99': game('99') });
     // App started, no username => loadFromCache never called.
     await store().addGame(game('100'));
