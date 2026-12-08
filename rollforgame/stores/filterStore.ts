@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { reportHydrationErrors, safeAsyncStorage } from '@/services/safeStorage';
-import { MAX_TIME_ANY, OLD_MAX_TIME_ANY } from '@/services/rollFilter';
+import { MAX_TIME_ANY, OLD_MAX_TIME_ANY, TIME_STEPS } from '@/services/rollFilter';
 import type { ComplexityLabel } from '@/types/bgg';
 
 const ALL_COMPLEXITY: ComplexityLabel[] = [
@@ -89,8 +89,9 @@ export function restoreFilters(saved: Partial<SavedFilters> | undefined): SavedF
     // A count Who's playing set (not picked by hand) goes back to Any: Who's playing no longer sets Players.
     playerCount: isNumberOrNull(s.playerCount) && s.playerCountManual !== false ? s.playerCount : DEFAULT_STATE.playerCount,
     complexityLabels: labels.length > 0 ? labels : [...ALL_COMPLEXITY],
-    minTime: typeof s.minTime === 'number' ? s.minTime : DEFAULT_STATE.minTime,
-    maxTime: typeof s.maxTime === 'number' ? s.maxTime : DEFAULT_STATE.maxTime,
+    // Only slider stops: the slider can't show any other value, so it would say "Any" while filtering.
+    minTime: TIME_STEPS.includes(s.minTime as number) && s.minTime !== MAX_TIME_ANY ? (s.minTime as number) : DEFAULT_STATE.minTime,
+    maxTime: TIME_STEPS.includes(s.maxTime as number) && s.maxTime !== 0 ? (s.maxTime as number) : DEFAULT_STATE.maxTime,
     includeExpansions: typeof s.includeExpansions === 'boolean' ? s.includeExpansions : DEFAULT_STATE.includeExpansions,
     mechanismFilter: isStringArray(s.mechanismFilter) ? s.mechanismFilter : [],
     meIsPlaying: typeof s.meIsPlaying === 'boolean' ? s.meIsPlaying : DEFAULT_STATE.meIsPlaying,

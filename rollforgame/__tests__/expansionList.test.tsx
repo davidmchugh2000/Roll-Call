@@ -135,6 +135,48 @@ describe('ExpansionList', () => {
       expect(mockFetchThings).toHaveBeenCalledTimes(2);
     });
 
+    it('a failed BGG batch is not remembered as "no picture"; the batch that answered is', async () => {
+      const many = Array.from({ length: 25 }, (_, i) => ({ id: String(200 + i), name: `Add-on ${String(i).padStart(2, '0')}` }));
+      // Opening asks for the first 15 (they answer, with no pictures); Show all asks for the other 10, and that fails.
+      mockFetchThings.mockImplementation(async (ids: string[]) => (ids.includes('200') ? ids.map((id) => ({ id, thumbnail: '' })) : []));
+      const tree = await render({ ownGames: [], links: many });
+      await act(async () => buttons(tree)[0].props.onPress());
+      await act(async () => buttons(tree)[buttons(tree).length - 1].props.onPress()); // Show all
+      mockFetchThings.mockClear();
+      mockFetchThings.mockResolvedValue([]);
+      const again = await render({ ownGames: [], links: many });
+      await act(async () => buttons(again)[0].props.onPress());
+      await act(async () => buttons(again)[buttons(again).length - 1].props.onPress());
+      // Only the 10 from the failed lookup are asked again.
+      expect(mockFetchThings.mock.calls.flatMap((c) => c[0]).sort()).toEqual(Array.from({ length: 10 }, (_, i) => String(215 + i)));
+    });
+
+    it('one lookup of more than 20: a failed batch is left out, the answered batch is kept', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { getExpansionThumbs } = require('@/services/expansionThumbs') as typeof import('@/services/expansionThumbs');
+      const ids = Array.from({ length: 30 }, (_, i) => String(400 + i));
+      mockFetchThings.mockImplementation(async (batch: string[]) => (batch.includes('400') ? batch.map((id) => ({ id, thumbnail: '' })) : []));
+      const got = await getExpansionThumbs(ids);
+      expect(mockFetchThings.mock.calls.map((c) => c[0].length)).toEqual([20, 10]);
+      expect(Object.keys(got).sort()).toEqual(ids.slice(0, 20));
+      mockFetchThings.mockClear();
+      await getExpansionThumbs(ids);
+      expect(mockFetchThings.mock.calls.flatMap((c) => c[0])).toEqual(ids.slice(20)); // only the failed batch again
+    });
+
+    it('does not ask again for rows already being looked up when "Show all" is tapped', async () => {
+      const many = Array.from({ length: 20 }, (_, i) => ({ id: String(300 + i), name: `Add-on ${String(i).padStart(2, '0')}` }));
+      let release!: () => void;
+      mockFetchThings.mockImplementationOnce(() => new Promise((r) => (release = () => r([]))));
+      const tree = await render({ ownGames: [], links: many });
+      await act(async () => buttons(tree)[0].props.onPress());
+      await act(async () => buttons(tree)[buttons(tree).length - 1].props.onPress());
+      await act(async () => release());
+      const asked = mockFetchThings.mock.calls.flatMap((c) => c[0]);
+      expect(asked).toHaveLength(20);
+      expect(new Set(asked).size).toBe(20);
+    });
+
     it('only looks up the rows on screen', async () => {
       const many = Array.from({ length: 20 }, (_, i) => ({ id: String(100 + i), name: `Add-on ${String(i).padStart(2, '0')}` }));
       const tree = await render({ ownGames: [], links: many });

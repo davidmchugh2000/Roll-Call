@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { formatPrefTime } from '@/components/GamePrefsSheet';
 import {
   View,
   Text,
@@ -577,7 +578,7 @@ function GameRow({
             {prefCounts && prefCounts.length > 0
               ? `★ ${prefCounts.join(', ')} ${prefCounts.length === 1 ? 'player' : 'players'}`
               : formatPlayers(game.minPlayers, game.maxPlayers)}
-            {pref?.preferredPlaytime != null ? ` · ★${pref.preferredPlaytime}m` : ''}
+            {pref?.preferredPlaytime != null ? ` · ★${formatPrefTime(pref.preferredPlaytime).replace(' ', '')}` : ''}
             {pref?.manualWeight != null ? ` · w${pref.manualWeight.toFixed(1)}` : ''}
             {isExpansion ? ' · Expansion' : ''}
             {game.source === 'custom' ? ' · Custom' : ''}

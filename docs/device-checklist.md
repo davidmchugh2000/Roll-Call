@@ -40,7 +40,7 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] Codenames (2–8) reads "Best 4, 6 or 8", 2 and 3 struck through with long red bars; an "8+" column appears only when voters like 8+
 - [ ] The legend under the bars reads "Best · Good · Not recommended (below the line)" and wraps rather than being cut off on a narrow phone (iPhone SE)
 - [ ] A party game with a huge box range (e.g. Telestrations 4–12, or one up to 99) ends in one "N+" column instead of a long row, and the columns still fit the card
-- [ ] A searched game viewed before this update (cached details without the raw poll) shows full-height bars: solid for best, outlined for good, the rest faded, no red and no "below the line" in the legend; once the cached details are refetched (after a week) it shows real bars
+- [ ] A searched game viewed before this update (cached details without the raw poll) shows full-height bars: dark shade for best, light shade for good, the rest faded, no red and no "below the line" in the legend; once the cached details are refetched (after a week) it shows real bars
 - [ ] A custom game shows only "Players · 2–5", no bars, no "Best" and no legend; a game with no player numbers shows no card
 - [ ] The red reads as "bad" in every theme, and is told apart from Pop's orange-red primary by direction (below the line)
 - [ ] VoiceOver/TalkBack reads the card as one sentence ("2 to 8 players. Best with 4, 6 or 8. Recommended with 4 to 8+. Not recommended with 2 to 3.")
@@ -48,7 +48,7 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 ## Game page: Complexity sheet
 - [ ] The Complexity chip has a small chevron; tapping it slides a sheet up from the bottom; Done, tapping the dimmed area and Android back all close it
 - [ ] A grab handle, the title "Complexity" and under it e.g. "Wingspan · 2.45 of 5 · Medium Light"
-- [ ] "EFFORT TO LEARN" top left; the ramp rises slowly then steeply from left to right, its area a faint fill under a stronger line, with no visible gaps or steps between the thin columns
+- [ ] "EFFORT TO LEARN" top left; the ramp rises slowly then steeply from left to right, its area a faint fill under a smooth, stronger line with no visible steps; no two dots crowd each other
 - [ ] Dashed lines at weight 2 and 3.5; under the line "Light / quick teach", "Medium / one rules read", "Heavy / an evening to learn", the band this game is in a little brighter
 - [ ] This game is an accent-colored point on the ramp with "Wingspan 2.45" above it on an accent line; for a heavy game (e.g. Mage Knight 4.3) the label moves beside the point and stays inside the chart
 - [ ] Up to 5 of your games (best-ranked ones) are dots on the ramp; labels never overlap each other, the dots or the ramp line (a crowded label is dropped, its dot stays); labels stacked higher have a thin line down to their dot; a game you rated yourself says "your rating" under its name

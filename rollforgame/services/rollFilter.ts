@@ -9,6 +9,8 @@ export const COMPLEXITY_LABEL_COUNT = 5;
  * the stop below it is 6 hours. Builds before 1.1 used 240 for Any.
  */
 export const MAX_TIME_ANY = 480;
+/** Play time stops in minutes for the Roll slider: 0 at the low end means no minimum, the top stop means any length. */
+export const TIME_STEPS = [0, 30, 45, 60, 90, 120, 180, 240, 360, MAX_TIME_ANY];
 /** The "Any" value older saved filters used, before the 4h and 6h stops. */
 export const OLD_MAX_TIME_ANY = 240;
 

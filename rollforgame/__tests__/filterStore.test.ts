@@ -147,6 +147,17 @@ describe('filterStore persistence (Q5)', () => {
     expect(await load(240, 2)).toBe(240); // saved by this build: a real 4h limit
   });
 
+  it('a saved play time that is not a slider stop falls back, so the slider never says Any while filtering', async () => {
+    await AsyncStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify({ state: { minTime: 50, maxTime: 200 }, version: 2 }));
+    await useFilterStore.persist.rehydrate();
+    expect(useFilterStore.getState().minTime).toBe(0);
+    expect(useFilterStore.getState().maxTime).toBe(480);
+    await AsyncStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify({ state: { minTime: 360, maxTime: 240 }, version: 2 }));
+    await useFilterStore.persist.rehydrate();
+    expect(useFilterStore.getState().minTime).toBe(360);
+    expect(useFilterStore.getState().maxTime).toBe(240);
+  });
+
   it('falls back to defaults for junk in storage', async () => {
     await AsyncStorage.setItem(
       FILTERS_STORAGE_KEY,

@@ -13,6 +13,8 @@ export const THUMB_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** Retry a game BGG gave no picture for (or failed on) sooner than a month. */
 export const NO_THUMB_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 const MAX_CACHED = 1000;
+/** Ids per /thing request (BGG's limit, as in bggApi). */
+const THING_BATCH = 20;
 
 const thumbCache = createDeviceCache<string>('expThumb/v1', {
   ttlMs: THUMB_TTL_MS,
@@ -44,22 +46,25 @@ export async function getExpansionThumbs(ids: string[]): Promise<Record<string, 
   if (missing.length === 0) return out;
 
   const epoch = dataEpoch();
-  let things: Awaited<ReturnType<typeof fetchThingDetails>> = [];
-  try {
-    things = await fetchThingDetails(missing);
-  } catch {
-    return out;
-  }
-  const got = new Map(things.map((t) => [String(t.id), thumbUri(String(t.thumbnail ?? ''))]));
-  // Nothing came back at all: likely offline, so don't remember "no picture".
-  const answered = got.size > 0;
-  for (const id of missing) {
-    const uri = got.get(id);
-    if (uri !== undefined) out[id] = uri;
-    if (!answered || !isCurrentEpoch(epoch)) continue;
-    await thumbCache
-      .set(id, uri ?? '', uri ? undefined : { ttlMs: NO_THUMB_TTL_MS })
-      .catch(() => undefined);
+  // One request per BGG batch, so a batch that fails (fetchThingDetails logs
+  // and skips it) is never mistaken for "these games have no picture".
+  for (let i = 0; i < missing.length; i += THING_BATCH) {
+    const batch = missing.slice(i, i + THING_BATCH);
+    let things: Awaited<ReturnType<typeof fetchThingDetails>> = [];
+    try {
+      things = await fetchThingDetails(batch);
+    } catch {
+      continue;
+    }
+    // Nothing came back for this batch: failed or offline, so remember nothing.
+    if (things.length === 0) continue;
+    const got = new Map(things.map((t) => [String(t.id), thumbUri(String(t.thumbnail ?? ''))]));
+    for (const id of batch) {
+      const uri = got.get(id) ?? '';
+      out[id] = uri;
+      if (!isCurrentEpoch(epoch)) continue;
+      await thumbCache.set(id, uri, uri ? undefined : { ttlMs: NO_THUMB_TTL_MS }).catch(() => undefined);
+    }
   }
   return out;
 }

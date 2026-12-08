@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MIN_TARGET } from '@/components/IconButton';
@@ -43,19 +43,20 @@ export function ExpansionList({
   );
   // Pictures for the rows on screen that have none from a collection,
   // looked up only once the list is open.
+  // Each id is asked about once per list: a lookup still running is not repeated
+  // when "Show all" widens the list, and its answer is kept when it lands.
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
-  const wanted = useMemo(
-    () =>
-      open
-        ? (all ? rows : rows.slice(0, EXPANSION_PREVIEW)).filter((r) => !r.thumbnail && thumbs[r.id] === undefined).map((r) => r.id)
-        : [],
-    [open, all, rows, thumbs]
-  );
-  const wantedKey = wanted.join(',');
+  const asked = useRef(new Set<string>());
+  const wantedKey = (open ? (all ? rows : rows.slice(0, EXPANSION_PREVIEW)) : [])
+    .filter((r) => !r.thumbnail && !asked.current.has(r.id))
+    .map((r) => r.id)
+    .join(',');
   useEffect(() => {
     if (!wantedKey) return;
+    const ids = wantedKey.split(',');
+    ids.forEach((id) => asked.current.add(id));
     let live = true;
-    getExpansionThumbs(wantedKey.split(',')).then((got) => {
+    getExpansionThumbs(ids).then((got) => {
       if (live && Object.keys(got).length > 0) setThumbs((prev) => ({ ...prev, ...got }));
     });
     return () => {
