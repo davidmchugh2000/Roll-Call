@@ -3,13 +3,16 @@ import type { GameEntry, GamePref } from '@/types/bgg';
 import { decodeHtml } from './xmlParser';
 import { isPlainObject, parseSaved, readSaved } from './safeStorage';
 
+// Collection keys use the trimmed, lower-cased username: BGG usernames are
+// not case-sensitive, so "Alice" and "alice" share one cache (review L4).
+// Keys saved under another spelling move over on first use (moveCaseKeys).
 const KEYS = {
-  collection: (username: string) => `@rfg/collection/${username}`,
-  collectionTimestamp: (username: string) => `@rfg/collection/${username}/timestamp`,
-  friendCollection: (username: string) => `@rfg/friend/${username}`,
-  friendTimestamp: (username: string) => `@rfg/friend/${username}/timestamp`,
-  collectionV2: (username: string) => `@rfg/v2/collection/${username}`,
-  friendCollectionV2: (username: string) => `@rfg/v2/friend/${username}`,
+  collection: (username: string) => `@rfg/collection/${normalizeUsername(username)}`,
+  collectionTimestamp: (username: string) => `@rfg/collection/${normalizeUsername(username)}/timestamp`,
+  friendCollection: (username: string) => `@rfg/friend/${normalizeUsername(username)}`,
+  friendTimestamp: (username: string) => `@rfg/friend/${normalizeUsername(username)}/timestamp`,
+  collectionV2: (username: string) => `@rfg/v2/collection/${normalizeUsername(username)}`,
+  friendCollectionV2: (username: string) => `@rfg/v2/friend/${normalizeUsername(username)}`,
   enabledStates: '@rfg/enabledStates',
   blacklist: '@rfg/blacklist',
   blacklistInfo: '@rfg/blacklistInfo',
@@ -284,6 +287,42 @@ async function removeChunked(prefix: string, legacyKey: string): Promise<void> {
   await AsyncStorage.multiRemove([metaKey(prefix), legacyKey, ...keys]);
 }
 
+type CacheKind = 'collection' | 'friend';
+// Spellings already checked this run ("collection:Alice").
+const caseChecked = new Set<string>();
+
+/**
+ * Moves a collection saved under another spelling of the username ("Alice",
+ * " alice") to the normalised keys, once per spelling and run (review L4).
+ * The copy is written before the old keys are removed; if the normalised
+ * keys already hold data, the old spelling's leftovers are just removed.
+ * Never throws: a failure is logged and tried again next run.
+ */
+async function moveCaseKeys(kind: CacheKind, username: string): Promise<void> {
+  const norm = normalizeUsername(username);
+  if (!norm || username === norm || caseChecked.has(`${kind}:${username}`)) return;
+  caseChecked.add(`${kind}:${username}`);
+  const oldBase = `@rfg/${kind}/${username}`;
+  const oldV2 = `@rfg/v2/${kind}/${username}/`;
+  try {
+    const all = await AsyncStorage.getAllKeys();
+    const old = all.filter((k) => k === oldBase || k === `${oldBase}/timestamp` || k.startsWith(oldV2));
+    if (!old.length) return;
+    const rename = (k: string) =>
+      k.startsWith(oldV2) ? `@rfg/v2/${kind}/${norm}/${k.slice(oldV2.length)}` : `@rfg/${kind}/${norm}${k.slice(oldBase.length)}`;
+    const hasNew = all.some((k) => k === `@rfg/v2/${kind}/${norm}/meta` || k === `@rfg/${kind}/${norm}`);
+    if (!hasNew) {
+      const values = await AsyncStorage.multiGet(old);
+      const pairs = values.filter((kv): kv is [string, string] => kv[1] != null).map(([k, v]) => [rename(k), v] as [string, string]);
+      if (pairs.length) await AsyncStorage.multiSet(pairs);
+    }
+    await AsyncStorage.multiRemove(old);
+  } catch (err) {
+    caseChecked.delete(`${kind}:${username}`);
+    console.warn(`[storage] Moving ${username}'s saved games failed:`, err instanceof Error ? err.message : err);
+  }
+}
+
 /**
  * Saves the collection. Pass markFresh=false when the data is incomplete
  * (e.g. some /thing batches failed) so the next launch syncs again instead of
@@ -294,6 +333,7 @@ export async function saveCollection(
   games: GameEntry[],
   markFresh = true
 ): Promise<void> {
+  await moveCaseKeys('collection', username);
   await saveChunked(KEYS.collectionV2(username), KEYS.collection(username), games);
   if (markFresh) {
     await AsyncStorage.setItem(KEYS.collectionTimestamp(username), Date.now().toString());
@@ -303,6 +343,7 @@ export async function saveCollection(
 }
 
 export async function loadCollection(username: string): Promise<GameEntry[] | null> {
+  await moveCaseKeys('collection', username);
   return loadChunkedOrResync(KEYS.collectionV2(username), KEYS.collection(username), KEYS.collectionTimestamp(username));
 }
 
@@ -317,6 +358,7 @@ function parseTimestamp(ts: string | null): number | null {
 }
 
 export async function isCollectionStale(username: string): Promise<boolean> {
+  await moveCaseKeys('collection', username);
   const ts = await AsyncStorage.getItem(KEYS.collectionTimestamp(username));
   const saved = parseTimestamp(ts);
   if (saved === null) return true;
@@ -324,6 +366,7 @@ export async function isCollectionStale(username: string): Promise<boolean> {
 }
 
 export async function getCollectionAge(username: string): Promise<number | null> {
+  await moveCaseKeys('collection', username);
   const ts = await AsyncStorage.getItem(KEYS.collectionTimestamp(username));
   const saved = parseTimestamp(ts);
   return saved === null ? null : Date.now() - saved;
@@ -380,6 +423,7 @@ export async function saveFriendCollection(
   games: GameEntry[],
   markFresh: boolean | 'keep' = true
 ): Promise<void> {
+  await moveCaseKeys('friend', username);
   const prefix = KEYS.friendCollectionV2(username);
   const encoded = encodeChunks(games);
   if ((await savedCollectionBytes(prefix)) + encoded.bytes > FRIEND_STORAGE_BUDGET) {
@@ -397,22 +441,26 @@ export async function saveFriendCollection(
 }
 
 export async function loadFriendCollection(username: string): Promise<GameEntry[] | null> {
+  await moveCaseKeys('friend', username);
   return loadChunkedOrResync(KEYS.friendCollectionV2(username), KEYS.friendCollection(username), KEYS.friendTimestamp(username));
 }
 
 export async function clearFriendCollection(username: string): Promise<void> {
+  await moveCaseKeys('friend', username);
   await removeChunked(KEYS.friendCollectionV2(username), KEYS.friendCollection(username));
   await AsyncStorage.removeItem(KEYS.friendTimestamp(username));
 }
 
 /** Ms since a friend's collection was last fully synced, or null if never. */
 export async function getFriendCollectionAge(username: string): Promise<number | null> {
+  await moveCaseKeys('friend', username);
   const ts = await AsyncStorage.getItem(KEYS.friendTimestamp(username));
   const saved = parseTimestamp(ts);
   return saved === null ? null : Date.now() - saved;
 }
 
 export async function isFriendCollectionStale(username: string): Promise<boolean> {
+  await moveCaseKeys('friend', username);
   const ts = await AsyncStorage.getItem(KEYS.friendTimestamp(username));
   const saved = parseTimestamp(ts);
   if (saved === null) return true;
@@ -603,6 +651,7 @@ export async function loadRemovedFriendGames(): Promise<RemovedFriendGames> {
 }
 
 export async function clearUserData(username: string): Promise<void> {
+  await moveCaseKeys('collection', username);
   await removeChunked(KEYS.collectionV2(username), KEYS.collection(username));
   await AsyncStorage.removeItem(KEYS.collectionTimestamp(username));
 }

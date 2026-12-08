@@ -308,8 +308,7 @@ describe('A5 sync guard', () => {
     expect(mocked.fetchCollection).toHaveBeenCalledTimes(1);
   });
 
-  // Review L4, not fixed yet.
-  it.failing('the same user typed with different case is a different cache (no data, full re-download)', async () => {
+  it('the same user typed with different case is a different cache (no data, full re-download)', async () => {
     await saveCollection('alice', [game('1')]);
     expect(await isCollectionStale('Alice')).toBe(false);
   });

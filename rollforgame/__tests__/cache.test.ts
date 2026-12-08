@@ -218,6 +218,27 @@ describe('hand-added and removed games per username (review M2)', () => {
   });
 });
 
+describe('usernames in cache keys are not case-sensitive (review L4)', () => {
+  it('"Alice" and "alice" share one cache', async () => {
+    await saveCollection('Alice', many(2));
+    expect(await loadCollection(' alice ')).toHaveLength(2);
+    expect(await isCollectionStale('ALICE')).toBe(false);
+    expect((await allKeys()).filter((k) => k.includes('Alice'))).toEqual([]);
+  });
+
+  it('moves a cache saved under another spelling once, with its sync time', async () => {
+    await AsyncStorage.multiSet([
+      ['@rfg/v2/friend/Bob/rows/0', JSON.stringify([{ ...game('1'), description: undefined }])],
+      ['@rfg/v2/friend/Bob/meta', JSON.stringify({ v: 2, chunks: 1, count: 1 })],
+      ['@rfg/friend/Bob/timestamp', String(Date.now())],
+    ]);
+    expect(await isFriendCollectionStale('Bob')).toBe(false);
+    expect((await loadFriendCollection('Bob'))!.map((g) => g.bggId)).toEqual(['1']);
+    expect((await allKeys()).filter((k) => k.includes('Bob'))).toEqual([]);
+    expect((await loadFriendCollection('bob'))!.map((g) => g.bggId)).toEqual(['1']);
+  });
+});
+
 describe('v1.1 storage keys', () => {
   it('migrates v1.1 custom games (@rfg/customGames) into manual adds once', async () => {
     const custom = game('custom-1', { source: 'custom', title: 'Home Brew' });
