@@ -51,19 +51,32 @@ describe('region from locale', () => {
   });
 
   it('maps supported countries to their own currency and destination', () => {
-    expect(regionForCountry('GB')).toEqual({ currency: 'GBP', destination: 'GB', languages: ['GB'] });
+    expect(regionForCountry('GB')).toEqual({ currency: 'GBP', destination: 'GB', languages: ['GB'], country: 'GB' });
     expect(regionForCountry('DK')).toMatchObject({ currency: 'DKK', destination: 'DK' });
     expect(regionForCountry('SE')).toMatchObject({ currency: 'SEK', destination: 'SE' });
-    expect(regionForCountry('DE')).toEqual({ currency: 'EUR', destination: 'DE', languages: ['DE', 'GB'] });
+    expect(regionForCountry('DE')).toEqual({ currency: 'EUR', destination: 'DE', languages: ['DE', 'GB'], country: 'DE' });
+    expect(regionForCountry('US')).toEqual({ currency: 'USD', destination: 'US', languages: ['GB'], country: 'US' });
   });
 
   it('sends other euro countries to the German store region', () => {
-    expect(regionForCountry('FR')).toEqual({ currency: 'EUR', destination: 'DE', languages: ['GB'] });
+    expect(regionForCountry('FR')).toEqual({ currency: 'EUR', destination: 'DE', languages: ['GB'], country: 'FR' });
     expect(regionForCountry('IE')).toMatchObject({ currency: 'EUR', destination: 'DE' });
   });
 
+  it('sends other European countries to the European region, where their own stores count as local (M13)', () => {
+    for (const c of ['PL', 'CZ', 'HU', 'RO', 'NO', 'IS', 'LI', 'CH']) {
+      expect(regionForCountry(c)).toMatchObject({ currency: 'EUR', destination: 'DE', country: c });
+      expect(regionForCountry(c).fallback).toBeUndefined();
+    }
+    expect(regionForCountry('CH').languages).toContain('DE');
+    expect(isLocalStore('PL', 'DE', 'PL')).toBe(true);
+    expect(isLocalStore('FR', 'DE', 'PL')).toBe(true);
+    expect(isLocalStore('US', 'DE', 'PL')).toBe(false);
+  });
+
   it('falls back to US', () => {
-    expect(regionForCountry('AU')).toEqual({ currency: 'USD', destination: 'US', languages: ['GB'] });
+    expect(regionForCountry('AU')).toEqual({ currency: 'USD', destination: 'US', languages: ['GB'], country: 'AU', fallback: true });
+    expect(regionForCountry(null)).toEqual({ currency: 'USD', destination: 'US', languages: ['GB'], fallback: true });
     expect(regionForCountry(null)).toMatchObject({ destination: 'US' });
     expect(deviceRegion('en')).toMatchObject({ destination: 'US' });
     expect(deviceRegion('sv-SE')).toMatchObject({ destination: 'SE' });

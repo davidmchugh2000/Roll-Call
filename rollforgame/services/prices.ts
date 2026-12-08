@@ -57,6 +57,13 @@ export type Region = {
   destination: Destination;
   /** BoardGamePrices language codes worth showing (they use country codes: English is "GB"). */
   languages: string[];
+  /** The shopper's own country, when known (stores there are always local). */
+  country?: string;
+  /**
+   * True when BoardGamePrices doesn't cover the shopper's country and these
+   * are US prices instead: "Only stores in my country" then can't apply (M13).
+   */
+  fallback?: true;
 };
 
 // ---------------------------------------------------------------------------
@@ -163,20 +170,34 @@ export function countryFromLocale(locale: string | undefined | null): string | n
   return null;
 }
 
-/** The BoardGamePrices region for a country. Anything unsupported shops as US. */
+/**
+ * Other EU/EEA countries and Switzerland, without the euro and without a
+ * BoardGamePrices region of their own. They shop in the European (DE / EUR)
+ * region, which ships across Europe, rather than the US (review M13).
+ */
+const OTHER_EUROPEAN_COUNTRIES = new Set(['PL', 'CZ', 'HU', 'RO', 'NO', 'IS', 'LI', 'CH']);
+
+/**
+ * The BoardGamePrices region for a country. Other European countries shop in
+ * the European region; anything else unsupported gets US prices, marked
+ * `fallback`.
+ */
 export function regionForCountry(country: string | null): Region {
   switch (country) {
+    case 'US':
+      return { currency: 'USD', destination: 'US', languages: ['GB'], country };
     case 'GB':
-      return { currency: 'GBP', destination: 'GB', languages: ['GB'] };
+      return { currency: 'GBP', destination: 'GB', languages: ['GB'], country };
     case 'DK':
-      return { currency: 'DKK', destination: 'DK', languages: ['DK', 'GB'] };
+      return { currency: 'DKK', destination: 'DK', languages: ['DK', 'GB'], country };
     case 'SE':
-      return { currency: 'SEK', destination: 'SE', languages: ['SE', 'GB'] };
+      return { currency: 'SEK', destination: 'SE', languages: ['SE', 'GB'], country };
     default:
-      if (country && EURO_COUNTRIES.has(country)) {
-        return { currency: 'EUR', destination: 'DE', languages: country === 'DE' || country === 'AT' ? ['DE', 'GB'] : ['GB'] };
+      if (country && (EURO_COUNTRIES.has(country) || OTHER_EUROPEAN_COUNTRIES.has(country))) {
+        const languages = country === 'DE' || country === 'AT' || country === 'CH' || country === 'LI' ? ['DE', 'GB'] : ['GB'];
+        return { currency: 'EUR', destination: 'DE', languages, country };
       }
-      return { currency: 'USD', destination: 'US', languages: ['GB'] };
+      return { currency: 'USD', destination: 'US', languages: ['GB'], ...(country ? { country } : {}), fallback: true };
   }
 }
 
@@ -423,12 +444,16 @@ export function dealPriceText(
  * have destination DE (see regionForCountry), so there any euro-area store
  * counts as local: a guess, since we do not know which euro country the user
  * lives in. Elsewhere the store must be in the destination country itself.
- * A store with no country is never local.
+ * A store in `homeCountry` (the shopper's own) is local too. A store with
+ * no country is never local.
  */
-export function isLocalStore(storeCountry: string, destination: string): boolean {
+export function isLocalStore(storeCountry: string, destination: string, homeCountry?: string): boolean {
   const store = storeCountry.trim().toUpperCase();
   const dest = destination.trim().toUpperCase();
   if (!store || !dest) return false;
+  // A store in the shopper's own country is always local (a Polish store for a
+  // shopper in Poland, who gets European prices; M13).
+  if (homeCountry && store === homeCountry.trim().toUpperCase()) return true;
   return dest === 'DE' ? EURO_COUNTRIES.has(store) : store === dest;
 }
 
@@ -463,10 +488,11 @@ export function bestDeals(
   limit = 5,
   destination?: string,
   mode: DealPriceMode = DEFAULT_DEAL_PRICE_MODE,
-  localOnly = false
+  localOnly = false,
+  homeCountry?: string
 ): Deal[] {
   const home = destination?.trim().toUpperCase() ?? '';
-  const pool = dealPool(info, languages).filter((d) => !(localOnly && home) || isLocalStore(d.country, home));
+  const pool = dealPool(info, languages).filter((d) => !(localOnly && home) || isLocalStore(d.country, home, homeCountry));
   const foreign = (d: Deal) => (home && d.country !== home ? 1 : 0);
   return pool
     .slice()
@@ -475,8 +501,8 @@ export function bestDeals(
 }
 
 /** How many of the offers bestDeals would consider are from stores abroad (what `localOnly` hides). */
-export function abroadCount(info: PriceInfo, languages: string[], destination: string): number {
-  return dealPool(info, languages).filter((d) => !isLocalStore(d.country, destination)).length;
+export function abroadCount(info: PriceInfo, languages: string[], destination: string, homeCountry?: string): number {
+  return dealPool(info, languages).filter((d) => !isLocalStore(d.country, destination, homeCountry)).length;
 }
 
 /**

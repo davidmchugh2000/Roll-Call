@@ -85,13 +85,18 @@ export function DealsSection({ bggId }: { bggId: string }) {
   useEffect(() => load(), [load]);
   useEffect(() => setShowAbroad(false), [bggId]);
 
-  const filtering = localOnly && !showAbroad;
+  // Where BoardGamePrices doesn't cover the shopper's country these are US
+  // prices, and "only my country" would keep only US stores (M13): show all.
+  const filtering = localOnly && !showAbroad && !region.fallback;
   const deals = useMemo(
-    () => (state.status === 'ready' ? bestDeals(state.info, region.languages, 5, region.destination, mode, filtering) : []),
+    () =>
+      state.status === 'ready'
+        ? bestDeals(state.info, region.languages, 5, region.destination, mode, filtering, region.country)
+        : [],
     [state, region, mode, filtering]
   );
   const abroad = useMemo(
-    () => (state.status === 'ready' && filtering ? abroadCount(state.info, region.languages, region.destination) : 0),
+    () => (state.status === 'ready' && filtering ? abroadCount(state.info, region.languages, region.destination, region.country) : 0),
     [state, region, filtering]
   );
   // Price memory (I12): note the top deal's price, like with like (mode, store
@@ -228,7 +233,9 @@ export function DealsSection({ bggId }: { bggId: string }) {
             </Text>
           </TouchableOpacity>
           <Text className="text-textMuted text-xs">
-            {`Prices in ${state.info.currency}, shipping to ${region.destination}, from ${state.info.sitename}.`}
+            {region.fallback
+              ? `Prices in ${state.info.currency} for shipping to the US, from ${state.info.sitename}, which doesn't cover ${region.country ?? 'your country'} yet, so stores in every country are shown.`
+              : `Prices in ${state.info.currency}, shipping to ${region.destination}, from ${state.info.sitename}.`}
             {deals.some((d) => !d.store) ? ` ${state.info.sitename} names the store when you tap a price.` : ''}
             {' Stores may charge differently at checkout.'}
           </Text>
