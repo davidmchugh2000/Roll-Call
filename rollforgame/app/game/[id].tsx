@@ -17,6 +17,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { GameDetailsSkeleton } from '@/components/Skeleton';
 import { ExpansionList } from '@/components/ExpansionList';
+import { PlayHistory } from '@/components/PlayHistory';
 import { DealsSection } from '@/components/DealsSection';
 import { ShareGameButton } from '@/components/ShareGameButton';
 import { InfoChip } from '@/components/InfoChip';
@@ -26,7 +27,6 @@ import { PoweredByBgg } from '@/components/PoweredByBgg';
 import { GamePrefsSheet, prefSummary } from '@/components/GamePrefsSheet';
 import { CollectionStatus, OwnedByLine } from '@/components/GameOwnership';
 import { PlayUndoBar } from '@/components/PlayUndoBar';
-import { playSummary } from '@/services/plays';
 import { usePlaysStore } from '@/stores/playsStore';
 import { SimilarRoll } from '@/components/SimilarRoll';
 import { canFindSimilar, type SimilarSource } from '@/services/similar';
@@ -252,18 +252,7 @@ export default function GameScreen() {
             {isCustom && <Pill text="Custom game" />}
           </View>
           <OwnedByLine bggId={id} />
-          <View className="flex-row flex-wrap items-center mb-4" style={{ gap: 6, marginTop: -8 }}>
-            <Text className="text-textMuted text-xs">{playSummary(playEntry, Date.now())}</Text>
-            <Text className="text-textMuted text-xs">·</Text>
-            <TouchableOpacity
-              onPress={onLogPlay}
-              accessibilityRole="button"
-              accessibilityHint="Logs a play of this game on this phone"
-              hitSlop={12}
-            >
-              <Text className="text-link text-xs font-semibold">Log a play</Text>
-            </TouchableOpacity>
-          </View>
+          <PlayHistory id={id} title={name} entry={playEntry} onLogPlay={onLogPlay} />
 
           {baseGame && (
             <TouchableOpacity onPress={() => router.push({ pathname: '/game/[id]', params: { id: baseGame.id, name: baseGame.name } })} className="mb-4">

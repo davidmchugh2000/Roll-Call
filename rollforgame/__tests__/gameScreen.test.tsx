@@ -466,3 +466,42 @@ describe('per-game play time presets', () => {
     expect(prefSummary({ preferredPlaytime: 480 })).toBe('8 h');
   });
 });
+
+describe('removing a play logged by mistake', () => {
+  it('lists the play dates and removes one after a confirm', async () => {
+    const day = 86400000;
+    const now = Date.now();
+    await act(async () => {
+      usePlaysStore.setState({ plays: { '13': { count: 3, last: now, recent: [now, now - 3 * day, now - 9 * day] } }, loaded: true, lastLogged: null });
+    });
+    const tree = await render();
+    expect(textOf(tree)).toContain('Played 3 times · last today');
+    expect(textOf(tree)).not.toContain('Remove');
+    await act(async () => pressByLabel(tree, 'Played 3 times · last today. Play history'));
+    const removes = tree.root.findAll((n) => typeof n.props.onPress === 'function' && /^Remove the play on /.test(n.props.accessibilityLabel ?? ''));
+    expect(removes.length).toBeGreaterThanOrEqual(3);
+
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await act(async () => removes[0].props.onPress());
+    const buttons = alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    expect(alert.mock.calls[0][0]).toBe('Remove this play?');
+    expect(usePlaysStore.getState().plays['13'].count).toBe(3); // nothing until confirmed
+    await act(async () => buttons.find((b) => b.text === 'Remove')!.onPress!());
+    alert.mockRestore();
+
+    const e = usePlaysStore.getState().plays['13'];
+    expect(e.count).toBe(2);
+    expect(e.last).toBe(now - 3 * day); // the next most recent play takes over
+    expect(textOf(tree)).toContain('Played twice · last 3 days ago');
+  });
+
+  it('says how many older plays are only counted', async () => {
+    const now = Date.now();
+    await act(async () => {
+      usePlaysStore.setState({ plays: { '13': { count: 12, last: now, recent: [now] } }, loaded: true, lastLogged: null });
+    });
+    const tree = await render();
+    await act(async () => pressByLabel(tree, 'Played 12 times · last today. Play history'));
+    expect(textOf(tree)).toContain('And 11 older plays.');
+  });
+});

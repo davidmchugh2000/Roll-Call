@@ -17,6 +17,8 @@ type PlaysState = {
   logPlay: (id: string, title: string, at?: number) => number;
   /** Takes back the play offered for Undo. */
   undoLastPlay: () => void;
+  /** Removes one logged play of `id`, the one at `at` (a play logged by mistake). */
+  removePlayAt: (id: string, at: number) => void;
   /** Hides the Undo offer, keeping the play. */
   dismissUndo: () => void;
   /**
@@ -89,6 +91,15 @@ export const usePlaysStore = create<PlaysState>((set, get) => ({
     const plays = removePlay(get().plays, pending.id, pending.at);
     set({ plays, lastLogged: null });
     if (get().loaded) void savePlays(plays);
+  },
+
+  removePlayAt: (id, at) => {
+    const plays = removePlay(get().plays, id, at);
+    if (plays === get().plays) return;
+    const pending = get().lastLogged;
+    set({ plays, lastLogged: pending && pending.id === id && pending.at === at ? null : pending });
+    if (get().loaded) void savePlays(plays);
+    else void get().loadPlays();
   },
 
   dismissUndo: () => set({ lastLogged: null }),
