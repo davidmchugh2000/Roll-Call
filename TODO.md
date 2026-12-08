@@ -27,7 +27,7 @@ Based on PR #2 (claude/project-thread-2m5tjl), which is based on PR #1.
 - "Add to collection" button on the game page
 - Store names on deals: ask BoardGamePrices to add them to /api/info (owner decision; see docs/untested-on-phone.md)
 - Decide whether the game page should stay a modal now that Search opens it too
-- Settings "Powered by BGG" logo low contrast on dark background
+- (fixed, review M15) Settings "Powered by BGG" logo low contrast on dark background
 - Phase 1: CI, delete proxy/
 
 ## Findings and suggestions
@@ -66,3 +66,9 @@ Based on PR #2 (claude/project-thread-2m5tjl), which is based on PR #1.
 - expo-splash-screen isn't installed (not even through expo), and adding it changes native config, so startup shows a themed loading view (app name and spinner) after the native splash. At the next native build, adding it and holding the splash until data loads would make the start seamless. rollforgame/components/StartupView.tsx
 - The new Settings threshold slider saves settings on every 5% step while dragging (as SimpleSlider did). Harmless (a tiny write), but saving on release would be tidier. rollforgame/components/StepSlider.tsx
 - Idea: the play time labels (now 12 pt) are 8 across; on a 320 pt-wide phone they are tight. A quick device check, or showing only the selected ends, would settle it. rollforgame/components/TimeRangeSlider.tsx
+- Independent review (findings doc, Dec 2026), tests in rollforgame/__tests__/review/:
+  - Fixed, with tests: H1, H2, H3, M7 (earlier commits); M9 (removed friends leave Who's playing, Players and Roll 3), M10 (list search shows typo matches only when nothing matches as typed), M11 (catalog search: titles starting with the typed text beat short typo matches), M12 (search keeps the last results while typing), M15 (Settings logo on a light backdrop), L3 (Force sync during a background check still downloads), L17 (chart labels keep "Season 1/2"), L23 (Friends' all on/off acts on the shown games during a search), L25 (damaged sync timestamp), L28 (mechanism picker includes friends' mechanisms).
+  - L25 was worse than the review said: a damaged sync timestamp parsed as NaN, and `NaN > STALE_MS` is false, so that collection counted as fresh forever and never auto-synced. It now counts as stale. rollforgame/services/cache.ts
+  - Adapted as stale (code changed, not a bug): FriendEntry lost its `enabled` flag (B-rollScreen, C-misc, E-misc, E-forceSync, E-searchShown); Roll 3's "Fewer players" is an icon button found by its accessibility label (E-rollScreen); "mind" no longer shows Wind once M10 is fixed, and Friends' toggle is named "Include N shown of sam's games" during a search (E-searchShown); the logo test checks the PoweredByBgg backdrop (B-themes).
+  - Left visible as it.failing: M16 (25 theme colour pairs below WCAG: borders, toggle tracks and knobs, Pop's primary, weightMedium; a design call best judged on a device) and L24 (the "8+" Players chip means exactly 8; relabel it "8" or make it mean 8 or more: owner's call). B-themes.test.ts, E-rollScreen.test.tsx
+  - Suggestion: Who's playing is pruned when a friend is removed, and the Roll screen also ignores unknown names at render. It deliberately does not prune after loadFriends, so a friends list that failed to load can't wipe the picks.
