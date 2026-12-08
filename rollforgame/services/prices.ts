@@ -493,7 +493,9 @@ export function bestDeals(
 ): Deal[] {
   const home = destination?.trim().toUpperCase() ?? '';
   const pool = dealPool(info, languages).filter((d) => !(localOnly && home) || isLocalStore(d.country, home, homeCountry));
-  const foreign = (d: Deal) => (home && d.country !== home ? 1 : 0);
+  // "Foreign" means what isLocalStore says, so in the euro region a cheaper
+  // French store isn't ranked below a dearer German one (review L9).
+  const foreign = (d: Deal) => (home && !isLocalStore(d.country, home, homeCountry) ? 1 : 0);
   return pool
     .slice()
     .sort((a, b) => STOCK_ORDER[a.stock] - STOCK_ORDER[b.stock] || foreign(a) - foreign(b) || dealPrice(a, mode) - dealPrice(b, mode))

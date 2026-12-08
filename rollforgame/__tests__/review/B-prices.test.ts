@@ -90,8 +90,7 @@ describe('B euro region: local stores', () => {
   // FAILS: bestDeals' "foreign" tie-break compares country === 'DE', so a
   // cheaper store in France/Netherlands/... is ranked below a dearer German one
   // even though isLocalStore() treats both as local.
-  // Review L9, not fixed yet.
-  it.failing('ranks the cheaper euro-area store first', () => {
+  it('ranks the cheaper euro-area store first', () => {
     const deals = bestDeals(info, ['GB'], 5, 'DE', 'withShipping', true);
     expect(deals.map((d) => d.country)).toEqual(['FR', 'DE']);
   });

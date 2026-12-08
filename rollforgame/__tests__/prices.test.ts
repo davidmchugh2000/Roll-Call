@@ -549,8 +549,10 @@ describe('stores in the user\'s country only', () => {
 
   it('keeps any euro-area store for a euro user (destination DE), and drops DK, GB, US', () => {
     const i = info([offer('FR', 40, 1), offer('DE', 45, 2), offer('NL', 30, 3), offer('DK', 20, 4), offer('GB', 22, 5), offer('US', 25, 6)]);
-    // Germany still sorts first, as for the non-filtered list.
-    expect(countries(i, 'DE', true)).toEqual(['DE45', 'NL30', 'FR40']);
+    // Every euro-area store is local, so the cheapest comes first (review L9;
+    // Germany used to sort first).
+    expect(countries(i, 'DE', true)).toEqual(['NL30', 'FR40', 'DE45']);
+    expect(countries(i, 'DE', false)).toEqual(['NL30', 'FR40', 'DE45', 'DK20', 'GB22', 'US25']);
     expect(abroadCount(i, ['GB'], 'DE')).toBe(3);
   });
 
