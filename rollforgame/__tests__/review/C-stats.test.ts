@@ -71,13 +71,13 @@ describe('C: complexityChart edge cases', () => {
     expect(rampHeight(undefined as any)).toBe(0);
     expect(weightToFraction(Infinity)).toBe(0); // Infinity -> 0 (junk-in) documented
   });
-  it('k = 1.3 math: step sizes quoted in the docs', () => {
+  it('k = 1.0 math: step sizes quoted in the docs', () => {
     const step = (a: number, b: number) => rampHeight(b) - rampHeight(a);
-    expect(STEEPNESS).toBe(1.3);
-    expect(step(2, 3)).toBeCloseTo(0.054, 2);
-    expect(step(3, 4)).toBeCloseTo(0.1966, 2); // docs say 0.18
-    expect(step(4, 5)).toBeCloseTo(0.73, 2);
-    expect(effort(5) / effort(1)).toBeCloseTo(Math.exp(5.2), 5);
+    expect(STEEPNESS).toBe(1.0);
+    expect(step(2, 3)).toBeCloseTo(0.087, 2);
+    expect(step(3, 4)).toBeCloseTo(0.237, 2);
+    expect(step(4, 5)).toBeCloseTo(0.644, 2);
+    expect(effort(5) / effort(1)).toBeCloseTo(Math.exp(4), 5);
   });
   it('ramp columns strictly rising, n=0/1/negative', () => {
     expect(rampColumns(0)).toEqual([]);

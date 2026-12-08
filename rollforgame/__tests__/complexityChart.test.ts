@@ -42,14 +42,14 @@ describe('the effort ramp', () => {
     expect(weightToFraction(NaN)).toBe(0);
   });
 
-  it('is (e^(k(w−1)) − 1) / (e^(4k) − 1) with k = 1.3, from 0 at weight 1 to 1 at weight 5', () => {
-    expect(STEEPNESS).toBe(1.3);
+  it('is (e^(k(w−1)) − 1) / (e^(4k) − 1) with k = 1.0, from 0 at weight 1 to 1 at weight 5', () => {
+    expect(STEEPNESS).toBe(1.0);
     expect(effort(1)).toBe(1);
-    expect(effort(3)).toBeCloseTo(Math.exp(2.6));
-    for (const w of [1.5, 2.3, 3.2, 3.9, 4.6]) expect(rampHeight(w)).toBeCloseTo((Math.exp(1.3 * (w - 1)) - 1) / (Math.exp(5.2) - 1), 10);
-    expect(rampHeight(2.3)).toBeCloseTo(0.025, 2);
-    expect(rampHeight(3.2)).toBeCloseTo(0.09, 2);
-    expect(rampHeight(3.9)).toBeCloseTo(0.235, 2);
+    expect(effort(3)).toBeCloseTo(Math.exp(2));
+    for (const w of [1.5, 2.3, 3.2, 3.9, 4.6]) expect(rampHeight(w)).toBeCloseTo((Math.exp(w - 1) - 1) / (Math.exp(4) - 1), 10);
+    expect(rampHeight(2.3)).toBeCloseTo(0.05, 2);
+    expect(rampHeight(3.2)).toBeCloseTo(0.15, 2);
+    expect(rampHeight(3.9)).toBeCloseTo(0.32, 2);
     expect(rampHeight(1)).toBe(0);
     expect(rampHeight(5)).toBeCloseTo(1);
     expect(rampHeight(9)).toBeCloseTo(1);
@@ -69,11 +69,20 @@ describe('the effort ramp', () => {
       last = h;
     }
     // 4 to 5 is a different world from 2 to 3.
-    expect(climb(2, 3)).toBeCloseTo(0.054, 2);
-    expect(climb(4, 5)).toBeCloseTo(0.73, 2);
-    expect(climb(4, 5)).toBeGreaterThanOrEqual(10 * climb(2, 3));
+    expect(climb(2, 3)).toBeCloseTo(0.087, 2);
+    expect(climb(4, 5)).toBeCloseTo(0.644, 2);
+    expect(climb(4, 5)).toBeGreaterThanOrEqual(7 * climb(2, 3));
     // Low at first: a medium-light game is still under a tenth of the way up.
     expect(rampHeight(2.45)).toBeLessThan(0.1);
+  });
+
+  it('gets steep from about 3.6: from there it climbs faster than its average slope', () => {
+    const slope = (w: number) => (rampHeight(w + 0.001) - rampHeight(w - 0.001)) / 0.002;
+    const average = 1 / 4;
+    expect(slope(3.5)).toBeLessThan(average);
+    expect(slope(3.7)).toBeGreaterThan(average);
+    // Heavy games (3.6 up) take over three quarters of the climb.
+    expect(1 - rampHeight(3.6)).toBeGreaterThan(0.75);
   });
 
   it('fills the ramp with rising columns', () => {
@@ -169,7 +178,7 @@ describe('neighbours and the sentence', () => {
 
   it('Terraforming Mars between Catan and Gloomhaven: a small step up, then a much bigger climb', () => {
     const two = shelf([['13', 'Catan', 2.3], ['174430', 'Gloomhaven', 3.9]]);
-    // Catan to 3.2 is 0.07 of the ramp, 3.2 to Gloomhaven 0.15: over 2x, and over the 0.12 big line.
+    // Catan to 3.2 is 0.10 of the ramp, 3.2 to Gloomhaven 0.17: over 1.6x, and over the 0.12 big line.
     expect(climb(2.3, 3.2)).toBeLessThan(0.12);
     expect(climb(3.2, 3.9)).toBeGreaterThanOrEqual(0.12);
     expect(say(3.2, two)).toBe('A small step up from Catan. Gloomhaven is a much bigger climb.');
@@ -195,11 +204,11 @@ describe('neighbours and the sentence', () => {
     // A big step up (0.13 of the ramp), then 0.22 more: big, but under twice as big.
     const high = shelf([['1', 'Low', 3.3], ['2', 'High', 4.4]]);
     expect(say(3.9, high)).toBe('A big step up from Low. High is another big climb.');
-    // Up 0.07 from Low, then 0.13 more: a big climb, but under twice as big.
+    // Up 0.09 from Low, then 0.15 more: over 1.6 times as big, so "much bigger".
     const near = shelf([['1', 'Low', 3], ['2', 'High', 4]]);
-    expect(climb(3, 3.5)).toBeCloseTo(0.07, 2);
-    expect(climb(3.5, 4)).toBeCloseTo(0.13, 2);
-    expect(say(3.5, near)).toBe('A small step up from Low. High is a bigger climb.');
+    expect(climb(3, 3.5)).toBeCloseTo(0.089, 2);
+    expect(climb(3.5, 4)).toBeCloseTo(0.148, 2);
+    expect(say(3.5, near)).toBe('A small step up from Low. High is a much bigger climb.');
   });
 
   it('says games that are about the same once, as one sentence', () => {
@@ -316,8 +325,8 @@ describe('placeRampLabels', () => {
       for (const b of all) if (a !== b) expect(overlap(a, b)).toBe(false);
       for (const d of [dotAt(2.45), ...dots]) expect(overlap(a, d)).toBe(false);
     }
-    // Catan sits right beside Wingspan's mast and the stacked Azul label: no room, so its label goes (the dot stays).
-    expect(placed.map((p) => p.key)).toEqual(['codenames', 'tm', 'gloom']);
+    // Catan sits right beside Wingspan's mast and Azul's label: no room, so its label goes (the dot stays).
+    expect(placed.map((p) => p.key)).toEqual(['codenames', 'azul', 'tm', 'gloom']);
   });
 
   it('tries the next side when one is taken, and drops a label with no free side', () => {

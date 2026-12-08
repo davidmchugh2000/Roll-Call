@@ -15,10 +15,12 @@ import type { GameEntry, GamePref } from '@/types/bgg';
 export const WEIGHT_MIN = 1;
 export const WEIGHT_MAX = 5;
 /**
- * How fast effort grows per point of weight (k in the ramp formula). A guess;
- * at 1.3, 2 to 3 is a ~0.05 step of the ramp and 4 to 5 a ~0.73 one.
+ * How fast effort grows per point of weight (k in the ramp formula). At 1.0
+ * the curve gets steeper than its average slope at weight 3.6, where games
+ * start to feel hard (1.3 put that at 3.7 and looked flat until the end):
+ * 2 to 3 is a ~0.09 step of the ramp, 3 to 4 a ~0.24 one and 4 to 5 a ~0.64 one.
  */
-export const STEEPNESS = 1.3;
+export const STEEPNESS = 1.0;
 /**
  * Light games sit near the floor of a steep ramp, so what is drawn is lifted
  * by this share of the chart's height (the baseline to the top): dots stay
@@ -108,20 +110,20 @@ export function pickDots(shelf: ShelfGame[], currentId: string, rankOf: RankOf, 
 }
 
 /**
- * Step sizes, as a share of the whole ramp's climb. With k = 1.3 the ramp
- * climbs 0.05 from weight 2 to 3, 0.18 from 3 to 4 and 0.73 from 4 to 5;
- * Catan 2.3 to Terraforming Mars 3.2 is 0.07, Terraforming Mars to
- * Gloomhaven 3.9 is 0.15.
- * - under SAME_STEP (0.005, about 0.1 of weight among light games): "about the same";
+ * Step sizes, as a share of the whole ramp's climb. With k = 1.0 the ramp
+ * climbs 0.09 from weight 2 to 3, 0.24 from 3 to 4 and 0.64 from 4 to 5;
+ * Catan 2.3 to Terraforming Mars 3.2 is 0.10, Terraforming Mars to
+ * Gloomhaven 3.9 is 0.17.
+ * - under SAME_STEP (0.01, about 0.2 of weight among light games): "about the same";
  * - under BIG_STEP (0.12): "a small step"; at or over it, "a big step";
  * - the heavier game is "a much bigger climb" when its climb is at least
- *   MUCH_BIGGER (2) times the step up from the lighter one, and, for it to
+ *   MUCH_BIGGER (1.6) times the step up from the lighter one, and, for it to
  *   count even when small, at least MUCH_MIN (0.05) of the ramp.
- * Guesses, tuned to k = 1.3.
+ * Guesses, tuned to k = 1.0.
  */
-export const SAME_STEP = 0.005;
+export const SAME_STEP = 0.01;
 export const BIG_STEP = 0.12;
-export const MUCH_BIGGER = 2;
+export const MUCH_BIGGER = 1.6;
 export const MUCH_MIN = 0.05;
 
 export type Neighbours = {
@@ -243,7 +245,7 @@ export function sheetSubtitle(name: string, weight: number): string {
 /** The chart's summary for screen readers. */
 export function chartSummary(name: string, weight: number, dots: ShelfGame[]): string {
   const h = rampHeight(weight);
-  const where = h < 0.1 ? 'low on' : h < 0.3 ? 'partway up' : 'high on';
+  const where = h < 0.12 ? 'low on' : h < 0.4 ? 'partway up' : 'high on';
   const band = bandFor(weight);
   const yours = dots.length ? ` Your games: ${dots.map((d) => `${d.name} ${d.weight.toFixed(1)}`).join(', ')}.` : '';
   return `Effort to learn rises steeply with BGG complexity. ${name} sits at ${weight.toFixed(2)}, ${where} the curve: ${band.words}.${yours}`;
