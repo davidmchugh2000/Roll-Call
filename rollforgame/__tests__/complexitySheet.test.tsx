@@ -92,14 +92,15 @@ describe('ComplexitySheet', () => {
     expect(chart.props.accessibilityLabel).toMatch(/^Effort to learn rises steeply with BGG complexity\. Wingspan sits at 2\.45, low on the curve: one rules read\. Your games: /);
   });
 
-  it('draws the ramp as thin columns rising to the right, with the band words under it', () => {
+  it('draws the ramp as a smooth vector curve over a tinted area, with the band words under it', () => {
     const tree = render(sheet());
     layout(tree, 340);
-    const [first] = host(tree, (p) => p.testID === 'ramp-first');
-    const [last] = host(tree, (p) => p.testID === 'ramp-last');
-    expect(styleOf(last).height).toBeGreaterThan(styleOf(first).height * 10);
-    const [ramp] = host(tree, (p) => p.testID === 'ramp');
-    expect(ramp.props.children).toHaveLength(158);
+    const line = tree.root.findAll((n) => n.props.testID === 'ramp-line' && typeof n.props.d === 'string')[0];
+    const area = tree.root.findAll((n) => n.props.testID === 'ramp-area' && typeof n.props.d === 'string')[0];
+    expect(line.props.d).toMatch(/^M12,/);
+    expect(line.props.d.split('L')).toHaveLength(97);
+    expect(line.props.fill).toBe('none');
+    expect(area.props.d.endsWith('Z')).toBe(true);
     const text = textOf(tree);
     for (const w of ['Light', 'quick teach', 'Medium', 'one rules read', 'Heavy', 'an evening to learn', 'EFFORT TO LEARN']) expect(text).toContain(w);
   });
@@ -137,16 +138,24 @@ describe('ComplexitySheet', () => {
     expect(host(tree, (p) => p.testID === 'dot-detail')).toHaveLength(1);
   });
 
-  it('draws up to 5 of the best-ranked shelf games as dots on the ramp, with labels once it has a width', () => {
+  it('draws the best-ranked shelf games as dots on the ramp, none crowding another, with labels once it has a width', () => {
     const tree = render(sheet());
     expect(ids(tree, 'shelf-dot-')).toHaveLength(0);
     layout(tree, 340);
     const dots = ids(tree, 'shelf-dot-');
-    expect(dots).toHaveLength(5);
-    expect(dots).toContain('shelf-dot-224517');
+    // Gloomhaven (3.91) sits on Brass (3.87); Catan and Pandemic sit on Wingspan's own marker
+    // (2.45); Ticket to Ride (1.83) on Azul (1.76): the better-ranked of each pair stays.
+    expect(dots.sort()).toEqual(['shelf-dot-178900', 'shelf-dot-224517', 'shelf-dot-230802']);
     expect(dots).not.toContain('shelf-dot-900000001');
-    expect(ids(tree, 'shelf-label-').length).toBeGreaterThanOrEqual(3);
-    expect(textOf(tree)).toContain('Dots: your 5 most popular games.');
+    expect(ids(tree, 'shelf-label-')).toHaveLength(3);
+    expect(textOf(tree)).toContain('Dots: your 3 most popular games.');
+    const centres = host(tree, (p) => typeof p.testID === 'string' && (p.testID.startsWith('shelf-dot-') || p.testID === 'game-marker')).map((n) => {
+      const st = styleOf(n);
+      return [st.left + st.width / 2, st.top + st.height / 2];
+    });
+    for (let i = 0; i < centres.length; i++)
+      for (let j = i + 1; j < centres.length; j++)
+        expect(Math.hypot(centres[i][0] - centres[j][0], centres[i][1] - centres[j][1])).toBeGreaterThanOrEqual(19);
     // Dots sit on the ramp: a heavy game higher up than a light one.
     const top = (id: string) => styleOf(host(tree, (p) => p.testID === `shelf-dot-${id}`)[0]).top;
     expect(top('224517')).toBeLessThan(top('178900') - 25);

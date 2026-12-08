@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Line, Path } from 'react-native-svg';
 import {
   BANDS,
   GAME_SIDES,
@@ -10,7 +11,7 @@ import {
   neighbours,
   pickDots,
   placeRampLabels,
-  rampColumns,
+  rampPaths,
   rampX,
   rampY,
   sentenceText,
@@ -30,8 +31,6 @@ const PAD = 12;
 const RAMP_TOP = 24;
 const BASE = 170;
 const CHART_HEIGHT = BASE + 56;
-/** One ramp column per this many points of width. */
-const COLUMN_WIDTH = 2;
 const STROKE = 2.5;
 const GAME_DOT = 13;
 const DOT = 13;
@@ -97,11 +96,15 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const shelf = useMemo(() => shelfGames(games, prefs), [games, prefs]);
-  const dots = useMemo(() => pickDots(shelf, gameId, rankOf), [shelf, gameId]);
+  // Dots at least a dot and a half apart (centre to centre), so none crowd another or this game's marker.
+  const dots = useMemo(
+    () => pickDots(shelf, gameId, rankOf, undefined, { box: { width, pad: PAD, top: RAMP_TOP, base: BASE }, gameWeight: weight, minGap: DOT * 1.5 }),
+    [shelf, gameId, width, weight]
+  );
   const sentence = useMemo(() => comparisonSentence(weight, neighbours(weight, shelf, gameId, rankOf)), [weight, shelf, gameId]);
 
   const box: RampBox = { width, pad: PAD, top: RAMP_TOP, base: BASE };
-  const columns = useMemo(() => rampColumns(Math.max(0, Math.round((width - 2 * PAD) / COLUMN_WIDTH))), [width]);
+  const paths = useMemo(() => rampPaths({ width, pad: PAD, top: RAMP_TOP, base: BASE }), [width]);
   const at = (w: number) => ({ x: rampX(w, box), y: rampY(w, box) });
   const game = at(weight);
 
@@ -161,35 +164,23 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
       >
         {width > 0 && (
           <>
-            {/* Band boundaries at 2 and 3.5, dashed. */}
-            {[2, 3.5].map((w) => (
-              <View key={w} style={{ position: 'absolute', left: bandX(w), top: 20, height: BASE - 20, width: 1 }}>
-                {Array.from({ length: Math.floor((BASE - 20) / 7) }, (_, i) => (
-                  <View key={i} style={{ position: 'absolute', top: i * 7, width: 1, height: 3, backgroundColor: c.border }} />
-                ))}
-              </View>
-            ))}
-
-            {/* The ramp: thin columns under the curve, each topped with a stroke. */}
-            <View
-              testID="ramp"
-              style={{ position: 'absolute', left: PAD, width: width - 2 * PAD, top: 0, height: BASE, flexDirection: 'row', alignItems: 'flex-end' }}
-            >
-              {columns.map((h, i) => (
-                <View
-                  key={i}
-                  testID={i === 0 ? 'ramp-first' : i === columns.length - 1 ? 'ramp-last' : undefined}
-                  style={{
-                    flex: 1,
-                    height: h * (BASE - RAMP_TOP) + STROKE,
-                    backgroundColor: withAlpha(c.link, 0.13),
-                    borderTopWidth: STROKE,
-                    borderTopColor: withAlpha(c.link, 0.6),
-                  }}
-                />
+            {/* Vector drawing: dashed band boundaries at 2 and 3.5, the ramp's tinted area and its curve, the baseline. */}
+            <Svg testID="ramp" width={width} height={BASE + 1} style={{ position: 'absolute', left: 0, top: 0 }}>
+              {[2, 3.5].map((w) => (
+                <Line key={w} x1={bandX(w) + 0.5} x2={bandX(w) + 0.5} y1={20} y2={BASE} stroke={c.border} strokeWidth={1} strokeDasharray="3 4" />
               ))}
-            </View>
-            <View style={{ position: 'absolute', left: PAD, width: width - 2 * PAD, top: BASE, height: 1, backgroundColor: c.border }} />
+              <Path testID="ramp-area" d={paths.area} fill={withAlpha(c.link, 0.13)} />
+              <Path
+                testID="ramp-line"
+                d={paths.line}
+                fill="none"
+                stroke={withAlpha(c.link, 0.6)}
+                strokeWidth={STROKE}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <Line x1={PAD} x2={width - PAD} y1={BASE + 0.5} y2={BASE + 0.5} stroke={c.border} strokeWidth={1} />
+            </Svg>
 
             <Text
               style={{ position: 'absolute', left: 0, top: 0, fontSize: 12, letterSpacing: 0.6, color: c.textMuted }}

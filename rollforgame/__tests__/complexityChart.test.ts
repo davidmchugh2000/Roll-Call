@@ -15,7 +15,7 @@ import {
   neighbours,
   pickDots,
   placeRampLabels,
-  rampColumns,
+  rampPaths,
   rampHeight,
   rampX,
   rampY,
@@ -85,13 +85,21 @@ describe('the effort ramp', () => {
     expect(1 - rampHeight(3.6)).toBeGreaterThan(0.75);
   });
 
-  it('fills the ramp with rising columns', () => {
-    const cols = rampColumns(160);
-    expect(cols).toHaveLength(160);
-    expect(cols.every((h, i) => i === 0 || h > cols[i - 1])).toBe(true);
-    expect(cols[0]).toBeGreaterThan(0);
-    expect(cols[159]).toBeLessThan(1);
-    expect(rampColumns(0)).toEqual([]);
+  it('draws the ramp as vector paths: a curve rising left to right, and its area closed on the baseline', () => {
+    const box = { width: 340, pad: 12, top: 24, base: 170 };
+    const { line, area } = rampPaths(box, 8);
+    const pts = line.slice(1).split('L').map((p) => p.split(',').map(Number));
+    expect(pts).toHaveLength(9);
+    expect(pts[0]).toEqual([12, Math.round(rampY(1, box) * 100) / 100]);
+    expect(pts[8][0]).toBe(328);
+    expect(pts[8][1]).toBeCloseTo(rampY(5, box), 1);
+    for (let i = 1; i < pts.length; i++) {
+      expect(pts[i][0]).toBeGreaterThan(pts[i - 1][0]);
+      expect(pts[i][1]).toBeLessThan(pts[i - 1][1]); // y grows down: rising
+    }
+    expect(area.startsWith(line)).toBe(true);
+    expect(area.endsWith(`L${rampX(5, box)},170L12,170Z`)).toBe(true);
+    expect(rampPaths({ ...box, width: 0 })).toEqual({ line: '', area: '' });
   });
 
   it('draws a lift under light games without breaking order or the top', () => {
@@ -156,6 +164,27 @@ describe('pickDots', () => {
 
   it('puts unranked games last', () => {
     expect(pickDots(s, 'f', rankOf, 10).map((g) => g.id)).toEqual(['b', 'e', 'd', 'a', 'c', 'x']);
+  });
+
+  it('with spacing, skips a dot crowding another (or this game) and takes the next best instead', () => {
+    const box = { width: 340, pad: 12, top: 24, base: 170 };
+    const crowd = shelf([
+      ['p', 'Top', 3.0],
+      ['q', 'Twin of Top', 3.02], // right on top of Top
+      ['r', 'Next to this game', 2.21], // on this game's marker
+      ['s', 'Far', 4.2],
+      ['t', 'Light', 1.4],
+      ['u', 'Mid', 2.6],
+      ['v', 'Spare', 1.9],
+    ]);
+    const order: Record<string, number> = { p: 1, q: 2, r: 3, s: 4, t: 5, u: 6, v: 7 };
+    const picked = pickDots(crowd, 'f', (id) => order[id], 5, { box, gameWeight: 2.2, minGap: 19.5 });
+    expect(picked.map((g) => g.id)).toEqual(['p', 's', 't', 'u', 'v']);
+    const pts = [[rampX(2.2, box), rampY(2.2, box)], ...picked.map((g) => [rampX(g.weight, box), rampY(g.weight, box)])];
+    for (let i = 0; i < pts.length; i++)
+      for (let j = i + 1; j < pts.length; j++) expect(Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1])).toBeGreaterThanOrEqual(19.5);
+    // Before the chart has a width, it falls back to rank order.
+    expect(pickDots(crowd, 'f', (id) => order[id], 3, { box: { ...box, width: 0 }, gameWeight: 2.2, minGap: 19.5 }).map((g) => g.id)).toEqual(['p', 'q', 'r']);
   });
 });
 

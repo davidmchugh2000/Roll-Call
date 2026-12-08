@@ -4,7 +4,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 import { playerCountCard, formatBestList, countState, MAX_COLUMNS, BAR_UP, BAR_DOWN } from '@/services/playerCounts';
 import { cleanPlayerPoll, toCatalogDetails } from '@/services/catalogDetails';
 import {
-  rampHeight, rampColumns, weightToFraction, shelfGames, neighbours, comparisonSentence, sentenceText,
+  rampHeight, weightToFraction, shelfGames, neighbours, comparisonSentence, sentenceText,
   shortName, placeRampLabels, bandFor, sheetSubtitle, chartSummary, pickDots, effort, STEEPNESS,
 } from '@/services/complexityChart';
 import { game, thingItem } from '../helpers/fixtures';
@@ -78,13 +78,6 @@ describe('C: complexityChart edge cases', () => {
     expect(step(3, 4)).toBeCloseTo(0.237, 2);
     expect(step(4, 5)).toBeCloseTo(0.644, 2);
     expect(effort(5) / effort(1)).toBeCloseTo(Math.exp(4), 5);
-  });
-  it('ramp columns strictly rising, n=0/1/negative', () => {
-    expect(rampColumns(0)).toEqual([]);
-    expect(rampColumns(-4)).toEqual([]);
-    expect(rampColumns(1)).toHaveLength(1);
-    const c = rampColumns(50);
-    for (let i = 1; i < c.length; i++) expect(c[i]).toBeGreaterThan(c[i - 1]);
   });
   it('empty collection / one game / all same weight', () => {
     expect(shelfGames([])).toEqual([]);

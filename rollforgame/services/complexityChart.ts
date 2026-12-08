@@ -53,12 +53,6 @@ export function rampHeight(weight: number, k = STEEPNESS): number {
 /** A ramp height as drawn: lifted off the floor by VISUAL_LIFT, still 0–1 and strictly rising. */
 export const drawnHeight = (h: number) => VISUAL_LIFT + (1 - VISUAL_LIFT) * h;
 
-/** Drawn heights 0–1 of n thin columns filling the ramp, each taken at its middle. */
-export function rampColumns(n: number, k = STEEPNESS): number[] {
-  const count = Math.max(0, Math.floor(n));
-  return Array.from({ length: count }, (_, i) => drawnHeight(rampHeight(WEIGHT_MIN + ((i + 0.5) / count) * (WEIGHT_MAX - WEIGHT_MIN), k)));
-}
-
 export type Band = { label: 'Light' | 'Medium' | 'Heavy'; words: string; from: number; to: number };
 
 /** Axis bands under the ramp, split at 2 and 3.5. Words are guesses. */
@@ -104,9 +98,34 @@ type RankOf = (id: string) => number | undefined;
 const byRank = (rankOf: RankOf) => (a: ShelfGame, b: ShelfGame) =>
   (rankOf(a.id) ?? Infinity) - (rankOf(b.id) ?? Infinity) || a.name.localeCompare(b.name);
 
-/** Up to MAX_DOTS shelf games to draw, best BGG rank first; never the game itself. */
-export function pickDots(shelf: ShelfGame[], currentId: string, rankOf: RankOf, limit = MAX_DOTS): ShelfGame[] {
-  return shelf.filter((g) => g.id !== currentId).sort(byRank(rankOf)).slice(0, limit);
+/**
+ * Up to MAX_DOTS shelf games to draw, best BGG rank first; never the game
+ * itself. With `spacing`, a game whose dot would sit within `minGap` points
+ * (centre to centre) of this game's marker or of a dot already picked is
+ * skipped, and the next best-ranked game is tried instead, so no two dots
+ * crowd each other on the curve.
+ */
+export function pickDots(
+  shelf: ShelfGame[],
+  currentId: string,
+  rankOf: RankOf,
+  limit = MAX_DOTS,
+  spacing?: { box: RampBox; gameWeight: number; minGap: number }
+): ShelfGame[] {
+  const ranked = shelf.filter((g) => g.id !== currentId).sort(byRank(rankOf));
+  if (!spacing || spacing.box.width - 2 * spacing.box.pad <= 0) return ranked.slice(0, limit);
+  const { box, gameWeight, minGap } = spacing;
+  const at = (w: number) => [rampX(w, box), rampY(w, box)] as const;
+  const taken = [at(gameWeight)];
+  const out: ShelfGame[] = [];
+  for (const g of ranked) {
+    if (out.length >= limit) break;
+    const [x, y] = at(g.weight);
+    if (taken.some(([tx, ty]) => Math.hypot(x - tx, y - ty) < minGap)) continue;
+    taken.push([x, y]);
+    out.push(g);
+  }
+  return out;
 }
 
 /**
@@ -311,6 +330,27 @@ export type RampBox = {
 
 export const rampX = (weight: number, box: RampBox) => box.pad + weightToFraction(weight) * (box.width - 2 * box.pad);
 export const rampY = (weight: number, box: RampBox) => box.base - drawnHeight(rampHeight(weight)) * (box.base - box.top);
+
+/** Points sampled along the drawn curve; enough that the vector path reads as smooth. */
+export const RAMP_SAMPLES = 96;
+
+const fmt = (n: number) => String(Math.round(n * 100) / 100);
+
+/**
+ * The ramp as SVG paths in chart coordinates: `line` is the curve from
+ * weight 1 to 5, `area` the same curve closed down to the baseline (for the
+ * tinted fill). Empty strings while the chart has no width yet.
+ */
+export function rampPaths(box: RampBox, samples = RAMP_SAMPLES): { line: string; area: string } {
+  if (box.width - 2 * box.pad <= 0 || samples < 1) return { line: '', area: '' };
+  const pts = Array.from({ length: samples + 1 }, (_, i) => {
+    const w = WEIGHT_MIN + (i / samples) * (WEIGHT_MAX - WEIGHT_MIN);
+    return `${fmt(rampX(w, box))},${fmt(rampY(w, box))}`;
+  });
+  const line = `M${pts.join('L')}`;
+  const area = `${line}L${fmt(rampX(WEIGHT_MAX, box))},${fmt(box.base)}L${fmt(rampX(WEIGHT_MIN, box))},${fmt(box.base)}Z`;
+  return { line, area };
+}
 
 /** The ramp's y at an x across the chart, flat beyond its ends. */
 function rampYAtX(x: number, box: RampBox): number {
