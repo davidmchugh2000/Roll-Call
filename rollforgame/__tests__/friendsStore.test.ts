@@ -104,6 +104,18 @@ describe('addFriend / removeFriend', () => {
     await useFriendsStore.getState().removeFriend(BOB);
     expect(await loadFriendCollection(BOB)).toBeNull();
   });
+
+  it('forgets their removed games, so adding them again shows every game (review L5)', async () => {
+    bggHas('1', '2');
+    await useFriendsStore.getState().addFriend(BOB);
+    await useFriendsStore.getState().removeFriendGame(BOB, '2');
+    await useFriendsStore.getState().removeFriend(BOB);
+    expect(useFriendsStore.getState().removedFriendGames[BOB]).toBeUndefined();
+    await restart();
+    expect(useFriendsStore.getState().removedFriendGames[BOB]).toBeUndefined();
+    await useFriendsStore.getState().addFriend(BOB);
+    expect(gameIds()!.sort()).toEqual(['1', '2']);
+  });
 });
 
 describe('staying fresh (Q4)', () => {

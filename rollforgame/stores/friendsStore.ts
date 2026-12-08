@@ -156,11 +156,21 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
 
   removeFriend: async (username) => {
     const friends = get().friends.filter((f) => f.username !== username);
-    set({ friends });
+    // Their removed-games list goes too, so adding them again later starts
+    // from their whole BGG collection (review L5). Any spelling of the name.
+    const lower = username.trim().toLowerCase();
+    const removedFriendGames = Object.fromEntries(
+      Object.entries(get().removedFriendGames).filter(([name]) => name.trim().toLowerCase() !== lower)
+    );
+    const hadRemoved = Object.keys(removedFriendGames).length !== Object.keys(get().removedFriendGames).length;
+    set({ friends, removedFriendGames });
     useFilterStore.getState().keepOnlyFriends(friends.map((f) => f.username));
     await persistFriendsList(friends);
     // Don't leave a removed friend's games taking up storage.
-    await logFailure(`Clearing ${username}'s games`, () => clearFriendCollection(username));
+    await logFailure(`Clearing ${username}'s games`, async () => {
+      await clearFriendCollection(username);
+      if (hadRemoved) await saveRemovedFriendGames(removedFriendGames);
+    });
   },
 
   removeFriendGame: async (username, bggId) => {
