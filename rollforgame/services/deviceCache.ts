@@ -21,6 +21,21 @@ export type DeviceCache<T> = {
   remove(key: string): Promise<void>;
 };
 
+// Index updates per namespace run one at a time: two set() calls that read the
+// index together would each write it back without the other's key, and that
+// entry would never be evicted (review L6).
+const indexQueues = new Map<string, Promise<unknown>>();
+
+function serialised<R>(prefix: string, work: () => Promise<R>): Promise<R> {
+  const run = (indexQueues.get(prefix) ?? Promise.resolve()).catch(() => undefined).then(work);
+  const tail = run.catch(() => undefined);
+  indexQueues.set(prefix, tail);
+  tail.then(() => {
+    if (indexQueues.get(prefix) === tail) indexQueues.delete(prefix);
+  });
+  return run;
+}
+
 export function createDeviceCache<T>(
   namespace: string,
   {
@@ -71,24 +86,28 @@ export function createDeviceCache<T>(
       const stored: Stored<T> = { savedAt, value };
       if (opts?.ttlMs !== undefined) stored.ttlMs = opts.ttlMs;
       await AsyncStorage.setItem(entryKey(key), JSON.stringify(stored));
-      const index = await readIndex();
-      index[key] = savedAt;
-      const keys = Object.keys(index);
-      if (keys.length > maxEntries) {
-        const evict = keys.sort((a, b) => index[a] - index[b]).slice(0, keys.length - maxEntries);
-        for (const k of evict) delete index[k];
-        await AsyncStorage.multiRemove(evict.map(entryKey));
-      }
-      await AsyncStorage.setItem(indexKey, JSON.stringify(index));
+      await serialised(prefix, async () => {
+        const index = await readIndex();
+        index[key] = savedAt;
+        const keys = Object.keys(index);
+        if (keys.length > maxEntries) {
+          const evict = keys.sort((a, b) => index[a] - index[b]).slice(0, keys.length - maxEntries);
+          for (const k of evict) delete index[k];
+          await AsyncStorage.multiRemove(evict.map(entryKey));
+        }
+        await AsyncStorage.setItem(indexKey, JSON.stringify(index));
+      });
     },
 
     async remove(key) {
       await AsyncStorage.removeItem(entryKey(key));
-      const index = await readIndex();
-      if (key in index) {
-        delete index[key];
-        await AsyncStorage.setItem(indexKey, JSON.stringify(index));
-      }
+      await serialised(prefix, async () => {
+        const index = await readIndex();
+        if (key in index) {
+          delete index[key];
+          await AsyncStorage.setItem(indexKey, JSON.stringify(index));
+        }
+      });
     },
   };
 }
