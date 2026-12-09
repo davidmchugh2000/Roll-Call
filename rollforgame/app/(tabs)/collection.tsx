@@ -160,6 +160,11 @@ export default function CollectionScreen() {
           accessibilityLabel="Search games"
           value={search}
           onChangeText={setSearch}
+          autoCorrect={false}
+          spellCheck={false}
+          autoComplete="off"
+          autoCapitalize="none"
+          clearButtonMode="while-editing"
         />
 
         {/* Sort buttons */}
@@ -200,6 +205,8 @@ export default function CollectionScreen() {
       <FlatList
         data={grouped}
         keyExtractor={(item) => item.base.bggId}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
         refreshControl={
           bggUsername ? (

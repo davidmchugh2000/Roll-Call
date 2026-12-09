@@ -526,6 +526,9 @@ export default function RollScreen() {
                       placeholderTextColor={c.textMuted}
                       style={{ backgroundColor: c.surface, color: c.textPrimary, ...controlShape(theme), paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, borderColor: c.border }}
                       autoCorrect={false}
+                      spellCheck={false}
+                      autoComplete="off"
+                      autoCapitalize="none"
                       clearButtonMode="while-editing"
                     />
                   </View>

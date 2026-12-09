@@ -180,6 +180,23 @@ describe('getCatalogDetails', () => {
     await expect(getCatalogDetails('13')).rejects.toThrow(/BGG/);
   });
 
+  it('fetches again when the cached details predate the expansions list (a base game showed none)', async () => {
+    fetchThings.mockResolvedValue([
+      thingItem('233078', { name: 'Twilight Imperium', links: [{ type: 'boardgameexpansion', id: '315895', value: 'Prophecy of Kings' }] }),
+    ]);
+    await getCatalogDetails('233078');
+    // Make the saved copy look like one from before expansions were kept.
+    const key = (await AsyncStorage.getAllKeys()).find((k) => k.includes('bggThing/v1') && k.includes('233078'))!;
+    const raw = (await AsyncStorage.getItem(key))!;
+    await AsyncStorage.setItem(key, raw.replace(/,"expansions":\[[^\]]*\]/, ''));
+    expect((await getCachedCatalogDetails('233078'))?.expansions).toBeUndefined();
+    const res = await getCatalogDetails('233078');
+    expect(fetchThings).toHaveBeenCalledTimes(2);
+    expect(res.value.expansions).toEqual([{ id: '315895', name: 'Prophecy of Kings' }]);
+    await getCatalogDetails('233078');
+    expect(fetchThings).toHaveBeenCalledTimes(2); // fresh again, so served from the cache
+  });
+
   it('falls back to cached details when a forced refresh fails', async () => {
     fetchThings.mockResolvedValueOnce([thingItem('13', { name: 'Catan' })]).mockResolvedValueOnce([]);
     await getCatalogDetails('13');

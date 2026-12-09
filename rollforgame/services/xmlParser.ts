@@ -119,6 +119,7 @@ export function parseThings(xml: string): BGGThingItem[] {
         '0'
       ),
       average: String(item.statistics?.ratings?.average?._value ?? item.statistics?.ratings?.average ?? ''),
+      usersrated: String(item.statistics?.ratings?.usersrated?._value ?? item.statistics?.ratings?.usersrated ?? ''),
       playerPollData,
       links,
     };

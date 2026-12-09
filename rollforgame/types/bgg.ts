@@ -76,6 +76,8 @@ export type BGGThingItem = {
   averageweight: string;
   /** BGG average rating, 1 to 10 (stats=1); missing when BGG has none. */
   average?: string;
+  /** How many people rated it on BGG (stats=1): a measure of popularity. */
+  usersrated?: string;
   playerPollData: PlayerPollEntry[];
   links: BGGLink[];
 };

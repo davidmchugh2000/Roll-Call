@@ -84,6 +84,12 @@ describe('Search tab states', () => {
     expect(textOf(await render())).toContain('Start typing a game name');
   });
 
+  it('search box has no autocorrect or spellcheck', async () => {
+    const tree = await render();
+    const input = tree.root.findAll((n) => n.props.accessibilityLabel === 'Search games' && 'onChangeText' in n.props)[0];
+    expect(input.props).toMatchObject({ autoCorrect: false, spellCheck: false, autoComplete: 'off' });
+  });
+
   it('lists matches', async () => {
     const tree = await render();
     await type(tree, 'catan');

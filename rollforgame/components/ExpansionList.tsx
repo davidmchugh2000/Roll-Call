@@ -3,16 +3,16 @@ import { Image, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MIN_TARGET } from '@/components/IconButton';
 import { cardShape } from '@/components/Themed';
-import { mergeExpansions, type ExpansionLink } from '@/services/expansions';
-import { getExpansionThumbs, thumbUri } from '@/services/expansionThumbs';
+import { mergeExpansions, orderExpansions, type ExpansionLink } from '@/services/expansions';
+import { getExpansionInfo, thumbUri, type ExpansionInfo } from '@/services/expansionThumbs';
 import { useAppTheme } from '@/theme/useAppTheme';
 import type { GameEntry } from '@/types/bgg';
 
 /** Rows shown before "Show all N". */
 export const EXPANSION_PREVIEW = 15;
 /**
- * Most pictures asked for in one lookup (two BGG requests). With "Show all"
- * the next ones are asked for once these land, and only while the page is open.
+ * Most rows looked up at once (two BGG requests). With "Show all" the next
+ * ones are asked for once these land, and only while the page is open.
  */
 export const THUMB_LOOKUP_MAX = 40;
 /** The thumbnail's side, in points. */
@@ -42,20 +42,26 @@ export function ExpansionList({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
-  const rows = useMemo(
+  const merged = useMemo(
     () => (isExpansion ? [] : mergeExpansions({ baseId, baseName, ownGames, friendGames, links })),
     [isExpansion, baseId, baseName, ownGames, friendGames, links]
   );
-  // Pictures for the rows on screen that have none from a collection,
-  // looked up only once the list is open.
-  // Each id is asked about once per list: a lookup still running is not repeated
-  // when "Show all" widens the list, and its answer is kept when it lands.
-  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  // Picture, popularity and year from BGG, looked up once the list is open:
+  // first the rows on screen and the real expansions (so the most popular
+  // can come first), then, after "Show all", the rest. Each id is asked about
+  // once per list: a lookup still running is not repeated, and its answer is
+  // kept when it lands.
+  const [info, setInfo] = useState<Record<string, ExpansionInfo>>({});
+  const rows = useMemo(() => orderExpansions(merged, info), [merged, info]);
   const asked = useRef(new Set<string>());
-  const wantedKey = (open ? (all ? rows : rows.slice(0, EXPANSION_PREVIEW)) : [])
-    .filter((r) => !r.thumbnail && !asked.current.has(r.id))
+  const shownRows = all ? rows : rows.slice(0, EXPANSION_PREVIEW);
+  // Real expansions beyond the preview are looked up only in the first
+  // lookup, to rank them; after that only rows on screen are.
+  const ranking = asked.current.size < THUMB_LOOKUP_MAX ? rows.filter((r) => !r.minor) : [];
+  const wanted = open ? [...shownRows, ...ranking] : [];
+  const wantedKey = [...new Set(wanted.map((r) => r.id))]
+    .filter((id) => !asked.current.has(id))
     .slice(0, THUMB_LOOKUP_MAX)
-    .map((r) => r.id)
     .join(',');
   useEffect(() => {
     if (!wantedKey) return;
@@ -63,8 +69,8 @@ export function ExpansionList({
     ids.forEach((id) => asked.current.add(id));
     let live = true;
     // Leaving the page (or closing the list) stops the lookup between batches.
-    getExpansionThumbs(ids, { isCancelled: () => !live }).then((got) => {
-      if (live && Object.keys(got).length > 0) setThumbs((prev) => ({ ...prev, ...got }));
+    getExpansionInfo(ids, { isCancelled: () => !live }).then((got) => {
+      if (live && Object.keys(got).length > 0) setInfo((prev) => ({ ...prev, ...got }));
     });
     return () => {
       live = false;
@@ -72,7 +78,7 @@ export function ExpansionList({
   }, [wantedKey]);
 
   if (rows.length === 0) return null;
-  const shown = all ? rows : rows.slice(0, EXPANSION_PREVIEW);
+  const shown = shownRows;
   const c = theme.colors;
 
   return (
@@ -99,12 +105,12 @@ export function ExpansionList({
               className="px-4 border-t border-border"
               style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center' }}
             >
-              <ExpansionThumb uri={thumbUri(r.thumbnail || thumbs[r.id])} fallback={c.surfaceAlt} />
+              <ExpansionThumb uri={thumbUri(r.thumbnail || info[r.id]?.thumbnail)} fallback={c.surfaceAlt} />
               <View className="flex-1 pr-3">
                 <Text className="text-textPrimary text-sm" numberOfLines={2}>
                   {r.name}
                 </Text>
-                {r.year > 0 && <Text className="text-textMuted text-xs">{r.year}</Text>}
+                <RowDetail year={r.year || info[r.id]?.year || 0} minor={r.minor} />
               </View>
               {r.owned && <Text style={{ color: c.success }} className="text-xs font-semibold">Owned ✓</Text>}
             </TouchableOpacity>
@@ -123,6 +129,12 @@ export function ExpansionList({
       )}
     </View>
   );
+}
+
+/** "2017 · Promo or small add-on", or as much of it as is known. */
+function RowDetail({ year, minor }: { year: number; minor: boolean }) {
+  const text = [year > 0 ? String(year) : '', minor ? 'Promo or small add-on' : ''].filter(Boolean).join(' · ');
+  return text ? <Text className="text-textMuted text-xs">{text}</Text> : null;
 }
 
 /** A small square picture, or a plain tile when there is none (yet). */

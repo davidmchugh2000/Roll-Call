@@ -14,9 +14,44 @@ export type ExpansionRow = {
   owned: boolean;
   /** A collection entry's thumbnail; '' when the row came from BGG's links only. */
   thumbnail: string;
+  /** A promo, mini expansion, fan expansion, language pack or accessory: listed last. */
+  minor: boolean;
 };
 
 export type ExpansionLink = { id: string; name: string };
+
+/**
+ * Small add-ons most players skip, told by their BGG name: promos, mini and
+ * fan expansions, language and translation kits, and accessories (sleeves,
+ * inserts, playmats...). A guess from the name; BGG doesn't mark them.
+ */
+const MINOR =
+  /\bpromo(s|tional)?\b|\bmini[- ]?expansions?\b|\bfan[- ]?(made|expansion|created)\b|\blanguage\b|\btranslation\b|\b(rules|language|translation) (pack|kit|sheet)\b|\b(german|french|spanish|italian|polish|japanese|chinese|korean|russian|portuguese|dutch|czech|hungarian|swedish|finnish|danish|norwegian) (edition|version|rules|cards?|pack|kit)\b|\bupgrade (pack|kit)\b|\bsleeves?\b|\binserts?\b|\borgani[sz]ers?\b|\bplaymats?\b|\bstickers?\b|\bcoins? set\b|\breplacement\b|\berrata\b|\bbonus card\b|\bsingle card\b|\bkickstarter exclusive\b/i;
+
+export function isMinorExpansion(name: string): boolean {
+  return MINOR.test(name);
+}
+
+/**
+ * The list's order: owned first, then the real expansions before the minor
+ * ones, each by popularity (BGG rating count, once known), then newest first,
+ * then by name.
+ */
+export function orderExpansions(
+  rows: ExpansionRow[],
+  info: Record<string, { ratings: number; year: number } | undefined>
+): ExpansionRow[] {
+  const ratings = (r: ExpansionRow) => info[r.id]?.ratings ?? -1;
+  const year = (r: ExpansionRow) => r.year || info[r.id]?.year || 0;
+  return [...rows].sort(
+    (a, b) =>
+      Number(b.owned) - Number(a.owned) ||
+      Number(a.minor) - Number(b.minor) ||
+      ratings(b) - ratings(a) ||
+      year(b) - year(a) ||
+      a.name.localeCompare(b.name)
+  );
+}
 
 /** "Catan: Seafarers" -> "Seafarers" for the base "Catan". Never strips to nothing. */
 export function stripBasePrefix(name: string, baseName: string): string {
@@ -32,8 +67,9 @@ export function stripBasePrefix(name: string, baseName: string): string {
 
 /**
  * Merges expansions by id: collection entries (own first, then friends'),
- * then BGG's links. A collection entry wins on name and year; owned rows come
- * first, then alphabetical.
+ * then BGG's links. A collection entry wins on name and year. Owned rows come
+ * first, then the rest by orderExpansions with nothing known yet (minor ones
+ * last, then by name).
  */
 export function mergeExpansions(opts: {
   baseId: string;
@@ -54,6 +90,7 @@ export function mergeExpansions(opts: {
       year: prev?.year || g.yearPublished || 0,
       owned: (prev?.owned ?? false) || owned,
       thumbnail: prev?.thumbnail || g.thumbnail || '',
+      minor: isMinorExpansion(g.title),
     });
   };
   ownGames.forEach((g) => fromEntry(g, true));
@@ -62,11 +99,12 @@ export function mergeExpansions(opts: {
     if (!l || !l.id || l.id === baseId || byId.has(l.id)) continue;
     const name = stripBasePrefix(l.name ?? '', baseName);
     if (!name) continue;
-    byId.set(l.id, { id: l.id, name, year: 0, owned: false, thumbnail: '' });
+    byId.set(l.id, { id: l.id, name, year: 0, owned: false, thumbnail: '', minor: isMinorExpansion(l.name ?? '') });
   }
   // An expansion the user owns may be linked from BGG only; mark it owned.
   const ownIds = new Set(ownGames.map((g) => g.bggId));
-  return [...byId.values()]
-    .map((r) => (ownIds.has(r.id) ? { ...r, owned: true } : r))
-    .sort((a, b) => Number(b.owned) - Number(a.owned) || a.name.localeCompare(b.name));
+  return orderExpansions(
+    [...byId.values()].map((r) => (ownIds.has(r.id) ? { ...r, owned: true } : r)),
+    {}
+  );
 }

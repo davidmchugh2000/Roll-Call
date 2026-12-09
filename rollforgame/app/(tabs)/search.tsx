@@ -142,6 +142,8 @@ export default function SearchScreen() {
             value={query}
             onChangeText={setQuery}
             autoCorrect={false}
+            spellCheck={false}
+            autoComplete="off"
             autoCapitalize="none"
             returnKeyType="search"
             maxLength={MAX_QUERY_LENGTH}

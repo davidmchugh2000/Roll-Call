@@ -291,7 +291,11 @@ export async function getCatalogDetails(
   // BGG ids are plain integers; anything else is a mangled deep link and
   // would otherwise be pasted into the request URL.
   if (!isGameId(id)) throw new CatalogDetailsError(`Not a BGG game id: ${id}`, 'invalid');
+  // Details saved before the app read expansions have none listed; a base
+  // game's are fetched again rather than showing no expansions for a week.
+  const hit = opts.force ? null : await detailsCache.get(id).catch(() => null);
+  const noExpansions = !!hit && !hit.value.isExpansion && hit.value.expansions === undefined;
   return cachedFetch(detailsCache, id, () => fetchCatalogDetails(id, opts.timeoutMs ?? FETCH_TIMEOUT_MS), {
-    force: opts.force,
+    force: opts.force || noExpansions,
   });
 }

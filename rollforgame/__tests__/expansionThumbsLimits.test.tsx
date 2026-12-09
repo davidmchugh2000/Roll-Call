@@ -2,7 +2,7 @@
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ExpansionList, THUMB_LOOKUP_MAX } from '@/components/ExpansionList';
-import { getExpansionThumbs } from '@/services/expansionThumbs';
+import { getExpansionInfo } from '@/services/expansionThumbs';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -66,14 +66,14 @@ describe('expansion picture lookups', () => {
     expect(mockFetchThings.mock.calls.length).toBe(before);
   });
 
-  it('getExpansionThumbs stops between batches when cancelled', async () => {
+  it('getExpansionInfo stops between batches when cancelled', async () => {
     let cancelled = false;
     mockFetchThings.mockImplementation(async (ids) => {
       cancelled = true;
       return answer(ids);
     });
     const ids = Array.from({ length: 60 }, (_, i) => String(5000 + i));
-    const got = await getExpansionThumbs(ids, { isCancelled: () => cancelled });
+    const got = await getExpansionInfo(ids, { isCancelled: () => cancelled });
     expect(mockFetchThings).toHaveBeenCalledTimes(1);
     expect(Object.keys(got)).toHaveLength(20);
   });

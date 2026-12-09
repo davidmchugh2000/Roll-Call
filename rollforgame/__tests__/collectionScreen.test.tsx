@@ -75,6 +75,14 @@ describe('Collection screen', () => {
     expect(textOf(tree!)).not.toContain('Azul');
   });
 
+  it('search box: no autocorrect or spellcheck, and a tap on a game counts while the keyboard is up', async () => {
+    await type('a');
+    const input = tree!.root.findAll((n) => n.props.accessibilityLabel === 'Search games' && 'onChangeText' in n.props)[0];
+    expect(input.props).toMatchObject({ autoCorrect: false, spellCheck: false, autoComplete: 'off', autoCapitalize: 'none' });
+    const list = tree!.root.findAll((n) => n.props.keyboardShouldPersistTaps === 'handled');
+    expect(list.length).toBeGreaterThan(0);
+  });
+
   it('enables all games when there is no search (Q9)', async () => {
     expect(textOf(tree!)).toContain('Enable all');
     await act(() => byLabel('Enable all games')[0].props.onValueChange(true));

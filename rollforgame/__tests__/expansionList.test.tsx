@@ -1,5 +1,5 @@
 import React from 'react';
-import { ExpansionList, EXPANSION_PREVIEW } from '@/components/ExpansionList';
+import { ExpansionList, EXPANSION_PREVIEW, THUMB_LOOKUP_MAX } from '@/components/ExpansionList';
 import { game } from './helpers/fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -109,7 +109,7 @@ describe('ExpansionList', () => {
       expect(mockFetchThings).not.toHaveBeenCalled();
       await act(async () => buttons(tree)[0].props.onPress());
       expect(mockFetchThings).toHaveBeenCalledTimes(1);
-      expect(mockFetchThings).toHaveBeenCalledWith(['5']); // 3 has its collection thumbnail
+      expect(mockFetchThings).toHaveBeenCalledWith(['3', '5']); // 3 for its popularity; its picture is the collection's
       expect(new Set(thumbSrc(tree))).toEqual(new Set(['https://thumb/3', 'https://cf.example/5.jpg']));
     });
 
@@ -136,7 +136,7 @@ describe('ExpansionList', () => {
 
     it('a failed BGG batch is not remembered as "no picture"; the batch that answered is', async () => {
       const many = Array.from({ length: 25 }, (_, i) => ({ id: String(200 + i), name: `Add-on ${String(i).padStart(2, '0')}` }));
-      // Opening asks for the first 15 (they answer, with no pictures); Show all asks for the other 10, and that fails.
+      // Opening asks for all 25 (to rank them): the first batch of 20 answers, with no pictures; the other 5 fail.
       mockFetchThings.mockImplementation(async (ids: string[]) => (ids.includes('200') ? ids.map((id) => ({ id, thumbnail: '' })) : []));
       const tree = await render({ ownGames: [], links: many });
       await act(async () => buttons(tree)[0].props.onPress());
@@ -146,19 +146,19 @@ describe('ExpansionList', () => {
       const again = await render({ ownGames: [], links: many });
       await act(async () => buttons(again)[0].props.onPress());
       await act(async () => buttons(again)[buttons(again).length - 1].props.onPress());
-      // Only the 10 from the failed lookup are asked again.
-      expect(mockFetchThings.mock.calls.flatMap((c) => c[0]).sort()).toEqual(Array.from({ length: 10 }, (_, i) => String(215 + i)));
+      // Only the 5 from the failed batch are asked again.
+      expect(mockFetchThings.mock.calls.flatMap((c) => c[0]).sort()).toEqual(Array.from({ length: 5 }, (_, i) => String(220 + i)));
     });
 
     it('one lookup of more than 20: a failed batch is left out, the answered batch is kept', async () => {
-      const { getExpansionThumbs } = require('@/services/expansionThumbs') as typeof import('@/services/expansionThumbs');
+      const { getExpansionInfo } = require('@/services/expansionThumbs') as typeof import('@/services/expansionThumbs');
       const ids = Array.from({ length: 30 }, (_, i) => String(400 + i));
       mockFetchThings.mockImplementation(async (batch: string[]) => (batch.includes('400') ? batch.map((id) => ({ id, thumbnail: '' })) : []));
-      const got = await getExpansionThumbs(ids);
+      const got = await getExpansionInfo(ids);
       expect(mockFetchThings.mock.calls.map((c) => c[0].length)).toEqual([20, 10]);
       expect(Object.keys(got).sort()).toEqual(ids.slice(0, 20));
       mockFetchThings.mockClear();
-      await getExpansionThumbs(ids);
+      await getExpansionInfo(ids);
       expect(mockFetchThings.mock.calls.flatMap((c) => c[0])).toEqual(ids.slice(20)); // only the failed batch again
     });
 
@@ -175,11 +175,32 @@ describe('ExpansionList', () => {
       expect(new Set(asked).size).toBe(20);
     });
 
-    it('only looks up the rows on screen', async () => {
-      const many = Array.from({ length: 20 }, (_, i) => ({ id: String(100 + i), name: `Add-on ${String(i).padStart(2, '0')}` }));
+    it('opening looks up the rows on screen and the real expansions, at most THUMB_LOOKUP_MAX', async () => {
+      const many = Array.from({ length: 60 }, (_, i) => ({ id: String(100 + i), name: `Add-on ${String(i).padStart(2, '0')}` }));
       const tree = await render({ ownGames: [], links: many });
       await act(async () => buttons(tree)[0].props.onPress());
-      expect(mockFetchThings.mock.calls[0][0]).toHaveLength(EXPANSION_PREVIEW);
+      const asked = mockFetchThings.mock.calls.flatMap((c) => c[0]);
+      expect(asked).toHaveLength(THUMB_LOOKUP_MAX);
+    });
+
+    it('promos and other small add-ons go last and are not looked up until shown', async () => {
+      const real = Array.from({ length: 16 }, (_, i) => ({ id: String(600 + i), name: `Catan: Big Box ${String(i).padStart(2, '0')}` }));
+      const promos = [{ id: '700', name: 'Catan: Promo Card' }, { id: '701', name: 'Catan: German Language Pack' }];
+      const tree = await render({ ownGames: [], links: [...promos, ...real] });
+      await act(async () => buttons(tree)[0].props.onPress());
+      expect(mockFetchThings.mock.calls.flatMap((c) => c[0])).not.toEqual(expect.arrayContaining(['700']));
+      await act(async () => buttons(tree)[buttons(tree).length - 1].props.onPress()); // Show all
+      expect(textOf(tree).indexOf('Promo Card')).toBeGreaterThan(textOf(tree).indexOf('Big Box 15'));
+      expect(textOf(tree)).toContain('Promo or small add-on');
+    });
+
+    it('puts the most rated expansions first once known', async () => {
+      mockFetchThings.mockImplementation(async (ids: string[]) =>
+        ids.map((id) => ({ id, thumbnail: '', usersrated: id === '5' ? '900' : '10', yearpublished: '2020' }))
+      );
+      const tree = await render({ ownGames: [], links: [{ id: '4', name: 'Catan: Aaa' }, { id: '5', name: 'Catan: Zzz' }] });
+      await act(async () => buttons(tree)[0].props.onPress());
+      expect(textOf(tree).indexOf('Zzz')).toBeLessThan(textOf(tree).indexOf('Aaa'));
     });
   });
 });
