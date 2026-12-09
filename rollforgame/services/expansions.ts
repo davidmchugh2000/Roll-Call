@@ -4,6 +4,7 @@
  * details fetched for the game page.
  */
 import type { GameEntry } from '@/types/bgg';
+import { decodeHtml } from './xmlParser';
 
 export type ExpansionRow = {
   id: string;
@@ -97,9 +98,11 @@ export function mergeExpansions(opts: {
   friendGames.forEach((g) => fromEntry(g, false));
   for (const l of links ?? []) {
     if (!l || !l.id || l.id === baseId || byId.has(l.id)) continue;
-    const name = stripBasePrefix(l.name ?? '', baseName);
+    // BGG's link names keep entities ("Thunder&#039;s Edge").
+    const full = decodeHtml(l.name ?? '');
+    const name = stripBasePrefix(full, baseName);
     if (!name) continue;
-    byId.set(l.id, { id: l.id, name, year: 0, owned: false, thumbnail: '', minor: isMinorExpansion(l.name ?? '') });
+    byId.set(l.id, { id: l.id, name, year: 0, owned: false, thumbnail: '', minor: isMinorExpansion(full) });
   }
   // An expansion the user owns may be linked from BGG only; mark it owned.
   const ownIds = new Set(ownGames.map((g) => g.bggId));

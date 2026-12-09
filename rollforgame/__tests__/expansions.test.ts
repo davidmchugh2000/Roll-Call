@@ -46,6 +46,11 @@ describe('mergeExpansions', () => {
     expect(rows.find((r) => r.id === '7')).toMatchObject({ owned: true });
   });
 
+  it("decodes entities in BGG's link names", () => {
+    const rows = mergeExpansions({ ...base, ownGames: [], friendGames: [], links: [{ id: '2', name: 'Catan: Thunder&#039;s Edge &amp;amp; More' }] });
+    expect(rows[0].name).toBe("Thunder's Edge & More");
+  });
+
   it('is empty with no data', () => {
     expect(mergeExpansions({ ...base, ownGames: [], friendGames: [] })).toEqual([]);
   });
