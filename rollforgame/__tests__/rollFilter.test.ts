@@ -7,6 +7,7 @@ import {
   playerCountMeansAtLeast,
   suggestExpansion,
   buildRollPool,
+  gamesOfPlayers,
   filterGames,
   gameMatchesFilters,
   preferredPlayerCounts,
@@ -372,13 +373,34 @@ describe('buildRollPool', () => {
     expect(poolIds([disabled, tooLong], friends, { maxTime: 60 })).toEqual([]);
   });
 
-  it('applies your prefs to friend games and skips friend expansions and disabled games', () => {
+  // David, Dec 11: with only friends picked, their expansions never showed.
+  it('rolls friend expansions with Expansions on, also when only friends are playing', () => {
+    const friends = [
+      friend({ bggId: 'cat', title: 'Catan' }),
+      friend({ bggId: 'sea', title: 'Catan: Seafarers', isExpansion: true, parentGameId: 'cat' }),
+    ];
+    expect(poolIds([], friends, { includeExpansions: true }).sort()).toEqual(['cat', 'sea']);
+    expect(poolIds([], friends, { includeExpansions: false })).toEqual(['cat']);
+    const { ownGames, friendGames } = gamesOfPlayers([game({ bggId: 'mine' })], [{ username: 'bob', games: friends }], {
+      meIsPlaying: false,
+      playingFriends: ['bob'],
+    });
+    expect(poolIds(ownGames, friendGames, { includeExpansions: true }).sort()).toEqual(['cat', 'sea']);
+  });
+
+  it('never rolls a friend player-count extension on its own, with the base owned by anyone playing', () => {
+    const ext = friend({ bggId: 'ext', isExpansion: true, parentGameId: 'base', minPlayers: 5, maxPlayers: 6 });
+    expect(poolIds([game({ bggId: 'base', maxPlayers: 4 })], [ext], { includeExpansions: true })).toEqual(['base']);
+    expect(poolIds([], [friend({ bggId: 'base', maxPlayers: 4 }), ext], { includeExpansions: true })).toEqual(['base']);
+  });
+
+  it('applies your prefs to friend games and skips disabled games', () => {
     const friends = [
       friend({ bggId: 'a' }),
       friend({ bggId: 'b', enabled: false }),
       friend({ bggId: 'x', isExpansion: true, parentGameId: 'a' }),
     ];
-    expect(poolIds([], friends, { includeExpansions: true })).toEqual(['a']);
+    expect(poolIds([], friends, { includeExpansions: true })).toEqual(['a', 'x']);
     expect(poolIds([], friends, { playerCount: 2 }, { a: { preferredPlayerCounts: [4] } })).toEqual([]);
   });
 
@@ -458,11 +480,15 @@ describe('suggestExpansion', () => {
     expect(suggestExpansion(base, all, () => 0.99)).toBe('B');
   });
 
-  it('skips switched-off expansions, friends\' copies, and expansions themselves', () => {
+  it('skips switched-off expansions and expansions themselves', () => {
     expect(suggestExpansion(base, [exp('e1', 'Catan: A', { enabled: false })])).toBeNull();
-    expect(suggestExpansion(base, [exp('e1', 'Catan: A', { source: 'friend' })])).toBeNull();
     expect(suggestExpansion(exp('e1', 'Catan: A'), [exp('e2', 'Catan: B')])).toBeNull();
-    expect(suggestExpansion({ ...base, source: 'friend' }, [exp('e1', 'Catan: A')])).toBeNull();
+  });
+
+  it("suggests a playing friend's expansion, also for a friend's base game", () => {
+    const fromBob = exp('e1', 'Catan: A', { source: 'friend', friendUsername: 'bob' });
+    expect(suggestExpansion(base, [fromBob], () => 0)).toBe('A');
+    expect(suggestExpansion({ ...base, source: 'friend', friendUsername: 'bob' }, [fromBob], () => 0)).toBe('A');
   });
 
   it('finds expansions by parentGameId when the base does not list them', () => {

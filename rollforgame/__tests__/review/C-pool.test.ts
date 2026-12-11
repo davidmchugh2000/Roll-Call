@@ -38,9 +38,11 @@ describe('C: roll pool', () => {
     expect(pool).toEqual([]);
   });
 
-  it('friend expansion with parent in own collection not rolled', () => {
-    const pool = buildRollPool([game('1')], [fr('9', 'a', { isExpansion: true, parentGameId: '1' })], {}, { ...base, includeExpansions: true });
-    expect(pool.map((g) => g.bggId)).toEqual(['1']);
+  // Changed Dec 11 (David): friends' expansions follow the Expansions toggle.
+  it('friend expansion with parent in own collection rolls with Expansions on, not off', () => {
+    const f = [fr('9', 'a', { isExpansion: true, parentGameId: '1' })];
+    expect(buildRollPool([game('1')], f, {}, { ...base, includeExpansions: true }).map((g) => g.bggId)).toEqual(['1', '9']);
+    expect(buildRollPool([game('1')], f, {}, base).map((g) => g.bggId)).toEqual(['1']);
   });
 
   it('count equals pool actually rolled from: 500 rolls over many filter combos never leave the pool and cover it', () => {

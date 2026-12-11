@@ -174,7 +174,7 @@ export default function RollScreen() {
 
   // The games a roll picks from (who's playing, minus removed friends, and
   // the filters); also drives the count on the Roll button.
-  const { pool, hasAnyGames, who } = useRollPool();
+  const { pool, hasAnyGames, who, playerGames } = useRollPool();
   // Roll style (Settings › Roll Settings): weights for the pick, none for Pure random.
   const myRatings = useMemo(() => ratingsOf(games), [games]);
   const weight = useMemo(
@@ -204,7 +204,7 @@ export default function RollScreen() {
 
       const land = () => {
         setResult(next.pick);
-        setAddOn(next.pick ? suggestExpansion(next.pick, games) : null);
+        setAddOn(next.pick ? suggestExpansion(next.pick, playerGames) : null);
         if (next.pick) noteRoll(next.pick.bggId);
         rollingRef.current = false;
         setRolling(false);
@@ -238,7 +238,7 @@ export default function RollScreen() {
         anim.current.start();
       });
     },
-    [pool, result, games, reduceMotion, spin, reveal, weight, noteRoll]
+    [pool, result, playerGames, reduceMotion, spin, reveal, weight, noteRoll]
   );
 
   // First run: follow the sync started from the inline setup, then land on a roll.
@@ -629,7 +629,7 @@ export default function RollScreen() {
               setShowRoll3(false);
               setStartedOver(false);
               setResult(g);
-              setAddOn(suggestExpansion(g, games));
+              setAddOn(suggestExpansion(g, playerGames));
               reveal.setValue(1);
               noteRoll(g.bggId);
               if (opts?.played) logPlay(g.bggId, g.title);

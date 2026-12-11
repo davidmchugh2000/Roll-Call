@@ -109,10 +109,12 @@ describe('E: suggestExpansion', () => {
     expect(suggestExpansion(catan, owned, () => 0)).toBe('Seafarers');
     expect(suggestExpansion(catan, owned, () => 0.999)).toBe('Seafarers');
   });
-  it('none for friend copies, expansions, or friend-owned expansions', () => {
+  // Changed Dec 11 (David): callers pass only the games of people playing, so
+  // a friend's base game or expansion now counts.
+  it('none for expansions or when no expansion is owned; friend copies count', () => {
     expect(suggestExpansion({ ...catan, source: 'friend' }, [catan], () => 0)).toBeNull();
     expect(suggestExpansion(game('5', { isExpansion: true }), [catan], () => 0)).toBeNull();
-    expect(suggestExpansion(catan, [game('5', { isExpansion: true, parentGameId: '1', source: 'friend' })], () => 0)).toBeNull();
+    expect(suggestExpansion(catan, [game('5', { title: 'Catan: Seafarers', isExpansion: true, parentGameId: '1', source: 'friend' })], () => 0)).toBe('Seafarers');
   });
 });
 

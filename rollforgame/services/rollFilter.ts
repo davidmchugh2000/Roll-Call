@@ -153,11 +153,17 @@ export function effectivePlayerRange(game: GameEntry, byId: Map<string, GameEntr
 export function filterGames(
   games: GameEntry[],
   gamePrefs: Record<string, GamePref>,
-  opts: CollectionFilterOptions
+  opts: CollectionFilterOptions,
+  /**
+   * Where an expansion's base game is looked up (default: `games`). A friend's
+   * expansion can be played on a base game anyone at the table owns.
+   */
+  parentLookup: GameEntry[] = games
 ): GameEntry[] {
   const byId = new Map(games.map((g) => [g.bggId, g]));
+  const parentById = parentLookup === games ? byId : new Map(parentLookup.map((g) => [g.bggId, g]));
   const parentOf = new Map<string, GameEntry>();
-  for (const g of games) {
+  for (const g of parentLookup) {
     if (g.isExpansion) continue;
     for (const id of g.expansionIds ?? []) if (!parentOf.has(id)) parentOf.set(id, g);
   }
@@ -166,7 +172,7 @@ export function filterGames(
   return games.filter((game) => {
     if (!game.enabled) return false;
     if (!opts.includeFriendGames && game.source === 'friend') return false;
-    if (isNeverRollable(game, findParent(game, byId, parentOf))) return false;
+    if (isNeverRollable(game, findParent(game, parentById, parentOf))) return false;
     if (!opts.includeExpansions && game.isExpansion) return false;
     if (mechanisms.length > 0 && !game.mechanisms?.some((m) => mechanisms.includes(m))) return false;
     return gameMatchesFilters(game, gamePrefs[game.bggId], opts, effectivePlayerRange(game, byId));
@@ -179,7 +185,8 @@ export type RollPoolOptions = Omit<CollectionFilterOptions, 'includeFriendGames'
  * The games a roll picks from: your eligible games plus your enabled friends'
  * eligible games, each game once. Friend games go through the same filters
  * (mechanisms and the BGG poll check included, when their poll data is
- * present), and never as expansions.
+ * present). With expansions on, friends' expansions roll too, like yours;
+ * their base game is looked up across everyone playing.
  * A game you own is decided by your own copy and prefs, so a friend's copy
  * never adds it back (or twice); a game two friends own counts once.
  */
@@ -203,13 +210,10 @@ export function buildRollPool(
   }
 
   const seen = new Set(ownGames.map((g) => g.bggId));
-  const friendOpts: CollectionFilterOptions = {
-    ...opts,
-    includeFriendGames: true,
-    includeExpansions: false,
-  };
+  const friendOpts: CollectionFilterOptions = { ...opts, includeFriendGames: true };
+  const everyone = [...ownGames, ...friendGames];
   for (const games of byFriend.values()) {
-    for (const g of filterGames(games, gamePrefs, friendOpts)) {
+    for (const g of filterGames(games, gamePrefs, friendOpts, everyone)) {
       if (seen.has(g.bggId)) continue;
       seen.add(g.bggId);
       pool.push(g);
@@ -309,23 +313,20 @@ export function playerChipActive(chip: number | null, playerCount: number | null
 }
 
 /**
- * For a rolled base game: the short name of one random expansion you own and
- * have switched on ("Seafarers" for "Catan: Seafarers"), or null when there
- * is none. `rand` returns [0, 1).
+ * For a rolled base game: the short name of one random switched-on expansion
+ * in `owned` ("Seafarers" for "Catan: Seafarers"), or null when there is
+ * none. Pass the games of everyone playing, so a friend's copy (base game or
+ * expansion) counts when that friend is playing. `rand` returns [0, 1).
  */
 export function suggestExpansion(
   game: GameEntry,
   owned: GameEntry[],
   rand: () => number = Math.random
 ): string | null {
-  if (game.isExpansion || game.source === 'friend') return null;
+  if (game.isExpansion) return null;
   const ids = new Set(game.expansionIds ?? []);
   const found = owned.filter(
-    (g) =>
-      g.isExpansion &&
-      g.enabled &&
-      g.source !== 'friend' &&
-      (ids.has(g.bggId) || g.parentGameId === game.bggId)
+    (g) => g.isExpansion && g.enabled && (ids.has(g.bggId) || g.parentGameId === game.bggId)
   );
   if (found.length === 0) return null;
   const pick = found[Math.min(found.length - 1, Math.floor(rand() * found.length))];

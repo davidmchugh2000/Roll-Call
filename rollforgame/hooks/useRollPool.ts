@@ -14,6 +14,8 @@ import type { GameEntry } from '@/types/bgg';
 export function useRollPool(): {
   pool: GameEntry[];
   hasAnyGames: boolean;
+  /** Everyone playing's games, unfiltered: where "Add <expansion>?" looks. */
+  playerGames: GameEntry[];
   /** Who's playing, minus friends who have since been removed (review M9). */
   who: { meIsPlaying: boolean; playingFriends: string[] };
 } {
@@ -69,5 +71,6 @@ export function useRollPool(): {
   );
 
   const hasAnyGames = games.length > 0 || friends.some((f) => f.games.length > 0);
-  return { pool, hasAnyGames, who };
+  const playerGames = useMemo(() => [...players.ownGames, ...players.friendGames], [players]);
+  return { pool, hasAnyGames, who, playerGames };
 }
