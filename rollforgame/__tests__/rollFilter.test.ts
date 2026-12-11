@@ -1,8 +1,17 @@
 import type { ComplexityLabel, GameEntry, GamePref } from '@/types/bgg';
 import {
+  PLAYER_CHIPS,
+  playerChipActive,
+  playerChipLabel,
+  playerChipSpoken,
+  playerCountMeansAtLeast,
+  suggestExpansion,
+  buildRollPool,
+  gamesOfPlayers,
   filterGames,
   gameMatchesFilters,
   preferredPlayerCounts,
+  MAX_TIME_ANY,
   type CollectionFilterOptions,
 } from '@/services/rollFilter';
 import { complexityLabel } from '@/services/xmlParser';
@@ -110,9 +119,21 @@ describe('gameMatchesFilters', () => {
       expect(matches(g, { maxTime: 20 })).toBe(false);
     });
 
-    it('treats a max of 240 as "Any"', () => {
-      expect(matches(game({ minPlaytime: 300, maxPlaytime: 600 }), { maxTime: 240 })).toBe(true);
+    it('treats a max of MAX_TIME_ANY as "Any"', () => {
+      expect(matches(game({ minPlaytime: 300, maxPlaytime: 600 }), { maxTime: MAX_TIME_ANY })).toBe(true);
       expect(matches(game({ minPlaytime: 300, maxPlaytime: 600 }), { maxTime: 180 })).toBe(false);
+    });
+
+    it('handles marathon games: 4h and 6h are real limits, and "at least 6h" finds 6h+ games', () => {
+      const epic = game({ minPlaytime: 360, maxPlaytime: 480 });
+      const long = game({ minPlaytime: 180, maxPlaytime: 240 });
+      expect(matches(epic, { maxTime: 240 })).toBe(false);
+      expect(matches(long, { maxTime: 240 })).toBe(true);
+      expect(matches(epic, { maxTime: 360 })).toBe(true);
+      expect(matches(epic, { minTime: 360, maxTime: MAX_TIME_ANY })).toBe(true);
+      expect(matches(long, { minTime: 360, maxTime: MAX_TIME_ANY })).toBe(false);
+      // A per-game play time of 6h counts as 6h.
+      expect(matches(long, { minTime: 360, maxTime: MAX_TIME_ANY }, { preferredPlaytime: 360 })).toBe(true);
     });
 
     it('does not drop games with unknown max play time on the minimum', () => {
@@ -313,5 +334,165 @@ describe('filterGames: v1.1 rules', () => {
     const games = [game({ bggId: 'orphan', isExpansion: true, parentGameId: 'missing' })];
     expect(ids(filterGames(games, {}, withExp))).toEqual(['orphan']);
     expect(ids(filterGames(games, {}, anyFilters))).toEqual([]);
+  });
+});
+
+describe('buildRollPool', () => {
+  const ids = (games: GameEntry[]) => games.map((g) => g.bggId);
+  const friend = (overrides: Partial<GameEntry> = {}) =>
+    game({ source: 'friend', friendUsername: 'bob', ...overrides });
+  const poolIds = (own: GameEntry[], friends: GameEntry[], opts: Partial<CollectionFilterOptions> = {}, prefs: Record<string, GamePref> = {}) =>
+    ids(buildRollPool(own, friends, prefs, { ...anyFilters, ...opts }));
+
+  it('applies the Mechanism filter to friend games too', () => {
+    const friends = [
+      friend({ bggId: 'deck', mechanisms: ['Deck Building'] }),
+      friend({ bggId: 'dice', mechanisms: ['Dice Rolling'] }),
+      friend({ bggId: 'none' }),
+    ];
+    expect(poolIds([], friends, { mechanismFilter: ['Deck Building'] })).toEqual(['deck']);
+    expect(poolIds([], friends).sort()).toEqual(['deck', 'dice', 'none']);
+  });
+
+  it('counts a game you and a friend both own once, keeping your copy', () => {
+    const mine = game({ bggId: '7' });
+    const pool = buildRollPool([mine], [friend({ bggId: '7' })], {}, anyFilters);
+    expect(pool).toHaveLength(1);
+    expect(pool[0].source).toBe('own');
+  });
+
+  it('counts a game two friends own once', () => {
+    const friends = [friend({ bggId: '7' }), friend({ bggId: '7', friendUsername: 'cat' })];
+    expect(poolIds([], friends)).toEqual(['7']);
+  });
+
+  it('does not add a friend copy of a game you excluded or filtered out', () => {
+    const disabled = game({ bggId: '1', enabled: false });
+    const tooLong = game({ bggId: '2', minPlaytime: 120, maxPlaytime: 180 });
+    const friends = [friend({ bggId: '1' }), friend({ bggId: '2', minPlaytime: 20, maxPlaytime: 30 })];
+    expect(poolIds([disabled, tooLong], friends, { maxTime: 60 })).toEqual([]);
+  });
+
+  // David, Dec 11: with only friends picked, their expansions never showed.
+  it('rolls friend expansions with Expansions on, also when only friends are playing', () => {
+    const friends = [
+      friend({ bggId: 'cat', title: 'Catan' }),
+      friend({ bggId: 'sea', title: 'Catan: Seafarers', isExpansion: true, parentGameId: 'cat' }),
+    ];
+    expect(poolIds([], friends, { includeExpansions: true }).sort()).toEqual(['cat', 'sea']);
+    expect(poolIds([], friends, { includeExpansions: false })).toEqual(['cat']);
+    const { ownGames, friendGames } = gamesOfPlayers([game({ bggId: 'mine' })], [{ username: 'bob', games: friends }], {
+      meIsPlaying: false,
+      playingFriends: ['bob'],
+    });
+    expect(poolIds(ownGames, friendGames, { includeExpansions: true }).sort()).toEqual(['cat', 'sea']);
+  });
+
+  it('never rolls a friend player-count extension on its own, with the base owned by anyone playing', () => {
+    const ext = friend({ bggId: 'ext', isExpansion: true, parentGameId: 'base', minPlayers: 5, maxPlayers: 6 });
+    expect(poolIds([game({ bggId: 'base', maxPlayers: 4 })], [ext], { includeExpansions: true })).toEqual(['base']);
+    expect(poolIds([], [friend({ bggId: 'base', maxPlayers: 4 }), ext], { includeExpansions: true })).toEqual(['base']);
+  });
+
+  it('applies your prefs to friend games and skips disabled games', () => {
+    const friends = [
+      friend({ bggId: 'a' }),
+      friend({ bggId: 'b', enabled: false }),
+      friend({ bggId: 'x', isExpansion: true, parentGameId: 'a' }),
+    ];
+    expect(poolIds([], friends, { includeExpansions: true })).toEqual(['a', 'x']);
+    expect(poolIds([], friends, { playerCount: 2 }, { a: { preferredPlayerCounts: [4] } })).toEqual([]);
+  });
+
+  it('applies the BGG poll check to friend games that have poll data', () => {
+    const poll = [{ numPlayers: '4', best: 0, recommended: 0, notRecommended: 20 }];
+    const own = [game({ bggId: 'o', playerPollData: poll })];
+    const friends = [
+      friend({ bggId: 'f', playerPollData: poll }),
+      friend({ bggId: 'g', playerPollData: [] }),
+    ];
+    expect(poolIds(own, friends, { playerCount: 4 })).toEqual(['g']);
+  });
+});
+
+describe('Players chips', () => {
+  it('goes Any, 1 to 7, then 8+', () => {
+    expect(PLAYER_CHIPS.map(playerChipLabel)).toEqual(['Any', '1', '2', '3', '4', '5', '6', '7', '8+']);
+  });
+
+  it('lights 8+ for 8 or more, and only the exact chip below that', () => {
+    expect(playerChipActive(8, 8)).toBe(true);
+    expect(playerChipActive(8, 11)).toBe(true);
+    expect(playerChipActive(8, 7)).toBe(false);
+    expect(playerChipActive(7, 7)).toBe(true);
+    expect(playerChipActive(7, 8)).toBe(false);
+    expect(playerChipActive(null, null)).toBe(true);
+    expect(playerChipActive(null, 3)).toBe(false);
+    expect(playerChipActive(8, null)).toBe(false);
+  });
+
+  it('is spoken as "8 or more players"', () => {
+    expect(playerChipSpoken(8)).toBe('8 or more players');
+    expect(playerChipSpoken(1)).toBe('1 player');
+    expect(playerChipSpoken(null)).toBe('Any number of players');
+  });
+
+  it('keeps counts above 6 from Who\'s playing working in the filter', () => {
+    const big = game({ bggId: 'big', minPlayers: 2, maxPlayers: 10 });
+    const small = game({ bggId: 'small', minPlayers: 2, maxPlayers: 4 });
+    expect(filterGames([big, small], {}, { ...anyFilters, playerCount: 9, includeFriendGames: false }).map((g) => g.bggId)).toEqual(['big']);
+  });
+
+  it('8+ picked by hand means 8 or more (L24); a count from Who\'s playing stays exact', () => {
+    expect(playerCountMeansAtLeast(8, true)).toBe(true);
+    expect(playerCountMeansAtLeast(8, false)).toBe(false);
+    expect(playerCountMeansAtLeast(7, true)).toBe(false);
+    expect(playerCountMeansAtLeast(null, true)).toBe(false);
+    const party = game({ minPlayers: 10, maxPlayers: 20 });
+    expect(matches(party, { playerCount: 8, playerCountAtLeast: true })).toBe(true);
+    expect(matches(party, { playerCount: 8 })).toBe(false); // 8 people can't play it
+    expect(matches(game({ minPlayers: 2, maxPlayers: 8 }), { playerCount: 8, playerCountAtLeast: true })).toBe(true);
+    expect(matches(game({ minPlayers: 2, maxPlayers: 7 }), { playerCount: 8, playerCountAtLeast: true })).toBe(false);
+    // Preferred counts: any of them at 8 or more.
+    expect(matches(party, { playerCount: 8, playerCountAtLeast: true }, { preferredPlayerCounts: [4, 6] })).toBe(false);
+    expect(matches(game(), { playerCount: 8, playerCountAtLeast: true }, { preferredPlayerCounts: [4, 9] })).toBe(true);
+  });
+});
+
+describe('suggestExpansion', () => {
+  const base = game({ bggId: 'b', title: 'Catan', expansionIds: ['e1', 'e2'] });
+  const exp = (bggId: string, title: string, extra: Partial<GameEntry> = {}) =>
+    game({ bggId, title, isExpansion: true, parentGameId: 'b', ...extra });
+
+  it('is null when no expansion is owned', () => {
+    expect(suggestExpansion(base, [base])).toBeNull();
+  });
+
+  it('names an owned expansion without the base title', () => {
+    expect(suggestExpansion(base, [base, exp('e1', 'Catan: Seafarers')], () => 0)).toBe('Seafarers');
+    expect(suggestExpansion(base, [base, exp('e1', 'Catan - Cities & Knights')], () => 0)).toBe('Cities & Knights');
+    expect(suggestExpansion(base, [base, exp('e1', 'Seafarers of Catan')], () => 0)).toBe('Seafarers of Catan');
+  });
+
+  it('picks at random among several, with the random value choosing', () => {
+    const all = [base, exp('e1', 'Catan: A'), exp('e2', 'Catan: B')];
+    expect(suggestExpansion(base, all, () => 0)).toBe('A');
+    expect(suggestExpansion(base, all, () => 0.99)).toBe('B');
+  });
+
+  it('skips switched-off expansions and expansions themselves', () => {
+    expect(suggestExpansion(base, [exp('e1', 'Catan: A', { enabled: false })])).toBeNull();
+    expect(suggestExpansion(exp('e1', 'Catan: A'), [exp('e2', 'Catan: B')])).toBeNull();
+  });
+
+  it("suggests a playing friend's expansion, also for a friend's base game", () => {
+    const fromBob = exp('e1', 'Catan: A', { source: 'friend', friendUsername: 'bob' });
+    expect(suggestExpansion(base, [fromBob], () => 0)).toBe('A');
+    expect(suggestExpansion({ ...base, source: 'friend', friendUsername: 'bob' }, [fromBob], () => 0)).toBe('A');
+  });
+
+  it('finds expansions by parentGameId when the base does not list them', () => {
+    const lone = game({ bggId: 'b', title: 'Catan', expansionIds: [] });
+    expect(suggestExpansion(lone, [exp('x', 'Catan: X')], () => 0)).toBe('X');
   });
 });

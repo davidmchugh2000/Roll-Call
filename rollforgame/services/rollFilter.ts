@@ -4,8 +4,15 @@ import { complexityLabel } from './xmlParser';
 /** Number of complexity labels; selecting all of them means "Any". */
 export const COMPLEXITY_LABEL_COUNT = 5;
 
-/** Slider ceiling for play time. A max of this value means "Any". */
-export const MAX_TIME_ANY = 240;
+/**
+ * Slider ceiling for play time. A max of this value means "Any" (no limit);
+ * the stop below it is 6 hours. Builds before 1.1 used 240 for Any.
+ */
+export const MAX_TIME_ANY = 480;
+/** Play time stops in minutes for the Roll slider: 0 at the low end means no minimum, the top stop means any length. */
+export const TIME_STEPS = [0, 30, 45, 60, 90, 120, 180, 240, 360, MAX_TIME_ANY];
+/** The "Any" value older saved filters used, before the 4h and 6h stops. */
+export const OLD_MAX_TIME_ANY = 240;
 
 /** Minimum BGG poll votes before the "Not Recommended" check applies. */
 export const MIN_POLL_VOTES = 10;
@@ -20,6 +27,11 @@ export type RollFilterOptions = {
    * count "Not Recommended". Pass null to skip the poll check entirely.
    */
   notRecommendedThreshold: number | null;
+  /**
+   * `playerCount` means "this many or more" (the "8+" chip, picked by hand):
+   * a game passes when it plays some count at or above it (L24).
+   */
+  playerCountAtLeast?: boolean;
 };
 
 /** Resolves per-game preferred player counts, migrating the old single-value pref. */
@@ -65,7 +77,16 @@ export function gameMatchesFilters(
   }
 
   // Player count: preferred counts override the BGG range and poll.
-  if (playerCount !== null) {
+  if (playerCount !== null && opts.playerCountAtLeast) {
+    // "8 or more": any count from playerCount up. The poll check is about one
+    // exact count, so it doesn't apply here.
+    const prefPcs = preferredPlayerCounts(pref);
+    if (prefPcs && prefPcs.length > 0) {
+      if (!prefPcs.some((c) => c >= playerCount)) return false;
+    } else if (range.max < playerCount) {
+      return false;
+    }
+  } else if (playerCount !== null) {
     const prefPcs = preferredPlayerCounts(pref);
     if (prefPcs && prefPcs.length > 0) {
       if (!prefPcs.includes(playerCount)) return false;
@@ -132,11 +153,17 @@ export function effectivePlayerRange(game: GameEntry, byId: Map<string, GameEntr
 export function filterGames(
   games: GameEntry[],
   gamePrefs: Record<string, GamePref>,
-  opts: CollectionFilterOptions
+  opts: CollectionFilterOptions,
+  /**
+   * Where an expansion's base game is looked up (default: `games`). A friend's
+   * expansion can be played on a base game anyone at the table owns.
+   */
+  parentLookup: GameEntry[] = games
 ): GameEntry[] {
   const byId = new Map(games.map((g) => [g.bggId, g]));
+  const parentById = parentLookup === games ? byId : new Map(parentLookup.map((g) => [g.bggId, g]));
   const parentOf = new Map<string, GameEntry>();
-  for (const g of games) {
+  for (const g of parentLookup) {
     if (g.isExpansion) continue;
     for (const id of g.expansionIds ?? []) if (!parentOf.has(id)) parentOf.set(id, g);
   }
@@ -145,9 +172,166 @@ export function filterGames(
   return games.filter((game) => {
     if (!game.enabled) return false;
     if (!opts.includeFriendGames && game.source === 'friend') return false;
-    if (isNeverRollable(game, findParent(game, byId, parentOf))) return false;
+    if (isNeverRollable(game, findParent(game, parentById, parentOf))) return false;
     if (!opts.includeExpansions && game.isExpansion) return false;
     if (mechanisms.length > 0 && !game.mechanisms?.some((m) => mechanisms.includes(m))) return false;
     return gameMatchesFilters(game, gamePrefs[game.bggId], opts, effectivePlayerRange(game, byId));
   });
+}
+
+export type RollPoolOptions = Omit<CollectionFilterOptions, 'includeFriendGames'>;
+
+/**
+ * The games a roll picks from: your eligible games plus your enabled friends'
+ * eligible games, each game once. Friend games go through the same filters
+ * (mechanisms and the BGG poll check included, when their poll data is
+ * present). With expansions on, friends' expansions roll too, like yours;
+ * their base game is looked up across everyone playing.
+ * A game you own is decided by your own copy and prefs, so a friend's copy
+ * never adds it back (or twice); a game two friends own counts once.
+ */
+export function buildRollPool(
+  ownGames: GameEntry[],
+  friendGames: GameEntry[],
+  gamePrefs: Record<string, GamePref>,
+  opts: RollPoolOptions
+): GameEntry[] {
+  const pool = filterGames(ownGames, gamePrefs, { ...opts, includeFriendGames: false });
+  if (friendGames.length === 0) return pool;
+
+  // Filter each friend's games on their own, so one friend's expansions only
+  // widen that friend's base games.
+  const byFriend = new Map<string, GameEntry[]>();
+  for (const g of friendGames) {
+    const key = g.friendUsername ?? '';
+    const list = byFriend.get(key);
+    if (list) list.push(g);
+    else byFriend.set(key, [g]);
+  }
+
+  const seen = new Set(ownGames.map((g) => g.bggId));
+  const friendOpts: CollectionFilterOptions = { ...opts, includeFriendGames: true };
+  const everyone = [...ownGames, ...friendGames];
+  for (const games of byFriend.values()) {
+    for (const g of filterGames(games, gamePrefs, friendOpts, everyone)) {
+      if (seen.has(g.bggId)) continue;
+      seen.add(g.bggId);
+      pool.push(g);
+    }
+  }
+  return pool;
+}
+
+/** Who's playing tonight: you, plus friends by username. */
+export type WhoIsPlaying = { meIsPlaying: boolean; playingFriends: string[] };
+
+/**
+ * The collections a Game Night roll draws from: yours if you're playing, plus
+ * the picked friends' games. Names of friends who were removed are ignored.
+ * If nobody valid is picked, it falls back to just you. Feed the result to
+ * buildRollPool, which filters and dedupes.
+ */
+export function gamesOfPlayers(
+  ownGames: GameEntry[],
+  friends: { username: string; games: GameEntry[] }[],
+  who: WhoIsPlaying
+): { ownGames: GameEntry[]; friendGames: GameEntry[] } {
+  const picked = friends.filter((f) => who.playingFriends.includes(f.username));
+  const me = who.meIsPlaying || picked.length === 0;
+  return {
+    ownGames: me ? ownGames : [],
+    friendGames: picked.flatMap((f) => f.games),
+  };
+}
+
+/**
+ * Player count implied by who's playing: the number of people picked (you
+ * included). Just you on your own (the default) means "Any", so the default
+ * picker and the default filters agree.
+ */
+export function playerCountForPeople(who: WhoIsPlaying): number | null {
+  const n = (who.meIsPlaying ? 1 : 0) + who.playingFriends.length;
+  if (n === 0) return null;
+  if (n === 1 && who.meIsPlaying) return null;
+  return n;
+}
+
+export type PlayerCountFit = 'best' | 'ok' | 'poor';
+
+/**
+ * How well a game plays at a count, from the BGG player-count poll: "best"
+ * when Best has the most votes, "ok" when Best + Recommended beat Not
+ * Recommended, else "poor". Null without a poll entry for that count, or with
+ * fewer than MIN_POLL_VOTES votes.
+ */
+export function playerCountFit(game: GameEntry, count: number | null): PlayerCountFit | null {
+  if (count == null || !game.playerPollData?.length) return null;
+  const poll =
+    game.playerPollData.find((p) => p.numPlayers === String(count)) ??
+    game.playerPollData.find((p) => p.numPlayers === `${count}+`);
+  if (!poll) return null;
+  const total = poll.best + poll.recommended + poll.notRecommended;
+  if (total < MIN_POLL_VOTES) return null;
+  if (poll.best >= poll.recommended && poll.best >= poll.notRecommended) return 'best';
+  if (poll.best + poll.recommended > poll.notRecommended) return 'ok';
+  return 'poor';
+}
+
+/** "Best at 4", "OK at 4" or "Not great at 4". */
+export function playerCountFitLabel(fit: PlayerCountFit, count: number): string {
+  const prefix = fit === 'best' ? 'Best' : fit === 'ok' ? 'OK' : 'Not great';
+  return `${prefix} at ${count}`;
+}
+
+/** The Players chips: Any, 1 to 7, and the last one meaning that many or more. */
+export const PLAYER_CHIPS: (number | null)[] = [null, 1, 2, 3, 4, 5, 6, 7, 8];
+export const PLAYER_CHIP_MAX = 8;
+
+export function playerChipLabel(chip: number | null): string {
+  return chip === null ? 'Any' : chip >= PLAYER_CHIP_MAX ? `${PLAYER_CHIP_MAX}+` : String(chip);
+}
+
+export function playerChipSpoken(chip: number | null): string {
+  if (chip === null) return 'Any number of players';
+  if (chip >= PLAYER_CHIP_MAX) return `${PLAYER_CHIP_MAX} or more players`;
+  return chip === 1 ? '1 player' : `${chip} players`;
+}
+
+/**
+ * Whether Players means "this many or more": only the last chip ("8+") picked
+ * by hand. A count from Who's playing is how many people there are, exactly.
+ */
+export function playerCountMeansAtLeast(playerCount: number | null, manual: boolean): boolean {
+  return manual && playerCount !== null && playerCount >= PLAYER_CHIP_MAX;
+}
+
+/** The last chip lights up for 8 and above (Who's playing can set 9, 10, ...). */
+export function playerChipActive(chip: number | null, playerCount: number | null): boolean {
+  if (chip === null) return playerCount === null;
+  if (chip >= PLAYER_CHIP_MAX) return playerCount !== null && playerCount >= PLAYER_CHIP_MAX;
+  return playerCount === chip;
+}
+
+/**
+ * For a rolled base game: the short name of one random switched-on expansion
+ * in `owned` ("Seafarers" for "Catan: Seafarers"), or null when there is
+ * none. Pass the games of everyone playing, so a friend's copy (base game or
+ * expansion) counts when that friend is playing. `rand` returns [0, 1).
+ */
+export function suggestExpansion(
+  game: GameEntry,
+  owned: GameEntry[],
+  rand: () => number = Math.random
+): string | null {
+  if (game.isExpansion) return null;
+  const ids = new Set(game.expansionIds ?? []);
+  const found = owned.filter(
+    (g) => g.isExpansion && g.enabled && (ids.has(g.bggId) || g.parentGameId === game.bggId)
+  );
+  if (found.length === 0) return null;
+  const pick = found[Math.min(found.length - 1, Math.floor(rand() * found.length))];
+  const m = pick.title.startsWith(game.title)
+    ? pick.title.slice(game.title.length).match(/^\s*(?::|-|–|—)\s*(.+)$/)
+    : null;
+  return m ? m[1] : pick.title;
 }

@@ -4,14 +4,24 @@
  * for a week, so repeat visits cost BGG nothing and work offline.
  */
 import { fetchThingDetails } from './bggApi';
-import { complexityLabel } from './xmlParser';
+import { complexityLabel, parseRating } from './xmlParser';
+import { decodeEntityRefs } from './htmlEntities';
 import { cachedFetch, createDeviceCache, type Fetched } from './deviceCache';
 import type { BGGThingItem, ComplexityLabel, PlayerPollEntry } from '@/types/bgg';
 
 export const DETAILS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_CACHED = 100;
-const MAX_DESCRIPTION = 4000;
+/**
+ * BGG's description is kept whole (review L11: it was cut at 4,000 chars,
+ * an edit of BGG's text). This only guards the device cache against junk;
+ * real descriptions are far shorter.
+ */
+const MAX_DESCRIPTION = 30000;
 const MAX_NAMES = 6;
+/** Guards the device cache; the busiest base games have a couple of hundred expansions. */
+const MAX_EXPANSIONS = 400;
+/** BGG's poll stops a little past the box's max; this only guards against junk. */
+const MAX_POLL_ENTRIES = 40;
 /**
  * How long to wait for BGG in total. fetchThingDetails retries for minutes
  * when offline; screens should hear about a failure well before that. A guess.
@@ -39,59 +49,44 @@ export type CatalogDetails = {
   maxPlaytime: number;
   weight: number;
   complexity: ComplexityLabel | null;
+  /** BGG average rating, 1 to 10. Optional: missing when BGG has none, and in details cached before it was kept. */
+  rating?: number;
   description: string;
   /** Player counts most voters call "Best", e.g. ["3", "4"]. */
   bestWith: string[];
   /** Player counts more voters recommend than not. */
   recommendedWith: string[];
+  /**
+   * The raw "suggested number of players" votes, for the player count bars.
+   * Optional: details cached before it was kept don't have it, and the card
+   * falls back to bestWith / recommendedWith.
+   */
+  playerPollData?: PlayerPollEntry[];
   designers: string[];
   categories: string[];
   mechanics: string[];
   isExpansion: boolean;
   baseGame: { id: string; name: string } | null;
+  /**
+   * The game's expansions from BGG's links (id and name). Optional: details
+   * cached before it was kept don't have it, and the page falls back to the
+   * collections.
+   */
+  expansions?: { id: string; name: string }[];
 };
 
-const NAMED: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-  mdash: '—',
-  ndash: '–',
-  hellip: '…',
-  bull: '•',
-  rsquo: '’',
-  lsquo: '‘',
-  rdquo: '”',
-  ldquo: '“',
-  eacute: 'é',
-  egrave: 'è',
-  aacute: 'á',
-  ouml: 'ö',
-  uuml: 'ü',
-  auml: 'ä',
-  times: '×',
-};
-
-/** Decodes the HTML entities BGG leaves in descriptions (&#10; for newlines etc.). */
+/**
+ * Decodes the HTML entities BGG leaves in descriptions (&#10; for newlines
+ * etc.). Named entities are looked up case-sensitively in the full HTML 4
+ * table, so &Eacute;tienne stays "Étienne" and &ntilde;, &euro; and the like
+ * are decoded (review M14); BGG's text must be shown as written. An unknown
+ * name is left as it is.
+ */
 export function decodeEntities(text: string): string {
-  return text
-    .replace(/&#x([0-9a-f]+);/gi, (m, hex) => safeFromCodePoint(parseInt(hex, 16), m))
-    .replace(/&#(\d+);/g, (m, dec) => safeFromCodePoint(parseInt(dec, 10), m))
-    .replace(/&([a-z]+);/gi, (m, name: string) => NAMED[name.toLowerCase()] ?? m)
+  return decodeEntityRefs(text)
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-}
-
-function safeFromCodePoint(code: number, fallback: string): string {
-  try {
-    return String.fromCodePoint(code);
-  } catch {
-    return fallback;
-  }
 }
 
 function trimText(text: string, max: number): string {
@@ -121,6 +116,24 @@ export function playerCountSummary(
   return { bestWith, recommendedWith };
 }
 
+/** Poll entries worth keeping: a player count and three vote counts that are numbers. */
+export function cleanPlayerPoll(poll: unknown): PlayerPollEntry[] {
+  if (!Array.isArray(poll)) return [];
+  const votes = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null);
+  const out: PlayerPollEntry[] = [];
+  for (const p of poll.slice(0, MAX_POLL_ENTRIES)) {
+    if (!p || typeof p !== 'object') continue;
+    const e = p as Record<string, unknown>;
+    const numPlayers = String(e.numPlayers ?? '').trim();
+    const best = votes(e.best);
+    const recommended = votes(e.recommended);
+    const notRecommended = votes(e.notRecommended);
+    if (!numPlayers || best === null || recommended === null || notRecommended === null) continue;
+    out.push({ numPlayers, best, recommended, notRecommended });
+  }
+  return out;
+}
+
 const int = (s: unknown, fallback = 0) => {
   const n = parseInt(String(s ?? ''), 10);
   return Number.isFinite(n) ? n : fallback;
@@ -143,6 +156,8 @@ export function toCatalogDetails(thing: BGGThingItem): CatalogDetails {
   const [minPlayers, maxPlayers] = ordered(count(thing.minplayers), count(thing.maxplayers));
   const [minPlaytime, maxPlaytime] = ordered(count(thing.minplaytime), count(thing.maxplaytime));
   const name = Array.isArray(thing.name) ? thing.name[0] : thing.name;
+  const poll = cleanPlayerPoll(thing.playerPollData);
+  const isExpansionThing = thing.type === 'boardgameexpansion';
   return {
     id: String(thing.id),
     name: typeof name === 'string' ? name : '',
@@ -155,12 +170,20 @@ export function toCatalogDetails(thing: BGGThingItem): CatalogDetails {
     maxPlaytime,
     weight,
     complexity: weight > 0 ? complexityLabel(weight) : null,
+    rating: parseRating(thing.average),
     description: trimText(decodeEntities(typeof thing.description === 'string' ? thing.description : ''), MAX_DESCRIPTION),
-    ...playerCountSummary(Array.isArray(thing.playerPollData) ? thing.playerPollData : []),
+    ...playerCountSummary(poll),
+    playerPollData: poll,
     designers: linkNames('boardgamedesigner'),
     categories: linkNames('boardgamecategory'),
     mechanics: linkNames('boardgamemechanic'),
-    isExpansion: thing.type === 'boardgameexpansion',
+    isExpansion: isExpansionThing,
+    expansions: isExpansionThing
+      ? []
+      : links
+          .filter((l) => l.type === 'boardgameexpansion' && !l.inbound && l.id != null && String(l.value ?? '').trim())
+          .slice(0, MAX_EXPANSIONS)
+          .map((l) => ({ id: String(l.id), name: String(l.value) })),
     baseGame: base ? { id: String(base.id), name: String(base.value ?? '') } : null,
   };
 }
@@ -176,7 +199,11 @@ export function isCatalogDetails(v: unknown): v is CatalogDetails {
     typeof d.image === 'string' &&
     ['year', 'minPlayers', 'maxPlayers', 'minPlaytime', 'maxPlaytime', 'weight'].every((k) => typeof d[k] === 'number') &&
     ['bestWith', 'recommendedWith', 'designers', 'categories', 'mechanics'].every((k) => Array.isArray(d[k])) &&
-    typeof d.isExpansion === 'boolean'
+    typeof d.isExpansion === 'boolean' &&
+    (d.playerPollData === undefined || Array.isArray(d.playerPollData)) &&
+    (d.expansions === undefined ||
+      (Array.isArray(d.expansions) &&
+        d.expansions.every((e) => !!e && typeof e.id === 'string' && typeof e.name === 'string')))
   );
 }
 
@@ -225,14 +252,14 @@ async function fetchCatalogDetails(id: string, timeoutMs: number): Promise<Catal
   try {
     const things = await Promise.race([request, deadline]);
     const thing = Array.isArray(things) ? things.find((t) => t && String(t.id) === id) : undefined;
-    if (!thing) throw new CatalogDetailsError('Could not load this game from BGG', 'failed');
+    if (!thing) throw new CatalogDetailsError("Couldn't load this game from BGG", 'failed');
     const details = toCatalogDetails(thing);
     // A game with no name is a broken response, not something to keep for a week.
     if (!details.name.trim()) throw new CatalogDetailsError('BGG sent a game without a name', 'failed');
     return details;
   } catch (err) {
     if (err instanceof CatalogDetailsError) throw err;
-    throw new CatalogDetailsError(err instanceof Error ? err.message : 'Could not load this game from BGG', 'failed');
+    throw new CatalogDetailsError(err instanceof Error ? err.message : "Couldn't load this game from BGG", 'failed');
   } finally {
     clearTimeout(timer);
   }
@@ -264,7 +291,11 @@ export async function getCatalogDetails(
   // BGG ids are plain integers; anything else is a mangled deep link and
   // would otherwise be pasted into the request URL.
   if (!isGameId(id)) throw new CatalogDetailsError(`Not a BGG game id: ${id}`, 'invalid');
+  // Details saved before the app read expansions have none listed; a base
+  // game's are fetched again rather than showing no expansions for a week.
+  const hit = opts.force ? null : await detailsCache.get(id).catch(() => null);
+  const noExpansions = !!hit && !hit.value.isExpansion && hit.value.expansions === undefined;
   return cachedFetch(detailsCache, id, () => fetchCatalogDetails(id, opts.timeoutMs ?? FETCH_TIMEOUT_MS), {
-    force: opts.force,
+    force: opts.force || noExpansions,
   });
 }

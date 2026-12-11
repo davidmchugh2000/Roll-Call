@@ -1,8 +1,10 @@
 import { useState, useMemo } from 'react';
+import { formatPrefTime } from '@/components/GamePrefsSheet';
 import {
   View,
   Text,
   FlatList,
+  RefreshControl,
   TouchableOpacity,
   TextInput,
   Alert,
@@ -11,47 +13,50 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { complexityLabel } from '@/services/xmlParser';
+import { formatPlayers } from '@/services/catalogDetails';
+import { thumbUri } from '@/services/expansionThumbs';
+import { buildGameIndex, searchGames } from '@/services/search';
+import { byNotPlayedLately, daysAgoText, daysBetween, type PlayLog } from '@/services/plays';
+import { usePlaysStore } from '@/stores/playsStore';
 import type { GameEntry, GamePref, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading, chipShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { EmptyState } from '@/components/EmptyState';
+import { Heading, controlShape, primaryButtonShape } from '@/components/Themed';
+import { Chip } from '@/components/Chip';
+import { IconButton } from '@/components/IconButton';
+import { Toggle } from '@/components/Toggle';
+import { CollectionWorthLine } from '@/components/CollectionWorthLine';
 
 const COMPLEXITY_ORDER = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
-type SortKey = 'name' | 'complexity' | 'players' | 'time';
+type SortKey = 'name' | 'complexity' | 'players' | 'time' | 'played';
+const SORT_KEYS: SortKey[] = ['name', 'complexity', 'players', 'time', 'played'];
+const SORT_LABELS: Record<SortKey, string> = { name: 'A–Z', complexity: 'Complexity', players: 'Players', time: 'Time', played: 'Not played' };
+const SORT_SPOKEN: Record<SortKey, string> = {
+  name: 'name',
+  complexity: 'weight',
+  players: 'players',
+  time: 'play time',
+  played: 'not played lately',
+};
 
-function ToggleSwitch({ value, onValueChange }: { value: boolean; onValueChange: () => void }) {
-  const theme = useAppTheme();
-  return (
-    <TouchableOpacity onPress={onValueChange} activeOpacity={0.8}
-      style={{ width: 42, height: 24, borderRadius: 12, backgroundColor: value ? theme.colors.primary : theme.colors.surfaceAlt, justifyContent: 'center', paddingHorizontal: 2 }}
-    >
-      <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: theme.colors.knob, alignSelf: value ? 'flex-end' : 'flex-start' }} />
-    </TouchableOpacity>
-  );
-}
-
-function thumbUri(url: string): string {
-  if (!url) return '';
-  return url.startsWith('//') ? `https:${url}` : url;
-}
-
-function formatPlayers(min: number, max: number): string {
-  const n = min === max ? min : null;
-  if (n !== null) return `${n} ${n === 1 ? 'player' : 'players'}`;
-  return `${min}–${max} players`;
+/** "never played" / "played 12 days ago", shown on rows while sorting by "Not played lately". */
+function playedNote(plays: PlayLog, id: string, now: number): string {
+  const last = plays[id]?.last;
+  return last ? `played ${daysAgoText(daysBetween(last, now))}` : 'never played';
 }
 
 export default function CollectionScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const bggUsername = useSettingsStore((s) => s.bggUsername);
+  const showWorth = useSettingsStore((s) => s.showCollectionWorth);
   const games = useCollectionStore((s) => s.games);
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
@@ -59,18 +64,16 @@ export default function CollectionScreen() {
   const setEnabledForAll = useCollectionStore((s) => s.setEnabledForAll);
   const addCustomGame = useCollectionStore((s) => s.addCustomGame);
   const gamePrefs = useCollectionStore((s) => s.gamePrefs);
+  const plays = usePlaysStore((s) => s.plays);
 
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [showAddModal, setShowAddModal] = useState(false);
 
-  const grouped = useMemo(() => {
-    const filtered = games.filter((g) => {
-      const matchesSearch = g.title.toLowerCase().includes(search.toLowerCase());
-      return matchesSearch && !g.isExpansion;
-    });
+  const searchIndex = useMemo(() => buildGameIndex(games), [games]);
 
-    const baseGames = filtered.filter((g) => !g.isExpansion);
+  const grouped = useMemo(() => {
+    const baseGames = searchGames(games, search, searchIndex).filter((g) => !g.isExpansion);
     const expansionMap = new Map<string, GameEntry[]>();
 
     games
@@ -94,23 +97,39 @@ export default function CollectionScreen() {
           return b.maxPlayers - a.maxPlayers;
         case 'time':
           return (a.maxPlaytime || 999) - (b.maxPlaytime || 999);
+        case 'played':
+          // A–Z here; byNotPlayedLately below keeps it among equals.
+          return a.title.localeCompare(b.title);
         default:
           return 0;
       }
     });
+    const ordered = sortKey === 'played' ? byNotPlayedLately(sorted, (g) => g.bggId, plays) : sorted;
 
-    return sorted.map((base) => ({
+    return ordered.map((base) => ({
       base,
       expansions: expansionMap.get(base.bggId) ?? [],
     }));
-  }, [games, search, sortKey]);
+  }, [games, search, searchIndex, sortKey, plays]);
 
-  const handleRefresh = () => {
-    if (bggUsername) syncCollection(bggUsername, true);
+  // Pull to refresh: the spinner shows for a pull, not for background syncs.
+  const [pulling, setPulling] = useState(false);
+  const handleRefresh = async () => {
+    if (!bggUsername) return;
+    setPulling(true);
+    try {
+      await syncCollection(bggUsername, true);
+    } finally {
+      setPulling(false);
+    }
   };
 
   const ownedCount = games.filter((g) => !g.isExpansion).length;
   const enabledCount = games.filter((g) => !g.isExpansion && g.enabled).length;
+  // With a search, "Enable all" acts on the games shown (and their expansions).
+  const searching = search.trim().length > 0;
+  const shownCount = grouped.length;
+  const shownAllOn = grouped.length > 0 && grouped.every((g) => g.base.enabled);
 
   return (
     <SafeAreaView className="flex-1 bg-background">
@@ -119,25 +138,21 @@ export default function CollectionScreen() {
         <View className="flex-row items-center justify-between mb-1">
           <Heading className="text-textPrimary text-2xl">Collection</Heading>
           <View className="flex-row items-center" style={{ gap: 12 }}>
-            <TouchableOpacity
+            <IconButton
+              accessibilityLabel="Add a custom game"
               onPress={() => setShowAddModal(true)}
-              className="bg-primary rounded-full items-center justify-center"
-              style={{ width: 28, height: 28 }}
+              size={28}
+              style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: theme.colors.primary }}
             >
               <Text className="text-onPrimary font-bold text-lg leading-none">+</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={handleRefresh} disabled={fetchStatus === 'loading'}>
-              {fetchStatus === 'loading' ? (
-                <ActivityIndicator color={theme.colors.primary} size="small" />
-              ) : (
-                <Text className="text-link text-sm font-semibold">Refresh</Text>
-              )}
-            </TouchableOpacity>
+            </IconButton>
           </View>
         </View>
-        <Text className="text-textMuted text-xs mb-4">
+        <Text className={`text-textMuted text-xs ${showWorth ? 'mb-1' : 'mb-4'}`}>
           {enabledCount} of {ownedCount} games active
+          {fetchStatus === 'loading' && !pulling ? ' · Syncing…' : ''}
         </Text>
+        {showWorth && <CollectionWorthLine />}
 
         {/* Search bar */}
         <TextInput
@@ -145,58 +160,90 @@ export default function CollectionScreen() {
           style={controlShape(theme)}
           placeholder="Search games…"
           placeholderTextColor={theme.colors.textMuted}
+          accessibilityLabel="Search games"
           value={search}
           onChangeText={setSearch}
+          autoCorrect={false}
+          spellCheck={false}
+          autoComplete="off"
+          autoCapitalize="none"
+          clearButtonMode="while-editing"
         />
 
         {/* Sort buttons */}
-        <View className="flex-row mb-3" style={{ gap: 6 }}>
-          {(['name', 'complexity', 'players', 'time'] as SortKey[]).map((key) => (
-            <TouchableOpacity
+        <View className="flex-row flex-wrap mb-3" style={{ gap: 6 }}>
+          {SORT_KEYS.map((key) => (
+            <Chip
               key={key}
+              role="radio"
+              size="sm"
+              selected={sortKey === key}
+              label={SORT_LABELS[key]}
+              accessibilityLabel={`Sort by ${SORT_SPOKEN[key]}`}
               onPress={() => setSortKey(key)}
-              className={`px-3 py-1 ${
-                sortKey === key ? 'bg-primary border-strong' : 'bg-background border-border'
-              }`}
-              style={chipShape(theme)}
-            >
-              <Text
-                className={`text-xs font-semibold ${
-                  sortKey === key ? 'text-onPrimary' : 'text-textSecondary'
-                }`}
-              >
-                {key === 'name' ? 'A–Z' : key === 'complexity' ? 'Weight' : key === 'players' ? 'Players' : 'Time'}
-              </Text>
-            </TouchableOpacity>
+              style={{ paddingVertical: 4 }}
+            />
           ))}
         </View>
 
         {/* All on/off */}
         <View className="flex-row items-center justify-between">
-          <Text className="text-textSecondary text-sm">Enable all</Text>
-          <ToggleSwitch
-            value={enabledCount === ownedCount && ownedCount > 0}
-            onValueChange={() => setEnabledForAll(enabledCount < ownedCount)}
+          <Text className="text-textSecondary text-sm">{searching ? `Enable ${shownCount} shown` : 'Enable all'}</Text>
+          <Toggle
+            accessibilityLabel={searching ? `Enable ${shownCount} shown games` : 'Enable all games'}
+            value={searching ? shownAllOn : enabledCount === ownedCount && ownedCount > 0}
+            onValueChange={() =>
+              searching
+                ? setEnabledForAll(
+                    !shownAllOn,
+                    grouped.flatMap((g) => [g.base.bggId, ...g.expansions.map((e) => e.bggId)])
+                  )
+                : setEnabledForAll(enabledCount < ownedCount)
+            }
           />
         </View>
       </View>
-
-      {/* Empty state */}
-      {grouped.length === 0 && fetchStatus !== 'loading' && (
-        <View className="flex-1 items-center justify-center px-6">
-          <Text className="text-textSecondary text-center">
-            {bggUsername
-              ? 'No games found. Try refreshing or adjusting your search.'
-              : 'Set your BGG username in Settings to load your collection.'}
-          </Text>
-        </View>
-      )}
 
       {/* Game list */}
       <FlatList
         data={grouped}
         keyExtractor={(item) => item.base.bggId}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
+        refreshControl={
+          bggUsername ? (
+            <RefreshControl
+              refreshing={pulling}
+              onRefresh={handleRefresh}
+              tintColor={theme.colors.primary}
+              colors={[theme.colors.primary]}
+              progressBackgroundColor={theme.colors.surface}
+              accessibilityLabel="Pull to sync your collection"
+            />
+          ) : undefined
+        }
+        ListEmptyComponent={
+          fetchStatus === 'loading' ? null : !bggUsername ? (
+            <EmptyState
+              icon="person-circle-outline"
+              message="Add your BGG username in Settings to load your collection."
+              action={{ label: 'Go to Settings', onPress: () => router.push('/settings') }}
+            />
+          ) : searching ? (
+            <EmptyState
+              icon="search-outline"
+              message={`No games match “${search.trim()}”.`}
+              action={{ label: 'Clear search', onPress: () => setSearch('') }}
+            />
+          ) : (
+            <EmptyState
+              icon="library-outline"
+              message="No games yet. Pull down to sync your BGG collection."
+              action={{ label: 'Sync now', onPress: handleRefresh, accessibilityLabel: 'Sync your collection now' }}
+            />
+          )
+        }
         renderItem={({ item }) => (
           <GameGroup
             base={item.base}
@@ -204,11 +251,12 @@ export default function CollectionScreen() {
             onToggle={toggleGame}
             onPress={(id) => router.push(`/game/${id}`)}
             getGamePref={(id) => gamePrefs[id]}
+            note={sortKey === 'played' ? playedNote(plays, item.base.bggId, Date.now()) : undefined}
           />
         )}
       />
 
-      {/* Add Custom Game Modal */}
+      {/* Add custom game modal */}
       <AddCustomGameModal
         visible={showAddModal}
         onClose={() => setShowAddModal(false)}
@@ -314,8 +362,8 @@ function AddCustomGameModal({
         >
           <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
             <View className="px-4 pt-4 pb-3 flex-row items-center justify-between">
-              <Text className="text-textPrimary text-xl font-bold">Add Custom Game</Text>
-              <TouchableOpacity onPress={handleClose}>
+              <Text className="text-textPrimary text-xl font-bold">Add custom game</Text>
+              <TouchableOpacity onPress={handleClose} hitSlop={12} accessibilityRole="button">
                 <Text className="text-textMuted text-sm font-semibold">Cancel</Text>
               </TouchableOpacity>
             </View>
@@ -395,19 +443,14 @@ function AddCustomGameModal({
               <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">Complexity</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 24 }}>
                 {COMPLEXITY_OPTIONS.map((opt, i) => (
-                  <TouchableOpacity
+                  <Chip
                     key={opt.label}
+                    role="radio"
+                    label={opt.label}
+                    selected={complexityIndex === i}
+                    accessibilityLabel={`${opt.label} complexity`}
                     onPress={() => setComplexityIndex(i)}
-                    style={{
-                      paddingHorizontal: 12, paddingVertical: 6, ...chipShape(theme),
-                      backgroundColor: complexityIndex === i ? theme.colors.primary : 'transparent',
-                      borderColor: complexityIndex === i ? theme.colors.strong : theme.colors.border,
-                    }}
-                  >
-                    <Text style={{ fontSize: 13, fontWeight: '600', color: complexityIndex === i ? theme.colors.onPrimary : theme.colors.textSecondary }}>
-                      {opt.label}
-                    </Text>
-                  </TouchableOpacity>
+                  />
                 ))}
               </View>
 
@@ -415,8 +458,9 @@ function AddCustomGameModal({
                 className="bg-primary py-4 items-center"
                 style={primaryButtonShape(theme)}
                 onPress={handleSave}
+                accessibilityRole="button"
               >
-                <Text className="text-onPrimary font-bold text-base">Add to Collection</Text>
+                <Text className="text-onPrimary font-bold text-base">Add to collection</Text>
               </TouchableOpacity>
             </View>
           </ScrollView>
@@ -432,12 +476,14 @@ function GameGroup({
   onToggle,
   onPress,
   getGamePref,
+  note,
 }: {
   base: GameEntry;
   expansions: GameEntry[];
   onToggle: (id: string) => void;
   onPress: (id: string) => void;
   getGamePref: (id: string) => GamePref | undefined;
+  note?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -451,6 +497,7 @@ function GameGroup({
         onExpandPress={expansions.length > 0 ? () => setExpanded((v) => !v) : undefined}
         expansionCount={expansions.length}
         expansionsOpen={expanded}
+        note={note}
       />
       {expanded &&
         expansions.map((exp) => (
@@ -477,6 +524,7 @@ function GameRow({
   expansionCount = 0,
   expansionsOpen = false,
   isExpansion = false,
+  note,
 }: {
   game: GameEntry;
   pref?: GamePref;
@@ -486,6 +534,7 @@ function GameRow({
   expansionCount?: number;
   expansionsOpen?: boolean;
   isExpansion?: boolean;
+  note?: string;
 }) {
   const theme = useAppTheme();
   const uri = thumbUri(game.thumbnail);
@@ -511,6 +560,8 @@ function GameRow({
         onPress={onPress}
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
         activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityHint="Opens the game page"
       >
         {uri ? (
           <Image source={{ uri }} style={{ width: 64, height: 64 }} resizeMode="cover" />
@@ -528,13 +579,21 @@ function GameRow({
             {prefCounts && prefCounts.length > 0
               ? `★ ${prefCounts.join(', ')} ${prefCounts.length === 1 ? 'player' : 'players'}`
               : formatPlayers(game.minPlayers, game.maxPlayers)}
-            {pref?.preferredPlaytime != null ? ` · ★${pref.preferredPlaytime}m` : ''}
+            {pref?.preferredPlaytime != null ? ` · ★${formatPrefTime(pref.preferredPlaytime).replace(' ', '')}` : ''}
             {pref?.manualWeight != null ? ` · w${pref.manualWeight.toFixed(1)}` : ''}
             {isExpansion ? ' · Expansion' : ''}
             {game.source === 'custom' ? ' · Custom' : ''}
+            {note ? ` · ${note}` : ''}
           </Text>
           {expansionCount > 0 && (
-            <TouchableOpacity onPress={onExpandPress} style={{ marginTop: 3 }}>
+            <TouchableOpacity
+              onPress={onExpandPress}
+              style={{ marginTop: 3 }}
+              hitSlop={{ top: 10, bottom: 10, left: 0, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel={`${expansionCount} expansion${expansionCount > 1 ? 's' : ''}`}
+              accessibilityState={{ expanded: expansionsOpen }}
+            >
               <Text className="text-link text-xs">
                 {expansionCount} expansion{expansionCount > 1 ? 's' : ''} {expansionsOpen ? '▲' : '▼'}
               </Text>
@@ -550,7 +609,11 @@ function GameRow({
 
       {/* Toggle — stays outside touchable */}
       <View style={{ paddingRight: 12 }}>
-        <ToggleSwitch value={game.enabled} onValueChange={() => onToggle(game.bggId)} />
+        <Toggle
+          accessibilityLabel={`Include ${game.title} in rolls`}
+          value={game.enabled}
+          onValueChange={() => onToggle(game.bggId)}
+        />
       </View>
     </View>
   );

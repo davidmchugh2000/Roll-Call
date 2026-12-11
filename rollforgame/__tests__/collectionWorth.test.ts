@@ -1,0 +1,424 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  BATCH_DELAY_MS,
+  BATCH_SIZE,
+  WORTH_CACHE_KEY,
+  WORTH_TTL_MS,
+  computeWorth,
+  entryFromInfo,
+  ownedBggIds,
+  parseWorthEntries,
+  priceCollection,
+  resetCollectionWorthCache,
+  type WorthEntries,
+  type WorthProgress,
+} from '@/services/collectionWorth';
+import {
+  bestDeals,
+  dealPrice,
+  fetchPricesBatch,
+  getPrices,
+  parsePriceResponse,
+  peekPrices,
+  priceUrl,
+  regionForCountry,
+  PricesError,
+  type PriceInfo,
+} from '@/services/prices';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { deleteAllMyData } from '@/stores/deleteAllData';
+import { rawPrices } from './helpers/pricesFixture';
+import { game } from './helpers/fixtures';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
+
+const US = regionForCountry('US');
+const DE = regionForCountry('DE');
+const NOW = 1_800_000_000_000;
+
+const go = (n: number | string) => `https://boardgameprices.com/item/go?storeitemid=${n}`;
+type RawOfferIn = { price: number; product?: number; shipping?: string | number; stock?: string; country?: string; known?: boolean };
+/** A raw API item for BGG id `ext` with one offer per entry. */
+function rawItem(ext: string | null, offers: RawOfferIn[], id = Number(ext ?? 0) + 1000): Record<string, unknown> {
+  return {
+    id,
+    name: `Item ${ext}`,
+    url: `https://boardgameprices.com/item/show/${id}`,
+    versions: { lang: ['GB'] },
+    external_id: ext,
+    prices: offers.map((o, i) => ({
+      link: go(`${id}-${i}`),
+      price: o.price,
+      product: o.product ?? o.price,
+      shipping: o.shipping ?? 0,
+      stock: o.stock ?? 'Y',
+      shipping_known: o.known ?? o.shipping !== undefined,
+      country: o.country ?? 'US',
+    })),
+  };
+}
+const rawResponse = (items: unknown[], currency = 'USD') => ({
+  currency,
+  sitename: 'BoardGamePrices.com',
+  url: 'https://boardgameprices.com',
+  logo: 'https://boardgameprices.com/logo.png',
+  items,
+});
+const infoFor = (ext: string, offers: RawOfferIn[], currency = 'USD'): PriceInfo =>
+  parsePriceResponse(rawResponse([rawItem(ext, offers)], currency), ext, currency);
+
+beforeEach(async () => {
+  await AsyncStorage.clear();
+  resetCollectionWorthCache();
+});
+
+describe('ownedBggIds', () => {
+  it('takes own base games and expansions, enabled or not, once each', () => {
+    const ids = ownedBggIds([
+      game('1'),
+      game('2', { enabled: false }),
+      game('3', { isExpansion: true, parentGameId: '1' }),
+      game('1'),
+    ]);
+    expect(ids.sort()).toEqual(['1', '2', '3']);
+  });
+
+  it("skips friends' games and custom games", () => {
+    const ids = ownedBggIds([
+      game('1'),
+      game('2', { source: 'friend', friendUsername: 'sam' }),
+      game('custom-1700000000000', { source: 'custom' }),
+      game('3', { source: 'custom' }),
+      game('abc'),
+    ]);
+    expect(ids).toEqual(['1']);
+  });
+});
+
+describe('computeWorth', () => {
+  // Catan (13): US stores 44.99 total / 39.99 product at best, in stock, known shipping.
+  const catan = parsePriceResponse(rawPrices, '13');
+  const gloom = parsePriceResponse(rawPrices, '174430'); // only a Swiss store
+  const cheap = infoFor('7', [{ price: 20, product: 15, shipping: '5.00' }]);
+  const entries = (): WorthEntries => ({
+    '13': entryFromInfo(catan, US, NOW),
+    '174430': entryFromInfo(gloom, US, NOW),
+    '7': entryFromInfo(cheap, US, NOW),
+  });
+
+  it("takes each game's top deal price: the one bestDeals puts first", () => {
+    for (const mode of ['withShipping', 'withoutShipping'] as const) {
+      const top = bestDeals(catan, US.languages, 1, US.destination, mode, true, US.country)[0];
+      const w = computeWorth(['13'], entries(), US, mode, true);
+      expect(w.total).toBe(dealPrice(top, mode));
+    }
+  });
+
+  it('sums the prices and counts priced and owned games', () => {
+    const w = computeWorth(['13', '7'], entries(), US, 'withShipping', true);
+    expect(w).toEqual({ total: 64.99, currency: 'USD', pricedCount: 2, ownedCount: 2 });
+  });
+
+  it('follows the price mode', () => {
+    expect(computeWorth(['13', '7'], entries(), US, 'withoutShipping', true).total).toBe(54.99);
+  });
+
+  it('follows "only stores in my country"', () => {
+    // Gloomhaven is only sold from Switzerland.
+    const home = computeWorth(['13', '174430'], entries(), US, 'withShipping', true);
+    expect(home).toMatchObject({ total: 44.99, pricedCount: 1, ownedCount: 2 });
+    const all = computeWorth(['13', '174430'], entries(), US, 'withShipping', false);
+    expect(all).toMatchObject({ total: 358.07, pricedCount: 2, ownedCount: 2 });
+  });
+
+  it("ignores 'only my country' where prices are the US fallback, like the Deals section", () => {
+    const fallback = regionForCountry('JP');
+    expect(fallback.fallback).toBe(true);
+    const e = { '174430': entryFromInfo(gloom, fallback, NOW) };
+    expect(computeWorth(['174430'], e, fallback, 'withShipping', true).pricedCount).toBe(1);
+  });
+
+  it('leaves games with no offers or no entry unpriced', () => {
+    const none = infoFor('8', []);
+    const e = { ...entries(), '8': entryFromInfo(none, US, NOW) };
+    const w = computeWorth(['13', '8', '9'], e, US, 'withShipping', true);
+    expect(w).toMatchObject({ total: 44.99, pricedCount: 1, ownedCount: 3 });
+  });
+
+  it('adds only prices in the region currency', () => {
+    const eur = infoFor('7', [{ price: 99 }], 'EUR');
+    const e = { ...entries(), '7': entryFromInfo(eur, US, NOW) };
+    const w = computeWorth(['13', '7'], e, US, 'withShipping', true);
+    expect(w).toMatchObject({ total: 44.99, currency: 'USD', pricedCount: 1, ownedCount: 2 });
+  });
+
+  it('adds cents without floating point drift', () => {
+    const e: WorthEntries = {};
+    const ids: string[] = [];
+    for (let i = 1; i <= 10; i++) {
+      ids.push(String(i));
+      e[String(i)] = entryFromInfo(infoFor(String(i), [{ price: 0.1 }]), US, NOW);
+    }
+    expect(computeWorth(ids, e, US, 'withShipping', true).total).toBe(1);
+  });
+
+  it('is zero for an empty collection', () => {
+    expect(computeWorth([], {}, US, 'withShipping', true)).toEqual({ total: 0, currency: 'USD', pricedCount: 0, ownedCount: 0 });
+  });
+});
+
+describe('saved entries', () => {
+  it('drops junk, and prices saved for another region', () => {
+    const good = entryFromInfo(infoFor('7', [{ price: 20 }]), US, NOW);
+    const saved = {
+      v: 1,
+      region: 'USD|US|US',
+      entries: { '7': good, x: good, '8': { at: 'no' }, '9': { at: NOW, currency: 'USD', p: { 'withShipping|local': -5 } } },
+    };
+    const out = parseWorthEntries(saved, US);
+    expect(Object.keys(out).sort()).toEqual(['7', '9']);
+    expect(out['9'].p['withShipping|local']).toBeNull();
+    expect(parseWorthEntries(saved, DE)).toEqual({});
+    expect(parseWorthEntries('nonsense', US)).toEqual({});
+  });
+});
+
+describe('fetchPricesBatch', () => {
+  const realFetch = global.fetch;
+  let fetchMock: jest.Mock;
+  const answer = (body: unknown) => {
+    fetchMock = jest.fn(async () => ({ ok: true, status: 200, json: async () => body }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+  };
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it('asks for the ids comma separated in one request', async () => {
+    answer(rawResponse([]));
+    await fetchPricesBatch(['13', '174430'], US);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(priceUrl(['13', '174430'], US));
+    expect(fetchMock.mock.calls[0][0]).toContain('eid=13,174430&');
+  });
+
+  it("gives each game its own items, by the item's external_id", async () => {
+    answer(rawPrices);
+    const res = await fetchPricesBatch(['13', '174430', '5'], US);
+    expect(res.get('13')!.items.map((i) => i.name)).toEqual(['Catan', 'Die Siedler von Catan', 'Settlers fra Catan']);
+    expect(res.get('174430')!.items).toHaveLength(1);
+    expect(res.get('5')!.items).toEqual([]);
+  });
+
+  it('ignores items it cannot attribute to a game', async () => {
+    answer(rawResponse([rawItem(null, [{ price: 5 }]), rawItem('7', [{ price: 9 }])]));
+    const res = await fetchPricesBatch(['7', '8'], US);
+    expect(res.get('7')!.items).toHaveLength(1);
+    expect(res.get('8')!.items).toEqual([]);
+  });
+
+  it('calls it a format error when nothing can be attributed (the shape is not what we think)', async () => {
+    answer(rawResponse([rawItem(null, [{ price: 5 }])]));
+    await expect(fetchPricesBatch(['7', '8'], US)).rejects.toMatchObject({ kind: 'format' });
+  });
+
+  it('keeps items without an external_id for a single id, like the game page', async () => {
+    answer(rawResponse([rawItem(null, [{ price: 5 }])]));
+    expect((await fetchPricesBatch(['7'], US)).get('7')!.items).toHaveLength(1);
+  });
+
+  it('rejects ids that are not plain numbers, and a non-price response', async () => {
+    answer(rawResponse([]));
+    await expect(fetchPricesBatch(['7', '../x'], US)).rejects.toBeInstanceOf(PricesError);
+    answer({ hello: 1 });
+    await expect(fetchPricesBatch(['7', '8'], US)).rejects.toMatchObject({ kind: 'format' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes no request for no ids', async () => {
+    answer(rawResponse([]));
+    expect((await fetchPricesBatch([], US)).size).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('priceCollection', () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => String(i + 1));
+  /** A fake batch fetch: every game sells for 10 + its number, one store. */
+  const fakeBatch = () =>
+    jest.fn(async (batch: string[]) => new Map(batch.map((id) => [id, infoFor(id, [{ price: 10 + Number(id) }])])));
+  const sleep = jest.fn(async () => undefined);
+  const peek = jest.fn(async (_id: string) => null as PriceInfo | null);
+  beforeEach(() => {
+    sleep.mockClear();
+    peek.mockReset().mockResolvedValue(null);
+  });
+  const run = (idList: string[], fetchBatch: jest.Mock, extra: Partial<Parameters<typeof priceCollection>[4]> = {}) => {
+    const progress: WorthProgress[] = [];
+    const p = priceCollection(idList, US, (x) => progress.push(x), undefined, { peek, fetchBatch, sleep, now: () => NOW, ...extra });
+    return { p, progress };
+  };
+
+  it('fetches in batches of 20, one at a time, pausing between', async () => {
+    const fetchBatch = fakeBatch();
+    let running = 0;
+    let overlap = false;
+    fetchBatch.mockImplementation(async (batch: string[]) => {
+      running++;
+      overlap = overlap || running > 1;
+      await Promise.resolve();
+      running--;
+      return new Map(batch.map((id) => [id, infoFor(id, [{ price: 10 }])]));
+    });
+    const { p, progress } = run(ids(45), fetchBatch);
+    const entries = await p;
+    expect(fetchBatch.mock.calls.map((c) => c[0].length)).toEqual([BATCH_SIZE, BATCH_SIZE, 5]);
+    expect(fetchBatch.mock.calls[0][0]).toEqual(ids(20));
+    expect(overlap).toBe(false);
+    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledWith(BATCH_DELAY_MS);
+    expect(Object.keys(entries)).toHaveLength(45);
+    expect(progress.map((x) => x.done)).toEqual([0, 20, 40, 45]);
+    expect(progress.every((x) => x.total === 45)).toBe(true);
+    expect(computeWorth(ids(45), entries, US, 'withShipping', true)).toMatchObject({ total: 450, pricedCount: 45 });
+  });
+
+  it('stops quietly on an error and keeps what it has', async () => {
+    const fetchBatch = fakeBatch();
+    fetchBatch.mockReset();
+    fetchBatch
+      .mockImplementationOnce(async (batch: string[]) => new Map(batch.map((id) => [id, infoFor(id, [{ price: 10 }])])))
+      .mockRejectedValueOnce(new PricesError('down', 'http', 503));
+    const { p } = run(ids(45), fetchBatch);
+    const entries = await p;
+    expect(fetchBatch).toHaveBeenCalledTimes(2);
+    expect(computeWorth(ids(45), entries, US, 'withShipping', true)).toMatchObject({ pricedCount: 20, ownedCount: 45 });
+  });
+
+  it('saves progress, and a later run asks only for games without a fresh price', async () => {
+    await run(ids(25), fakeBatch()).p;
+    expect(JSON.parse((await AsyncStorage.getItem(WORTH_CACHE_KEY))!).entries).toHaveProperty('25');
+    resetCollectionWorthCache(); // as after an app restart
+    const again = fakeBatch();
+    await run(ids(30), again).p;
+    expect(again.mock.calls.map((c) => c[0])).toEqual([['26', '27', '28', '29', '30']]);
+  });
+
+  it('asks again for prices older than a day, but keeps using the old one if that fails', async () => {
+    let clock = NOW;
+    await run(['1'], fakeBatch(), { now: () => clock }).p;
+    clock = NOW + WORTH_TTL_MS + 1;
+    const failing = jest.fn(async () => {
+      throw new PricesError('offline', 'network');
+    });
+    const entries = await run(['1'], failing, { now: () => clock }).p;
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(computeWorth(['1'], entries, US, 'withShipping', true).pricedCount).toBe(1);
+  });
+
+  it('looks again sooner (after 3 h) at a game nobody sells', async () => {
+    const none = jest.fn(async (batch: string[]) => new Map(batch.map((id) => [id, infoFor(id, [])])));
+    await run(['1'], none).p;
+    await run(['1'], none).p;
+    expect(none).toHaveBeenCalledTimes(1);
+    const later = jest.fn(async (batch: string[]) => new Map(batch.map((id) => [id, infoFor(id, [{ price: 5 }])])));
+    const entries = await run(['1'], later, { now: () => NOW + 4 * 3600_000 }).p;
+    expect(later).toHaveBeenCalledTimes(1);
+    expect(computeWorth(['1'], entries, US, 'withShipping', true).pricedCount).toBe(1);
+  });
+
+  it("uses the game page's cache for games it holds, without asking or writing to it", async () => {
+    peek.mockImplementation(async (id: string) => (id === '2' ? infoFor('2', [{ price: 30 }]) : null));
+    const fetchBatch = fakeBatch();
+    const entries = await run(['1', '2', '3'], fetchBatch).p;
+    expect(fetchBatch.mock.calls.map((c) => c[0])).toEqual([['1', '3']]);
+    expect(entries['2'].p['withShipping|local']).toBe(30);
+    expect(await AsyncStorage.getAllKeys()).toEqual([WORTH_CACHE_KEY]);
+  });
+
+  it('reads the real game page cache (peekPrices) when a game was opened lately', async () => {
+    const fetchMock = jest.fn(async () => ({ ok: true, status: 200, json: async () => rawPrices }));
+    const realFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      expect(await peekPrices('13', US)).toBeNull();
+      await getPrices('13', US);
+      expect((await peekPrices('13', US))?.items.length).toBeGreaterThan(0);
+      expect(await peekPrices('174430', US)).toBeNull();
+    } finally {
+      global.fetch = realFetch;
+    }
+  });
+
+  it('stops when cancelled, and saves nothing more', async () => {
+    let cancelled = false;
+    const fetchBatch = fakeBatch();
+    fetchBatch.mockImplementation(async (batch: string[]) => {
+      cancelled = true;
+      return new Map(batch.map((id) => [id, infoFor(id, [{ price: 10 }])]));
+    });
+    const entries = await priceCollection(ids(45), US, () => undefined, () => cancelled, { peek, fetchBatch, sleep, now: () => NOW });
+    expect(fetchBatch).toHaveBeenCalledTimes(1);
+    expect(Object.keys(entries)).toHaveLength(0);
+  });
+
+  it('a Delete all my data during a request means nothing is saved afterwards', async () => {
+    const fetchBatch = fakeBatch();
+    let release: () => void = () => undefined;
+    fetchBatch.mockImplementation(
+      (batch: string[]) =>
+        new Promise((resolve) => {
+          release = () => resolve(new Map(batch.map((id) => [id, infoFor(id, [{ price: 10 }])])));
+        })
+    );
+    const { p } = run(ids(5), fetchBatch);
+    await new Promise((r) => setTimeout(r, 0));
+    await deleteAllMyData();
+    release();
+    await p;
+    expect(await AsyncStorage.getItem(WORTH_CACHE_KEY)).toBeNull();
+  });
+});
+
+describe('deleteAllMyData and collection worth', () => {
+  it('removes the saved prices and forgets the in-memory copy', async () => {
+    const batch = jest.fn(async (b: string[]) => new Map(b.map((id) => [id, infoFor(id, [{ price: 10 }])])));
+    const deps = { peek: async () => null, fetchBatch: batch, sleep: async () => undefined, now: () => Date.now() };
+    await priceCollection(['1', '2'], US, () => undefined, undefined, deps);
+    expect(await AsyncStorage.getItem(WORTH_CACHE_KEY)).not.toBeNull();
+    await deleteAllMyData();
+    expect(await AsyncStorage.getItem(WORTH_CACHE_KEY)).toBeNull();
+    await priceCollection(['1', '2'], US, () => undefined, undefined, deps);
+    expect(batch).toHaveBeenCalledTimes(2); // asked again: nothing was remembered
+  });
+});
+
+describe('the showCollectionWorth setting', () => {
+  const saved = async () => JSON.parse((await AsyncStorage.getItem('@rfg/settings')) ?? '{}');
+  beforeEach(() => useSettingsStore.setState({ showCollectionWorth: false }));
+
+  it('is off by default', () => {
+    expect(useSettingsStore.getInitialState().showCollectionWorth).toBe(false);
+  });
+
+  it('is saved with the other settings, and loads back', async () => {
+    await useSettingsStore.getState().setShowCollectionWorth(true);
+    expect(await saved()).toMatchObject({ showCollectionWorth: true });
+    await useSettingsStore.getState().setBggUsername('dave');
+    expect(await saved()).toMatchObject({ bggUsername: 'dave', showCollectionWorth: true });
+    useSettingsStore.setState({ showCollectionWorth: false });
+    await useSettingsStore.getState().loadSettings();
+    expect(useSettingsStore.getState().showCollectionWorth).toBe(true);
+  });
+
+  it('stays off for settings saved before it existed, or with an odd value', async () => {
+    await AsyncStorage.setItem('@rfg/settings', JSON.stringify({ bggUsername: 'dave' }));
+    await useSettingsStore.getState().loadSettings();
+    expect(useSettingsStore.getState().showCollectionWorth).toBe(false);
+    await AsyncStorage.setItem('@rfg/settings', JSON.stringify({ showCollectionWorth: 'yes' }));
+    await useSettingsStore.getState().loadSettings();
+    expect(useSettingsStore.getState().showCollectionWorth).toBe(false);
+  });
+});

@@ -51,19 +51,32 @@ describe('region from locale', () => {
   });
 
   it('maps supported countries to their own currency and destination', () => {
-    expect(regionForCountry('GB')).toEqual({ currency: 'GBP', destination: 'GB', languages: ['GB'] });
+    expect(regionForCountry('GB')).toEqual({ currency: 'GBP', destination: 'GB', languages: ['GB'], country: 'GB' });
     expect(regionForCountry('DK')).toMatchObject({ currency: 'DKK', destination: 'DK' });
     expect(regionForCountry('SE')).toMatchObject({ currency: 'SEK', destination: 'SE' });
-    expect(regionForCountry('DE')).toEqual({ currency: 'EUR', destination: 'DE', languages: ['DE', 'GB'] });
+    expect(regionForCountry('DE')).toEqual({ currency: 'EUR', destination: 'DE', languages: ['DE', 'GB'], country: 'DE' });
+    expect(regionForCountry('US')).toEqual({ currency: 'USD', destination: 'US', languages: ['GB'], country: 'US' });
   });
 
   it('sends other euro countries to the German store region', () => {
-    expect(regionForCountry('FR')).toEqual({ currency: 'EUR', destination: 'DE', languages: ['GB'] });
+    expect(regionForCountry('FR')).toEqual({ currency: 'EUR', destination: 'DE', languages: ['GB'], country: 'FR' });
     expect(regionForCountry('IE')).toMatchObject({ currency: 'EUR', destination: 'DE' });
   });
 
+  it('sends other European countries to the European region, where their own stores count as local (M13)', () => {
+    for (const c of ['PL', 'CZ', 'HU', 'RO', 'NO', 'IS', 'LI', 'CH']) {
+      expect(regionForCountry(c)).toMatchObject({ currency: 'EUR', destination: 'DE', country: c });
+      expect(regionForCountry(c).fallback).toBeUndefined();
+    }
+    expect(regionForCountry('CH').languages).toContain('DE');
+    expect(isLocalStore('PL', 'DE', 'PL')).toBe(true);
+    expect(isLocalStore('FR', 'DE', 'PL')).toBe(true);
+    expect(isLocalStore('US', 'DE', 'PL')).toBe(false);
+  });
+
   it('falls back to US', () => {
-    expect(regionForCountry('AU')).toEqual({ currency: 'USD', destination: 'US', languages: ['GB'] });
+    expect(regionForCountry('AU')).toEqual({ currency: 'USD', destination: 'US', languages: ['GB'], country: 'AU', fallback: true });
+    expect(regionForCountry(null)).toEqual({ currency: 'USD', destination: 'US', languages: ['GB'], fallback: true });
     expect(regionForCountry(null)).toMatchObject({ destination: 'US' });
     expect(deviceRegion('en')).toMatchObject({ destination: 'US' });
     expect(deviceRegion('sv-SE')).toMatchObject({ destination: 'SE' });
@@ -422,7 +435,9 @@ describe('bestDeals', () => {
 
   it('puts in-stock offers first, cheapest total first, in the user\'s languages', () => {
     const deals = bestDeals(info, ['GB'], 4);
-    expect(deals.map((d) => d.total)).toEqual([39.99, 44.99, 50.51, 50.89]);
+    // 39.99 and 50.51 have unknown shipping, so they follow the known totals (H4).
+    expect(deals.map((d) => d.total)).toEqual([44.99, 50.89, 39.99, 50.51]);
+    expect(deals.map((d) => d.shipping === null)).toEqual([false, false, true, true]);
     expect(deals.every((d) => d.itemName === 'Catan')).toBe(true);
     expect(deals[0]).toMatchObject({ itemId: 949, stock: 'in_stock' });
   });
@@ -536,8 +551,10 @@ describe('stores in the user\'s country only', () => {
 
   it('keeps any euro-area store for a euro user (destination DE), and drops DK, GB, US', () => {
     const i = info([offer('FR', 40, 1), offer('DE', 45, 2), offer('NL', 30, 3), offer('DK', 20, 4), offer('GB', 22, 5), offer('US', 25, 6)]);
-    // Germany still sorts first, as for the non-filtered list.
-    expect(countries(i, 'DE', true)).toEqual(['DE45', 'NL30', 'FR40']);
+    // Every euro-area store is local, so the cheapest comes first (review L9;
+    // Germany used to sort first).
+    expect(countries(i, 'DE', true)).toEqual(['NL30', 'FR40', 'DE45']);
+    expect(countries(i, 'DE', false)).toEqual(['NL30', 'FR40', 'DE45', 'DK20', 'GB22', 'US25']);
     expect(abroadCount(i, ['GB'], 'DE')).toBe(3);
   });
 
@@ -672,10 +689,18 @@ describe('deal price modes', () => {
       expect(ids(i, 'withShipping', 'US')).toEqual(['2', '1', '5', '4']);
     });
 
-    it('ranks an unknown-shipping offer by its product price in both modes', () => {
+    it('ranks unknown-shipping offers last in their group, in both modes (H4)', () => {
       const unk = { ...offer(6, 12, 0), shipping_known: false };
-      expect(ids(info([A, B, unk]), 'withShipping')).toEqual(['6', '2', '1']);
-      expect(ids(info([A, B, unk]), 'withoutShipping')).toEqual(['1', '6', '2']);
+      const missingFlag = { ...offer(7, 5, 0), shipping_known: undefined as unknown as boolean };
+      expect(ids(info([A, B, unk, missingFlag]), 'withShipping')).toEqual(['2', '1', '7', '6']);
+      expect(ids(info([A, B, unk, missingFlag]), 'withoutShipping')).toEqual(['1', '2', '7', '6']);
+    });
+
+    it('unknown shipping still ranks above a worse stock or a foreign store', () => {
+      const unk = { ...offer(6, 12, 0), shipping_known: false };
+      const foreign = offer(5, 5, 0, 'GB');
+      const oos = offer(4, 1, 0, 'US', 'N');
+      expect(ids(info([oos, foreign, unk, B]), 'withShipping', 'US')).toEqual(['2', '6', '5', '4']);
     });
   });
 });

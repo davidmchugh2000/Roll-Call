@@ -1,5 +1,6 @@
 import '../global.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { Stack } from 'expo-router';
 import { useFonts } from 'expo-font';
 import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
@@ -9,8 +10,24 @@ import { Cinzel_700Bold } from '@expo-google-fonts/cinzel';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
-import { useThemeStore } from '@/stores/themeStore';
+import { THEME_STORAGE_KEY, useThemeStore } from '@/stores/themeStore';
+import { FILTERS_STORAGE_KEY, useFilterStore } from '@/stores/filterStore';
+import { usePlaysStore } from '@/stores/playsStore';
+import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { ThemeRoot } from '@/theme/ThemeRoot';
+import { StartupView } from '@/components/StartupView';
+import { settleWithin, whenHydrated } from '@/services/safeStorage';
+
+/**
+ * Longest the startup gate waits for saved data. Past it the app opens with
+ * whatever has loaded (the rest fills in when it arrives), so a stuck read can
+ * never leave a blank screen (review H2).
+ */
+const STARTUP_TIMEOUT_MS = 8000;
+
+// A deep link opened from cold (rollforgame://game/13, rollforgame://friend/sam)
+// still has the tabs underneath, so Back has somewhere to go.
+export const unstable_settings = { initialRouteName: '(tabs)' };
 
 export default function RootLayout() {
   const loadSettings = useSettingsStore((s) => s.loadSettings);
@@ -28,35 +45,82 @@ export default function RootLayout() {
     Cinzel_700Bold,
   });
   // Wait for the saved theme so the app doesn't flash Midnight first.
+  // whenHydrated also opens on a failed hydration or after a timeout, so a
+  // damaged saved theme falls back to the default instead of a blank screen.
   const [themeReady, setThemeReady] = useState(() => useThemeStore.persist.hasHydrated());
   useEffect(() => {
     if (themeReady) return;
-    const unsub = useThemeStore.persist.onFinishHydration(() => setThemeReady(true));
-    if (useThemeStore.persist.hasHydrated()) setThemeReady(true);
-    return unsub;
+    let live = true;
+    whenHydrated(useThemeStore.persist, THEME_STORAGE_KEY).then(() => {
+      if (live) setThemeReady(true);
+    });
+    return () => {
+      live = false;
+    };
   }, [themeReady]);
 
-  // On app start: load persisted settings and friends from AsyncStorage.
-  // bggUsername is '' until loadSettings() resolves, so collection hydration
-  // is handled by the [bggUsername] effect below once it becomes available.
+  // Wait for saved settings, filters, friends and the cached collection before showing
+  // any screen, so existing users never see Roll's "Go to Settings" first.
+  const [dataReady, setDataReady] = useState(false);
+  // The username whose cached collection is loaded (by init or the effect below).
+  const hydratedUser = useRef<string | null>(null);
+
+  // Syncs whatever is stale (24 h), in the background: your collection
+  // first, then friends one at a time. Both stores guard against overlap.
+  async function backgroundRefresh() {
+    const username = useSettingsStore.getState().bggUsername;
+    if (username) await syncCollection(username);
+    await useFriendsStore.getState().refreshStaleFriends();
+  }
+
+  // On app start: load persisted settings, friends and the cached collection.
   useEffect(() => {
     async function init() {
-      await loadSettings();
-      await loadFriends();
+      const load = async () => {
+        const friendsLoaded = loadFriends();
+        await loadSettings();
+        const username = useSettingsStore.getState().bggUsername;
+        hydratedUser.current = username || null;
+        await Promise.all([
+          friendsLoaded,
+          usePlaysStore.getState().loadPlays(),
+          useRollHistoryStore.getState().loadHistory(),
+          // With no username this still loads hand-added and custom games (review M4).
+          loadFromCache(username || ''),
+          whenHydrated(useFilterStore.persist, FILTERS_STORAGE_KEY),
+        ]);
+      };
+      // Unreadable or slow saved data: start with what loaded rather than not at all.
+      await settleWithin(load(), STARTUP_TIMEOUT_MS);
+      setDataReady(true);
     }
     init();
   }, []);
 
-  // Whenever the username becomes available (first load or change), hydrate
-  // the collection from cache then kick off a background sync if stale.
+  // Coming back to the app: refresh anything that went stale meanwhile.
   useEffect(() => {
-    if (bggUsername) {
-      loadFromCache(bggUsername);
-      syncCollection(bggUsername); // non-blocking background sync
-    }
-  }, [bggUsername]);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && dataReady) backgroundRefresh();
+    });
+    return () => sub.remove();
+  }, [dataReady]);
 
-  if (!themeReady || (!fontsLoaded && !fontError)) return null;
+  // Once ready, and whenever the username changes in Settings: load that
+  // user's cached collection if needed, then sync in the background.
+  useEffect(() => {
+    if (!dataReady) return;
+    if (!bggUsername) hydratedUser.current = null;
+    else if (bggUsername !== hydratedUser.current) {
+      hydratedUser.current = bggUsername;
+      loadFromCache(bggUsername);
+    }
+    backgroundRefresh(); // non-blocking background sync
+  }, [dataReady, bggUsername]);
+
+  // expo-splash-screen isn't installed (adding it changes native config), so
+  // the native splash hides on the first frame; show a themed loading view
+  // rather than a blank screen until everything is ready.
+  if (!themeReady || !dataReady || (!fontsLoaded && !fontError)) return <StartupView themeReady={themeReady} />;
 
   return (
     <ThemeRoot>
@@ -66,6 +130,7 @@ export default function RootLayout() {
           name="game/[id]"
           options={{ presentation: 'modal', headerShown: false }}
         />
+        <Stack.Screen name="friend/[name]" options={{ presentation: 'modal', headerShown: false }} />
       </Stack>
     </ThemeRoot>
   );

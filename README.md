@@ -96,10 +96,10 @@ BGG's XML API now requires a registered application and a Bearer token.
 
    ```bash
    cd rollforgame
-   npm run encode-token -- <your-token>
+   npm run encode-token
    ```
 
-   This writes `rollforgame/secrets.ts` (gitignored) with the token XOR-obfuscated, so it does not appear as plain text in the app bundle. It never prints the token. An old plain-text `secrets.ts` (`export const BGG_API_TOKEN = '...'`) still works but logs a warning in development.
+   Paste the token when asked (typing is hidden), or pipe it in (`pbpaste | npm run encode-token`). Don't pass it as an argument: npm prints the command line and your shell history keeps it, so the script refuses one. This writes `rollforgame/secrets.ts` (gitignored) with the token XOR-obfuscated, so it does not appear as plain text in the app bundle. It never prints the token. An old plain-text `secrets.ts` (`export const BGG_API_TOKEN = '...'`) still works but logs a warning in development.
 
 **This is obfuscation, not security.** Roll For Game has no server (on purpose, to keep running costs at $0), so the token has to ship inside the app, and a determined person can still recover it. If it leaks or gets abused, revoke it and create a new one at [boardgamegeek.com/applications](https://boardgamegeek.com/applications), then ship a build with the new token. Builds up to 1.0 shipped the token as plain text, so rotate it before the next release.
 
@@ -180,7 +180,7 @@ Game details on that page come from BGG `/thing` and are cached for a week (up t
 |---|---|
 | Player count | Chips (Any / 1–6+). Keeps games where `minPlayers ≤ count ≤ maxPlayers`, then checks the BGG poll: if at least 10 people voted on that count and the "Not Recommended" share is at or above the threshold (default 40%, adjustable 20–60% in Settings), the game is dropped. Per-game preferred player counts replace both the range and the poll check. |
 | Complexity | Chips for Light (< 2.0), Medium Light (< 2.5), Medium (< 3.1), Medium Heavy (< 3.8), Heavy. "Any" includes games with no known weight; picking specific labels excludes them. A per-game manual weight overrides BGG's weight. |
-| Play time | Two-handle range slider (30m, 45m, 1h, 90m, 2h, 3h, Any). The top step "Any" (240) means no maximum. Drops games whose max play time is under the minimum, or whose min play time is over the maximum. A per-game preferred play time overrides the BGG range. |
+| Play time | Two-handle range slider (30m, 45m, 1h, 90m, 2h, 3h, 4h, 6h, Any). The top step "Any" (480) means no maximum; saved filters from before the 4h and 6h stops, where Any was 240, are migrated. Drops games whose max play time is under the minimum, or whose min play time is over the maximum. A per-game preferred play time overrides the BGG range. |
 | Friends | Chips per friend to include their collection. Friend games use the same rules, except the BGG poll check. |
 
 Disabled games, excluded games, and expansions are never rolled.

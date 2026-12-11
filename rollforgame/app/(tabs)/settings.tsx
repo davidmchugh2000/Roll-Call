@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState } from 'react';
 import {
   View,
   Text,
@@ -8,27 +8,42 @@ import {
   Alert,
   Image,
   Linking,
-  PanResponder,
-  Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Constants from 'expo-constants';
+import { formatAge } from '@/services/deviceCache';
+import { PoweredByBgg } from '@/components/PoweredByBgg';
+import { Toggle } from '@/components/Toggle';
+import { thumbUri } from '@/services/expansionThumbs';
+import { useRouter } from 'expo-router';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { AppearancePicker } from '@/components/AppearancePicker';
+import { Chip } from '@/components/Chip';
+import { StepSlider } from '@/components/StepSlider';
+import { ROLL_STYLES } from '@/services/rollStyle';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { PRIVACY_POLICY_URL } from '@/services/links';
+import { DELETE_ALL_MESSAGE, deleteAllMyData } from '@/stores/deleteAllData';
 
 export default function SettingsScreen() {
   const theme = useAppTheme();
+  const router = useRouter();
+  const privacyUrl = PRIVACY_POLICY_URL;
   const bggUsername = useSettingsStore((s) => s.bggUsername);
   const notRecommendedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
   const setBggUsername = useSettingsStore((s) => s.setBggUsername);
   const setNotRecommendedThreshold = useSettingsStore((s) => s.setNotRecommendedThreshold);
   const dealPriceMode = useSettingsStore((s) => s.dealPriceMode);
+  const rollStyle = useSettingsStore((s) => s.rollStyle);
+  const setRollStyle = useSettingsStore((s) => s.setRollStyle);
   const setDealPriceMode = useSettingsStore((s) => s.setDealPriceMode);
   const dealsLocalOnly = useSettingsStore((s) => s.dealsLocalOnly);
   const setDealsLocalOnly = useSettingsStore((s) => s.setDealsLocalOnly);
+  const showCollectionWorth = useSettingsStore((s) => s.showCollectionWorth);
+  const setShowCollectionWorth = useSettingsStore((s) => s.setShowCollectionWorth);
 
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
@@ -58,23 +73,42 @@ export default function SettingsScreen() {
     syncCollection(trimmedUser, true);
   };
 
-  const handleClearCache = () => {
+  const handleForceSync = () => {
     Alert.alert(
-      'Clear Cache',
-      'This will force a fresh sync next time. Your enabled/disabled states will be preserved.',
+      'Force sync',
+      'Re-fetches your collection from BGG now. Your enabled/disabled states are kept.',
       [
         { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear',
-          style: 'destructive',
-          onPress: () => syncCollection(bggUsername, true),
-        },
+        { text: 'Sync', onPress: () => syncCollection(bggUsername, true) },
       ]
     );
   };
 
+  // A sync running now (or starting while the Alert is open) is cancelled by
+  // the delete itself, so there is no need to wait for it.
+  const handleDeleteAll = () => {
+    Alert.alert('Delete all my data?', DELETE_ALL_MESSAGE, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteAllMyData();
+          } catch {
+            Alert.alert("Couldn't delete everything", 'Something went wrong. Try again.');
+            return;
+          }
+          setUsernameInput('');
+          // Roll shows first-run setup when there is no username.
+          router.replace('/');
+        },
+      },
+    ]);
+  };
+
   const lastUpdatedText = lastUpdated
-    ? `Last synced ${Math.round((Date.now() - lastUpdated) / 60000)} min ago`
+    ? `Last synced ${formatAge(lastUpdated)}`
     : 'Never synced';
 
   return (
@@ -90,9 +124,9 @@ export default function SettingsScreen() {
           </View>
 
           {/* BGG Account section */}
-          <SectionHeader title="BoardGameGeek Account" />
+          <SectionHeader title="BoardGameGeek account" />
           <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
-            <Text className="text-textSecondary text-sm mb-2">BGG Username</Text>
+            <Text className="text-textSecondary text-sm mb-2">BGG username</Text>
             <TextInput
               className="bg-background text-textPrimary px-4 py-3 border-border mb-3"
               style={controlShape(theme)}
@@ -108,9 +142,10 @@ export default function SettingsScreen() {
               style={primaryButtonShape(theme)}
               onPress={handleSaveAccount}
               disabled={fetchStatus === 'loading'}
+              accessibilityRole="button"
             >
               <Text className="text-onPrimary font-semibold">
-                {fetchStatus === 'loading' ? 'Syncing…' : 'Save & Sync'}
+                {fetchStatus === 'loading' ? 'Syncing…' : 'Save & sync'}
               </Text>
             </TouchableOpacity>
             <Text className="text-textMuted text-xs mt-2">{lastUpdatedText}</Text>
@@ -120,7 +155,7 @@ export default function SettingsScreen() {
           </View>
 
           {/* Roll settings */}
-          <SectionHeader title="Roll Settings" />
+          <SectionHeader title="Roll settings" />
           <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
             <Text className="text-textSecondary text-sm mb-1">
               Not Recommended threshold: <Text className="text-textPrimary font-semibold">{notRecommendedThreshold}%</Text>
@@ -129,16 +164,39 @@ export default function SettingsScreen() {
               Games where {notRecommendedThreshold}% or more BGG voters rate a player count as "Not
               Recommended" will be excluded for that count.
             </Text>
-            <SimpleSlider
+            <StepSlider
               value={notRecommendedThreshold}
               min={20}
               max={60}
               step={5}
               onChange={setNotRecommendedThreshold}
+              label="Not Recommended threshold"
+              valueText={`${notRecommendedThreshold}%`}
+              testID="threshold-slider"
             />
             <View className="flex-row justify-between mt-1">
               <Text className="text-textMuted text-xs">20%</Text>
               <Text className="text-textMuted text-xs">60%</Text>
+            </View>
+
+            <View className="mt-4 pt-4 border-t border-border">
+              <Text className="text-textSecondary text-sm mb-2">Roll style</Text>
+              <View className="flex-row flex-wrap mb-2" style={{ gap: 6 }} accessibilityRole="radiogroup">
+                {ROLL_STYLES.map((style) => (
+                  <Chip
+                    key={style.key}
+                    role="radio"
+                    size="sm"
+                    label={style.label}
+                    selected={rollStyle === style.key}
+                    accessibilityLabel={`Roll style: ${style.label}`}
+                    onPress={() => setRollStyle(style.key)}
+                  />
+                ))}
+              </View>
+              <Text className="text-textMuted text-xs">
+                {ROLL_STYLES.find((st) => st.key === rollStyle)?.about}
+              </Text>
             </View>
           </View>
 
@@ -150,15 +208,13 @@ export default function SettingsScreen() {
                 <Text className="text-textPrimary font-semibold">Prices include shipping</Text>
                 <Text className="text-textMuted text-xs mt-0.5">
                   {dealPriceMode === 'withShipping'
-                    ? 'Deals show the total with shipping, and rank by it.'
-                    : 'Deals show the product price alone, and rank by it. The total with shipping is shown underneath.'}
+                    ? 'Deals show the total with shipping, and rank by it. Stores with unknown shipping come last.'
+                    : 'Deals show the product price alone, and rank by it. The total with shipping is shown underneath. Stores with unknown shipping come last.'}
                 </Text>
               </View>
-              <Switch
+              <Toggle
                 value={dealPriceMode === 'withShipping'}
-                onValueChange={(on) => setDealPriceMode(on ? 'withShipping' : 'withoutShipping')}
-                trackColor={{ false: theme.colors.surfaceAlt, true: theme.colors.primary }}
-                thumbColor={theme.colors.knob}
+                onValueChange={() => setDealPriceMode(dealPriceMode === 'withShipping' ? 'withoutShipping' : 'withShipping')}
                 accessibilityLabel="Prices include shipping"
               />
             </View>
@@ -171,26 +227,38 @@ export default function SettingsScreen() {
                     : 'Deals include stores abroad, after the ones in your country.'}
                 </Text>
               </View>
-              <Switch
+              <Toggle
                 value={dealsLocalOnly}
-                onValueChange={setDealsLocalOnly}
-                trackColor={{ false: theme.colors.surfaceAlt, true: theme.colors.primary }}
-                thumbColor={theme.colors.knob}
+                onValueChange={() => setDealsLocalOnly(!dealsLocalOnly)}
                 accessibilityLabel="Only stores in my country"
+              />
+            </View>
+            <View className="flex-row items-center justify-between mt-4 pt-4 border-t border-border">
+              <View className="flex-1 pr-3">
+                <Text className="text-textPrimary font-semibold">Show collection worth</Text>
+                <Text className="text-textMuted text-xs mt-0.5">
+                  Estimated from today's cheapest new price for each game you own.
+                </Text>
+              </View>
+              <Toggle
+                value={showCollectionWorth}
+                onValueChange={() => setShowCollectionWorth(!showCollectionWorth)}
+                accessibilityLabel="Show collection worth"
               />
             </View>
           </View>
 
-          {/* Cache section */}
+          {/* Data section */}
           <SectionHeader title="Data" />
           <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
             <TouchableOpacity
               className="flex-row items-center justify-between"
-              onPress={handleClearCache}
+              onPress={handleForceSync}
               disabled={fetchStatus === 'loading'}
+              accessibilityRole="button"
             >
               <View>
-                <Text className="text-textPrimary font-semibold">Force Sync Collection</Text>
+                <Text className="text-textPrimary font-semibold">Force sync collection</Text>
                 <Text className="text-textMuted text-xs mt-0.5">
                   Re-fetch your collection from BGG now
                 </Text>
@@ -201,17 +269,19 @@ export default function SettingsScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Excluded Games section */}
+          {/* Excluded games section */}
           {blacklistedIds.length > 0 && (
             <>
               <TouchableOpacity
                 onPress={() => setExcludedExpanded((v) => !v)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: excludedExpanded }}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
               >
-                <Text style={{ color: theme.colors.textMuted, fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
-                  Excluded Games ({blacklistedIds.length})
+                <Text style={{ color: theme.colors.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
+                  Excluded games ({blacklistedIds.length})
                 </Text>
-                <Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>{excludedExpanded ? '▲' : '▼'}</Text>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{excludedExpanded ? '▲' : '▼'}</Text>
               </TouchableOpacity>
               {excludedExpanded && (
               <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
@@ -220,9 +290,7 @@ export default function SettingsScreen() {
                 </Text>
                 {blacklistedIds.map((id) => {
                   const info = blacklistedGames[id];
-                  const uri = info?.thumbnail?.startsWith('//')
-                    ? `https:${info.thumbnail}`
-                    : info?.thumbnail ?? '';
+                  const uri = thumbUri(info?.thumbnail);
                   return (
                     <View
                       key={id}
@@ -243,6 +311,8 @@ export default function SettingsScreen() {
                       </Text>
                       <TouchableOpacity
                         onPress={() => unblacklistGame(id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Restore ${info?.title ?? id}`}
                         style={{ paddingHorizontal: 12, paddingVertical: 6, ...controlShape(theme), borderColor: theme.colors.border, marginLeft: 8 }}
                       >
                         <Text className="text-link text-xs font-semibold">Restore</Text>
@@ -252,38 +322,41 @@ export default function SettingsScreen() {
                 })}
                 <TouchableOpacity
                   className="mt-4 items-center"
+                  accessibilityRole="button"
                   onPress={() => {
                     Alert.alert(
-                      'Clear All Exclusions',
+                      'Clear all exclusions',
                       'Restore all excluded games? They will return on your next sync.',
                       [
                         { text: 'Cancel', style: 'cancel' },
                         {
-                          text: 'Clear All',
+                          text: 'Clear all',
                           onPress: () => blacklistedIds.forEach((id) => unblacklistGame(id)),
                         },
                       ]
                     );
                   }}
                 >
-                  <Text className="text-danger text-sm font-semibold">Clear All Exclusions</Text>
+                  <Text className="text-link text-sm font-semibold">Clear all exclusions</Text>
                 </TouchableOpacity>
               </View>
               )}
             </>
           )}
 
-          {/* Excluded Friend Games section */}
+          {/* Excluded friend games section */}
           {allRemovedFriendEntries.length > 0 && (
             <>
               <TouchableOpacity
                 onPress={() => setExcludedFriendExpanded((v) => !v)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: excludedFriendExpanded }}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
               >
-                <Text style={{ color: theme.colors.textMuted, fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
-                  Excluded Friend Games ({allRemovedFriendEntries.length})
+                <Text style={{ color: theme.colors.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
+                  Excluded friend games ({allRemovedFriendEntries.length})
                 </Text>
-                <Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>{excludedFriendExpanded ? '▲' : '▼'}</Text>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{excludedFriendExpanded ? '▲' : '▼'}</Text>
               </TouchableOpacity>
               {excludedFriendExpanded && (
               <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
@@ -291,9 +364,7 @@ export default function SettingsScreen() {
                   These games are hidden from friends' collections and won't return on sync.
                 </Text>
                 {allRemovedFriendEntries.map(({ username, game }) => {
-                  const uri = game.thumbnail?.startsWith('//')
-                    ? `https:${game.thumbnail}`
-                    : game.thumbnail ?? '';
+                  const uri = thumbUri(game.thumbnail);
                   return (
                     <View
                       key={`${username}-${game.bggId}`}
@@ -315,6 +386,8 @@ export default function SettingsScreen() {
                       </View>
                       <TouchableOpacity
                         onPress={() => restoreFriendGame(username, game.bggId)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Restore ${game.title}`}
                         style={{ paddingHorizontal: 12, paddingVertical: 6, ...controlShape(theme), borderColor: theme.colors.border, marginLeft: 8 }}
                       >
                         <Text className="text-link text-xs font-semibold">Restore</Text>
@@ -322,6 +395,28 @@ export default function SettingsScreen() {
                     </View>
                   );
                 })}
+                <TouchableOpacity
+                  className="mt-4 items-center"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    Alert.alert(
+                      'Restore all friend games',
+                      'Restore all excluded friend games? They will return on your next sync.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Restore all',
+                          onPress: () =>
+                            allRemovedFriendEntries.forEach(({ username, game }) =>
+                              restoreFriendGame(username, game.bggId)
+                            ),
+                        },
+                      ]
+                    );
+                  }}
+                >
+                  <Text className="text-link text-sm font-semibold">Restore all</Text>
+                </TouchableOpacity>
               </View>
               )}
             </>
@@ -331,15 +426,37 @@ export default function SettingsScreen() {
           <SectionHeader title="About" />
           <View className="bg-surface p-4 border-border" style={cardShape(theme)}>
             <Text className="text-textSecondary text-sm">A small passion project — because my buddies and I can never decide on a game.</Text>
-            <Text className="text-textSecondary text-sm mt-2">Roll For Game v1.0.0</Text>
-            <TouchableOpacity className="mt-4 items-center" onPress={() => Linking.openURL('https://boardgamegeek.com')}>
-              <Image
-                source={require('@/assets/powered-by-bgg.png')}
-                style={{ width: 160, height: 50 }}
-                resizeMode="contain"
-              />
-            </TouchableOpacity>
+            <Text className="text-textSecondary text-sm mt-2">Roll For Game v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
+            {privacyUrl ? (
+              <TouchableOpacity
+                className="mt-3 self-start"
+                hitSlop={8}
+                accessibilityRole="link"
+                onPress={() => Linking.openURL(privacyUrl).catch(() => undefined)}
+              >
+                <Text className="text-link text-sm font-semibold">Privacy policy</Text>
+              </TouchableOpacity>
+            ) : (
+              // Not hosted yet (release blocker, see services/links.ts): no dead link.
+              <Text className="text-textMuted text-sm mt-3" accessibilityState={{ disabled: true }}>
+                Privacy policy (coming soon)
+              </Text>
+            )}
+            {/* Light backdrop so the navy logo stays legible on dark themes (review M15). */}
+            <View className="mt-2">
+              <PoweredByBgg width={160} />
+            </View>
           </View>
+
+          {/* Delete everything: last, away from the rest */}
+          <TouchableOpacity
+            className="mt-8 py-3 items-center"
+            onPress={handleDeleteAll}
+            accessibilityRole="button"
+            accessibilityHint="Asks first, then removes everything this app saved on this phone"
+          >
+            <Text className="text-danger text-sm font-semibold">Delete all my data</Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -351,70 +468,5 @@ function SectionHeader({ title }: { title: string }) {
     <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-2 ml-1">
       {title}
     </Text>
-  );
-}
-
-function SimpleSlider({
-  value,
-  min,
-  max,
-  step,
-  onChange,
-}: {
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  onChange: (v: number) => void;
-}) {
-  const theme = useAppTheme();
-  const trackWidthRef = useRef(0);
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (e) => {
-        if (!trackWidthRef.current) return;
-        const pct = Math.max(0, Math.min(1, e.nativeEvent.locationX / trackWidthRef.current));
-        const v = min + pct * (max - min);
-        onChangeRef.current(Math.max(min, Math.min(max, Math.round(v / step) * step)));
-      },
-      onPanResponderMove: (e) => {
-        if (!trackWidthRef.current) return;
-        const pct = Math.max(0, Math.min(1, e.nativeEvent.locationX / trackWidthRef.current));
-        const v = min + pct * (max - min);
-        onChangeRef.current(Math.max(min, Math.min(max, Math.round(v / step) * step)));
-      },
-    })
-  ).current;
-
-  const pct = (value - min) / (max - min);
-
-  return (
-    <View
-      style={{ height: 40, justifyContent: 'center' }}
-      onLayout={(e) => { trackWidthRef.current = e.nativeEvent.layout.width; }}
-      {...panResponder.panHandlers}
-    >
-      <View style={{ height: 4, backgroundColor: theme.colors.surfaceAlt, borderRadius: 2 }}>
-        <View style={{ height: 4, width: `${pct * 100}%`, backgroundColor: theme.colors.primary, borderRadius: 2 }} />
-      </View>
-      <View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          left: `${pct * 100}%` as any,
-          transform: [{ translateX: -10 }],
-          width: 20,
-          height: 20,
-          backgroundColor: theme.colors.primary,
-          borderRadius: 10,
-          top: 10,
-        }}
-      />
-    </View>
   );
 }

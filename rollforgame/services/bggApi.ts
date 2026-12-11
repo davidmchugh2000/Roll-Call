@@ -1,4 +1,5 @@
-import { parseCollection, parseThings, complexityLabel } from './xmlParser';
+import { XMLParser } from 'fast-xml-parser';
+import { parseCollection, parseThings, complexityLabel, parseRating } from './xmlParser';
 import type { GameEntry, BGGCollectionItem, BGGThingItem } from '@/types/bgg';
 import { getBggToken } from './bggToken';
 
@@ -8,12 +9,62 @@ const MAX_RETRIES = 7;
 const RETRY_BASE_MS = 2000;
 const RETRY_MAX_MS = 30000;
 
+/** Least time between the starts of two BGG requests (BGG asks clients to go easy). */
+export const BGG_REQUEST_GAP_MS = 1000;
+
 export type BGGResult = { status: number; body: string };
 
+/**
+ * A queue that runs tasks one at a time, in the order they were added, with
+ * each start at least `gapMs` after the previous start. A failed task doesn't
+ * stop the queue. The wait is capped at `gapMs`, so a clock change can't
+ * stall it. `now` and `sleep` are for tests.
+ */
+export function createRequestQueue(
+  gapMs: number,
+  now: () => number = () => Date.now(),
+  sleep: (ms: number) => Promise<void> = delay
+) {
+  let tail: Promise<unknown> = Promise.resolve();
+  let lastStart: number | null = null;
+  return function enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = async () => {
+      if (lastStart !== null) {
+        const wait = Math.min(gapMs, lastStart + gapMs - now());
+        if (wait > 0) await sleep(wait);
+      }
+      lastStart = now();
+      return task();
+    };
+    const result = tail.then(run, run);
+    tail = result.catch(() => undefined);
+    return result;
+  };
+}
+
+/**
+ * The one BGG queue for the app: collection, expansion and /thing requests
+ * (syncs, friends and game pages alike) go through it, about one a second.
+ * Each attempt queues on its own, so a retry's backoff doesn't hold others up.
+ * The online search is left out so typing doesn't wait behind a long sync.
+ */
+const bggQueue = createRequestQueue(BGG_REQUEST_GAP_MS);
+
+
 /** Thrown for responses that must never be treated as data. */
+/**
+ * Replaces the BGG token in text that may be logged or shown (review M6). The
+ * app never puts it in a message itself; this guards against one echoed back
+ * in an error body or a platform network error.
+ */
+export function redactToken(text: string): string {
+  const token = getBggToken();
+  return token && token.length >= 4 ? text.split(token).join('[token]') : text;
+}
+
 export class BGGError extends Error {
   constructor(message: string, public readonly status?: number, public readonly retryable = false) {
-    super(message);
+    super(redactToken(message));
     this.name = 'BGGError';
   }
 }
@@ -78,12 +129,27 @@ export function backoffMs(attempt: number, random: () => number = Math.random): 
   return Math.round(base / 2 + random() * (base / 2));
 }
 
-async function fetchWithRetry(url: string, retries = MAX_RETRIES, timeoutMs?: number): Promise<string> {
+type RetryOptions = {
+  retries?: number;
+  timeoutMs?: number;
+  /** Called on each 202 answer. */
+  onQueued?: () => void;
+  /** Go through the shared BGG queue (default true). */
+  queued?: boolean;
+};
+
+async function fetchWithRetry(
+  url: string,
+  { retries = MAX_RETRIES, timeoutMs, onQueued, queued = true }: RetryOptions = {}
+): Promise<string> {
   let lastError: unknown = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const xml = checkBGGResponse(await fetchBGG(url, timeoutMs));
+      const res = await (queued ? bggQueue(() => fetchBGG(url, timeoutMs)) : fetchBGG(url, timeoutMs));
+      const xml = checkBGGResponse(res);
       if (xml !== null) return xml;
+      // 202: BGG is building the collection; tell the caller once per wait.
+      onQueued?.();
       lastError = new BGGError('BGG collection still queued after max retries', 202);
     } catch (err) {
       if (!(err instanceof BGGError) || !err.retryable) throw err;
@@ -98,34 +164,47 @@ export function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function fetchCollection(username: string): Promise<BGGCollectionItem[]> {
-  const url = `${BASE_URL}/collection?username=${encodeURIComponent(username)}&excludesubtype=boardgameexpansion&stats=1`;
-  const xml = await fetchWithRetry(url);
+export type CollectionFetchOptions = {
+  /** Called each time BGG answers 202 ("preparing your collection"); it is retried. */
+  onQueued?: () => void;
+};
+
+export async function fetchCollection(username: string, options: CollectionFetchOptions = {}): Promise<BGGCollectionItem[]> {
+  // own=1: only owned games (the app rolls from what's on the shelf); BGG
+  // answers with less, and the own check below stays as a guard.
+  const url = `${BASE_URL}/collection?username=${encodeURIComponent(username)}&own=1&excludesubtype=boardgameexpansion&stats=1`;
+  const xml = await fetchWithRetry(url, { onQueued: options.onQueued });
   return parseCollection(xml).filter((item) => item.own);
 }
 
-export async function fetchExpansions(username: string): Promise<BGGCollectionItem[]> {
-  const url = `${BASE_URL}/collection?username=${encodeURIComponent(username)}&subtype=boardgameexpansion&stats=1`;
-  const xml = await fetchWithRetry(url);
+export async function fetchExpansions(username: string, options: CollectionFetchOptions = {}): Promise<BGGCollectionItem[]> {
+  const url = `${BASE_URL}/collection?username=${encodeURIComponent(username)}&own=1&subtype=boardgameexpansion&stats=1`;
+  const xml = await fetchWithRetry(url, { onQueued: options.onQueued });
   return parseCollection(xml).filter((item) => item.own);
 }
 
-export async function fetchThingDetails(ids: string[]): Promise<BGGThingItem[]> {
+/** onProgress(done, total) runs after each batch of 20 ids, failed or not. */
+export async function fetchThingDetails(
+  ids: string[],
+  onProgress?: (done: number, total: number) => void,
+  { isCancelled }: { isCancelled?: () => boolean } = {}
+): Promise<BGGThingItem[]> {
   const results: BGGThingItem[] = [];
 
   for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+    // The caller no longer wants the answer (a sync from before "Delete all
+    // my data"): stop, so its batches don't hold up the shared BGG queue.
+    if (isCancelled?.()) break;
     const batch = ids.slice(i, i + BATCH_SIZE);
     const url = `${BASE_URL}/thing?id=${batch.join(',')}&stats=1`;
     try {
       const xml = await fetchWithRetry(url);
       results.push(...parseThings(xml));
     } catch (err) {
-      console.warn('[BGG] /thing fetch failed:', err instanceof Error ? err.message : err);
+      console.warn('[BGG] /thing fetch failed:', redactToken(err instanceof Error ? err.message : String(err)));
     }
-
-    if (i + BATCH_SIZE < ids.length) {
-      await delay(500);
-    }
+    // Batches are spaced by the shared queue (about one request a second).
+    onProgress?.(Math.min(i + BATCH_SIZE, ids.length), ids.length);
   }
 
   return results;
@@ -139,12 +218,12 @@ export async function searchGames(
   options: SearchOptions = {}
 ): Promise<{ id: string; name: string; year: string }[]> {
   const url = `${BASE_URL}/search?query=${encodeURIComponent(query)}&type=boardgame,boardgameexpansion&exact=0`;
-  const xml = await fetchWithRetry(url, options.retries ?? MAX_RETRIES, options.timeoutMs);
+  const xml = await fetchWithRetry(url, { retries: options.retries, timeoutMs: options.timeoutMs, queued: false });
 
-  const { XMLParser } = await import('fast-xml-parser');
   const parser = new XMLParser({
     ignoreAttributes: false,
     attributeNamePrefix: '_',
+    parseTagValue: false,
     isArray: (name) => name === 'item',
   });
   const parsed = parser.parse(xml);
@@ -186,6 +265,8 @@ export function mergeCollectionWithDetails(
     if (!thing && existing) {
       return {
         ...existing,
+        userRating: parseRating(col.rating),
+        bggRating: parseRating(col.average) ?? existing.bggRating,
         title: col.name || existing.title,
         thumbnail: col.thumbnail || existing.thumbnail,
         image: col.image || existing.image,
@@ -229,6 +310,8 @@ export function mergeCollectionWithDetails(
       parentGameTitle: parentLink?.value,
       expansionIds: expansionLinks,
       mechanisms: thing?.links.filter((l) => l.type === 'boardgamemechanic').map((l) => l.value) ?? [],
+      userRating: parseRating(col.rating),
+      bggRating: parseRating(col.average),
       enabled: existing?.enabled ?? true,
       source,
       friendUsername,

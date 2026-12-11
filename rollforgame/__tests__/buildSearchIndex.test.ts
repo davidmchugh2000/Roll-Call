@@ -1,4 +1,3 @@
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { parseCsv, rankedGames, serialize } = require('../scripts/build-search-index.js');
 
 const HEADER =

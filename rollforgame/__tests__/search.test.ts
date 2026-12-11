@@ -608,14 +608,15 @@ describe('search edge cases', () => {
 
     it('orders exact, then prefix, then looser matches', () => {
       const order = { exact: 0, prefix: 1, words: 2, fuzzy: 3 };
-      for (const q of ['catan', 'ticket to ride', 'dune', 'pandemic', 'glomhaven']) {
+      // Not "dune": its far better ranked "Dune: Imperium" ties with the exact "Dune" (see below).
+      for (const q of ['catan', 'ticket to ride', 'pandemic', 'glomhaven']) {
         const kinds = searchCatalog(q, 60).map((r) => order[r.match]);
         expect(kinds).toEqual(kinds.slice().sort((a, b) => a - b));
       }
     });
 
     it('orders matches of the same kind by BGG rank', () => {
-      for (const q of ['catan', 'ticket', 'dune', 'pandemic', 'a']) {
+      for (const q of ['catan', 'ticket', 'pandemic', 'a']) {
         const results = searchCatalog(q, 60).filter((r) => r.match === 'exact' || r.match === 'prefix');
         for (const kind of ['exact', 'prefix'] as const) {
           const ranks = results.filter((r) => r.match === kind).map((r) => r.rank);
@@ -672,5 +673,94 @@ describe('search edge cases', () => {
       buildSearchIndex(rowsAll);
       expect(Date.now() - start).toBeLessThan(3000);
     });
+  });
+});
+
+describe('exact titles and base-of-the-title matches rank together', () => {
+  const rows: IndexRow[] = [
+    [24, 'Twilight Imperium', 1997, 6171],
+    [233078, 'Twilight Imperium: Fourth Edition', 2017, 7],
+    [12493, 'Twilight Imperium: Third Edition', 2005, 155],
+    [2902, 'Twilight Imperium: Armada', 2001, 14477],
+    [13, 'Catan', 1995, 622],
+    [282853, 'Catan: Starfarers', 2019, 1761],
+    [9209, 'Ticket to Ride', 2004, 264],
+    [14996, 'Ticket to Ride: Europe', 2005, 181],
+    [30549, 'Pandemic', 2008, 176],
+    [161936, 'Pandemic Legacy: Season 1', 2015, 3],
+  ];
+  const index = buildSearchIndex(rows);
+  const names = (q: string) => searchIndex(index, q).map((r) => r.name);
+
+  it('puts the best ranked "Twilight Imperium" first, then the rest by rank', () => {
+    expect(names('twilight imperium').slice(0, 4)).toEqual([
+      'Twilight Imperium: Fourth Edition',
+      'Twilight Imperium: Third Edition',
+      'Twilight Imperium',
+      'Twilight Imperium: Armada',
+    ]);
+  });
+
+  it('keeps the match kinds as they are', () => {
+    const kinds = Object.fromEntries(searchIndex(index, 'twilight imperium').map((r) => [r.name, r.match]));
+    expect(kinds['Twilight Imperium']).toBe('exact');
+    expect(kinds['Twilight Imperium: Fourth Edition']).toBe('prefix');
+  });
+
+  it('lets an exact title win when the longer one is only a little better ranked', () => {
+    expect(names('ticket to ride')[0]).toBe('Ticket to Ride');
+  });
+
+  it('keeps "catan" and "pandemic" on the plain title', () => {
+    expect(names('catan')[0]).toBe('Catan');
+    // "Pandemic Legacy" is not "Pandemic: ...": its base is a different title.
+    expect(names('pandemic')[0]).toBe('Pandemic');
+  });
+
+  it('only counts the text before a colon, and ignores a leading "the"', () => {
+    expect(names('the twilight imperium')[0]).toBe('Twilight Imperium: Fourth Edition');
+    expect(names('twilight imperium fourth')[0]).toBe('Twilight Imperium: Fourth Edition');
+  });
+
+  it('holds on the bundled catalog', () => {
+    expect(searchCatalog('twilight imperium')[0].name).toBe('Twilight Imperium: Fourth Edition');
+    expect(searchCatalog('catan')[0].name).toBe('Catan');
+    expect(searchCatalog('pandemic')[0].name).toBe('Pandemic');
+    expect(searchCatalog('ticket to ride')[0].name).toBe('Ticket to Ride');
+    // A far better ranked "Dune: ..." leads the plain "Dune" (218); "Dune: War for Arrakis" (221) does not.
+    const dune = searchCatalog('dune', 5).map((r) => r.name);
+    expect(dune.slice(0, 3)).toEqual(['Dune: Imperium – Uprising', 'Dune: Imperium', 'Dune']);
+  });
+
+  it('leaves the other prefix matches in rank order', () => {
+    const ranks = searchCatalog('catan', 8).slice(1).map((r) => r.rank);
+    expect(ranks).toEqual(ranks.slice().sort((a, b) => a - b));
+    expect(searchCatalog('catan', 3).map((r) => r.name)).toEqual(['Catan', 'Catan Card Game', 'Catan: Starfarers']);
+  });
+});
+
+describe('searchGames (I10)', () => {
+  const { searchGames } = require('@/services/search') as typeof import('@/services/search');
+  const mk = (bggId: string, title: string) => ({ bggId, title });
+  const list = [mk('1', 'Wingspan'), mk('2', 'Catan'), mk('3', 'Ticket to Ride'), mk('4', 'Wingspan: Oceania Expansion')];
+
+  it('shows everything for a blank query', () => {
+    expect(searchGames(list, '')).toHaveLength(4);
+    expect(searchGames(list, '   ')).toHaveLength(4);
+  });
+
+  it('finds a title from a typo', () => {
+    expect(searchGames(list, 'wingspn').map((g) => g.bggId)).toEqual(['1', '4']);
+    expect(searchGames(list, 'catann').map((g) => g.bggId)).toEqual(['2']);
+  });
+
+  it('still finds a plain substring, as before', () => {
+    expect(searchGames(list, 'et to').map((g) => g.bggId)).toEqual(['3']);
+    expect(searchGames(list, 'OCEANIA').map((g) => g.bggId)).toEqual(['4']);
+  });
+
+  it('keeps the original order and finds nothing for nonsense', () => {
+    expect(searchGames([...list].reverse(), 'wingspan').map((g) => g.bggId)).toEqual(['4', '1']);
+    expect(searchGames(list, 'zzzzzz')).toEqual([]);
   });
 });

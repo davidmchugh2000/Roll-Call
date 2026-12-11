@@ -29,6 +29,12 @@ export type ThemeColors = {
   tabBar: string;
   border: string;
   primary: string;
+  /**
+   * Primary drawn as text (selected rows, time-step labels): at least 4.5:1 on
+   * background and surface. Same as primary except where primary is too light
+   * for small text (Meeple Pop).
+   */
+  primaryText: string;
   /** Pressed/darker primary. */
   primaryDark: string;
   /** Text and icons drawn on primary. */
@@ -98,6 +104,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       tabBar: '#171B22',
       border: '#2C3440',
       primary: '#22C3DD',
+      primaryText: '#22C3DD',
       primaryDark: '#1AA5BD',
       onPrimary: '#04161A',
       accent: '#F5B83D',
@@ -134,6 +141,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       tabBar: '#FFFFFF',
       border: '#E0DED7',
       primary: '#3B4FD8',
+      primaryText: '#3B4FD8',
       primaryDark: '#2E3FB5',
       onPrimary: '#FFFFFF',
       accent: '#B4501A',
@@ -176,6 +184,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       tabBar: '#3A2618',
       border: '#2C4A3E',
       primary: '#D9A441',
+      primaryText: '#D9A441',
       primaryDark: '#B8862E',
       onPrimary: '#2A1B0E',
       accent: '#E8876B',
@@ -212,6 +221,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       tabBar: '#FFFFFF',
       border: '#1A1A1A',
       primary: '#FF5A36',
+      primaryText: '#C93A1A',
       primaryDark: '#E0451F',
       onPrimary: '#1A1A1A',
       accent: '#2563EB',
@@ -254,6 +264,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       tabBar: '#1F1829',
       border: '#3A2E4A',
       primary: '#D4A24C',
+      primaryText: '#D4A24C',
       primaryDark: '#B5863A',
       onPrimary: '#1B1206',
       accent: '#B58AF0',
@@ -306,6 +317,7 @@ export const CLASS_COLOR_KEYS = [
   'tabBar',
   'border',
   'primary',
+  'primaryText',
   'primaryDark',
   'onPrimary',
   'accent',
@@ -343,4 +355,33 @@ export function complexityColor(theme: Theme, label: ComplexityLabel | null | un
     default:
       return theme.colors.textMuted;
   }
+}
+
+/** "#22C3DD" at 0.13 -> "rgba(34,195,221,0.13)"; other color forms are returned as they are. */
+export function withAlpha(color: string, alpha: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!m) return color;
+  return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${alpha})`;
+}
+
+/** "#RRGGBB" moved `t` (0–1) of the way toward `toward` ("#RRGGBB"). */
+export function mixHex(color: string, toward: string, t: number): string {
+  const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  if (!/^#[0-9a-f]{6}$/i.test(color) || !/^#[0-9a-f]{6}$/i.test(toward)) return color;
+  const [a, b] = [rgb(color), rgb(toward)];
+  return `#${a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+/**
+ * The player-count vote bars: Best a darker shade of the theme's primary,
+ * Good a lighter one, so the two read as two colors in every theme. On a
+ * light card the light shade is faint, so there Good is a little deeper and
+ * gets a thin Best-colored edge (`goodEdge`), which keeps it at 3:1 or more
+ * against the card.
+ */
+export function voteBarColors(theme: Theme): { best: string; good: string; goodEdge?: string } {
+  const p = theme.colors.primary;
+  const best = mixHex(p, '#000000', 0.22);
+  if (theme.dark) return { best, good: mixHex(p, '#FFFFFF', 0.5) };
+  return { best, good: mixHex(p, '#FFFFFF', 0.35), goodEdge: best };
 }

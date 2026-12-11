@@ -6,24 +6,26 @@ import type {
   PlayerPollEntry,
   ComplexityLabel,
 } from '@/types/bgg';
+import { decodeEntityRefs } from './htmlEntities';
 
+// parseTagValue: false keeps element text as written: with it on, a title
+// like "007" read as the number 7 and "1e5" as 100000. Attributes were
+// strings already; numbers are parsed where they are used.
 const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '_',
+  parseTagValue: false,
   isArray: (name) =>
     ['item', 'name', 'link', 'poll', 'result', 'results'].includes(name),
 });
 
+/**
+ * Decodes titles at parse time and on cache load. BGG double-encodes some
+ * titles (&amp;apos;, &amp;#039;), so &amp; is undone first; then every
+ * numeric and named entity (&eacute;, &#233;) via the shared table.
+ */
 export function decodeHtml(str: string): string {
-  return str
-    .replace(/&amp;apos;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-fA-F]+);/gi, (_, code) => String.fromCharCode(parseInt(code, 16)))
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)));
+  return decodeEntityRefs(str.replace(/&amp;/g, '&'));
 }
 
 export function complexityLabel(weight: number): ComplexityLabel {
@@ -58,8 +60,21 @@ export function parseCollection(xml: string): BGGCollectionItem[] {
       '0'
     ),
     own: item.status?._own === '1' || item.status?._own === 1,
+    rating: String(item.stats?.rating?._value ?? 'N/A'),
+    average: String(item.stats?.rating?.average?._value ?? ''),
     };
   });
+}
+
+/** A BGG rating string ("7.5", "N/A", "0") as a number from 1 to 10, or undefined. */
+export function parseRating(v: string | undefined): number | undefined {
+  const n = parseFloat(v ?? '');
+  return Number.isFinite(n) && n >= 1 && n <= 10 ? n : undefined;
+}
+
+/** A BGG rating for display, one decimal: 7.86 -> "7.9". Null when there is none. */
+export function formatRating(rating: number | undefined): string | null {
+  return rating !== undefined && Number.isFinite(rating) && rating >= 1 && rating <= 10 ? rating.toFixed(1) : null;
 }
 
 export function parseThings(xml: string): BGGThingItem[] {
@@ -103,6 +118,8 @@ export function parseThings(xml: string): BGGThingItem[] {
         item.statistics?.ratings?.averageweight ??
         '0'
       ),
+      average: String(item.statistics?.ratings?.average?._value ?? item.statistics?.ratings?.average ?? ''),
+      usersrated: String(item.statistics?.ratings?.usersrated?._value ?? item.statistics?.ratings?.usersrated ?? ''),
       playerPollData,
       links,
     };
