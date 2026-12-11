@@ -31,6 +31,7 @@ import { Heading, controlShape, primaryButtonShape } from '@/components/Themed';
 import { Chip } from '@/components/Chip';
 import { IconButton } from '@/components/IconButton';
 import { Toggle } from '@/components/Toggle';
+import { CollectionWorthLine } from '@/components/CollectionWorthLine';
 
 const COMPLEXITY_ORDER = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
@@ -55,6 +56,7 @@ export default function CollectionScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const bggUsername = useSettingsStore((s) => s.bggUsername);
+  const showWorth = useSettingsStore((s) => s.showCollectionWorth);
   const games = useCollectionStore((s) => s.games);
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
@@ -146,10 +148,11 @@ export default function CollectionScreen() {
             </IconButton>
           </View>
         </View>
-        <Text className="text-textMuted text-xs mb-4">
+        <Text className={`text-textMuted text-xs ${showWorth ? 'mb-1' : 'mb-4'}`}>
           {enabledCount} of {ownedCount} games active
           {fetchStatus === 'loading' && !pulling ? ' · Syncing…' : ''}
         </Text>
+        {showWorth && <CollectionWorthLine />}
 
         {/* Search bar */}
         <TextInput

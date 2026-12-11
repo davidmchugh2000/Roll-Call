@@ -6,6 +6,7 @@ import { usePlaysStore } from '@/stores/playsStore';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { useRecentSearchesStore } from '@/stores/recentSearchesStore';
 import { resetPriceMemoryCache } from '@/services/priceMemory';
+import { resetCollectionWorthCache } from '@/services/collectionWorth';
 import { resetSyncAnswerChecks } from '@/services/collectionMerge';
 import { startNewDataEpoch } from '@/services/dataEpoch';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -15,7 +16,7 @@ import { useThemeStore } from '@/stores/themeStore';
  * Every key the app writes starts with this: settings, theme, Roll filters,
  * friends, collections (v1 blobs and v2 chunks), enabled states, exclusions,
  * preferences, manual adds, removed games, the play log, roll history, price
- * memory, recent searches, and the device caches for BGG details and prices (@rfg/cache/...).
+ * memory, collection worth prices, recent searches, and the device caches for BGG details and prices (@rfg/cache/...).
  */
 export const APP_KEY_PREFIX = '@rfg/';
 
@@ -45,6 +46,7 @@ export function resetAllStores(): void {
   // review L37): each also drops a load or save already running, so it can't
   // bring the deleted data back. Call them before the keys are removed.
   resetPriceMemoryCache();
+  resetCollectionWorthCache();
   usePlaysStore.getState().resetPlays();
   useRollHistoryStore.getState().resetHistory();
   // Empty expansion lists seen this run (L36): the next user starts over.

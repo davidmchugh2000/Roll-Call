@@ -42,6 +42,8 @@ export default function SettingsScreen() {
   const setDealPriceMode = useSettingsStore((s) => s.setDealPriceMode);
   const dealsLocalOnly = useSettingsStore((s) => s.dealsLocalOnly);
   const setDealsLocalOnly = useSettingsStore((s) => s.setDealsLocalOnly);
+  const showCollectionWorth = useSettingsStore((s) => s.showCollectionWorth);
+  const setShowCollectionWorth = useSettingsStore((s) => s.setShowCollectionWorth);
 
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
@@ -229,6 +231,19 @@ export default function SettingsScreen() {
                 value={dealsLocalOnly}
                 onValueChange={() => setDealsLocalOnly(!dealsLocalOnly)}
                 accessibilityLabel="Only stores in my country"
+              />
+            </View>
+            <View className="flex-row items-center justify-between mt-4 pt-4 border-t border-border">
+              <View className="flex-1 pr-3">
+                <Text className="text-textPrimary font-semibold">Show collection worth</Text>
+                <Text className="text-textMuted text-xs mt-0.5">
+                  Estimated from today's cheapest new price for each game you own.
+                </Text>
+              </View>
+              <Toggle
+                value={showCollectionWorth}
+                onValueChange={() => setShowCollectionWorth(!showCollectionWorth)}
+                accessibilityLabel="Show collection worth"
               />
             </View>
           </View>

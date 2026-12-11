@@ -659,3 +659,62 @@ export async function getPrices(bggId: string, region: Region = deviceRegion()):
     ttlFor: (info) => (offerCount(info) === 0 ? PRICES_EMPTY_TTL_MS : undefined),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Several games at once (collection worth)
+// ---------------------------------------------------------------------------
+
+/**
+ * Fresh prices for one game from the device cache, or null (never fetches,
+ * never writes). Collection worth reads the game page's cache with this, so a
+ * game looked at in the last hours isn't asked for again.
+ */
+export async function peekPrices(bggId: string, region: Region = deviceRegion()): Promise<PriceInfo | null> {
+  if (!/^\d{1,9}$/.test(bggId)) return null;
+  const hit = await priceCache.get(`${bggId}/${region.currency}/${region.destination}`);
+  return hit?.fresh ? hit.value : null;
+}
+
+/** A few more seconds than one game: a 20-game answer is bigger. */
+export const BATCH_TIMEOUT_MS = 15000;
+
+/**
+ * One request for several BGG ids (the API takes `eid=1,2,3`). Returns a
+ * PriceInfo for every id asked about; an id with no items comes back with an
+ * empty `items` (nobody sells it, or it isn't known to them).
+ *
+ * GUESS (the live multi-id call could not be reached when this was written;
+ * the single-id response is documented in the fixture): a multi-id response
+ * has the same shape, one list of `items`, each item saying which BGG id it
+ * belongs to in `external_id` (the live ?eid=13,174430 fixture shows this).
+ * Items with no `external_id` can't be attributed to a game, so with more than
+ * one id they are ignored; if that leaves nothing out of a non-empty list the
+ * shape isn't what we think, and a PricesError('format') is thrown rather than
+ * recording "nobody sells these" for every game.
+ *
+ * Nothing is written to the game page's cache.
+ */
+export async function fetchPricesBatch(
+  bggIds: string[],
+  region: Region,
+  timeoutMs = BATCH_TIMEOUT_MS
+): Promise<Map<string, PriceInfo>> {
+  const ids = [...new Set(bggIds)];
+  for (const id of ids) if (!/^\d{1,9}$/.test(id)) throw new PricesError(`Not a BGG game id: ${id}`, 'invalid');
+  const out = new Map<string, PriceInfo>();
+  if (ids.length === 0) return out;
+  const raw = await getJson(priceUrl(ids, region), timeoutMs);
+  if (!isRecord(raw) || !('items' in raw) || !(raw.items == null || Array.isArray(raw.items))) {
+    throw new PricesError('Unexpected response from BoardGamePrices', 'format');
+  }
+  let rawItems = (raw.items as unknown[] | null) ?? [];
+  if (ids.length > 1) {
+    const attributed = rawItems.filter((it) => isRecord(it) && it.external_id != null);
+    if (rawItems.length > 0 && attributed.length === 0) {
+      throw new PricesError('Multi-id response has no external_id on its items', 'format');
+    }
+    rawItems = attributed;
+  }
+  for (const id of ids) out.set(id, parsePriceResponse({ ...raw, items: rawItems }, id, region.currency));
+  return out;
+}
