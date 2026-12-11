@@ -394,6 +394,13 @@ describe('buildRollPool', () => {
     expect(poolIds([], [friend({ bggId: 'base', maxPlayers: 4 }), ext], { includeExpansions: true })).toEqual(['base']);
   });
 
+  it("a friend's expansion widens the player count of a base game someone else owns", () => {
+    const catan = game({ bggId: 'cat', minPlayers: 3, maxPlayers: 4, expansionIds: ['ext'] });
+    const ext = friend({ bggId: 'ext', isExpansion: true, parentGameId: 'cat', minPlayers: 5, maxPlayers: 6 });
+    expect(poolIds([catan], [ext], { playerCount: 6 })).toEqual(['cat']);
+    expect(poolIds([catan], [], { playerCount: 6 })).toEqual([]);
+  });
+
   it('applies your prefs to friend games and skips disabled games', () => {
     const friends = [
       friend({ bggId: 'a' }),

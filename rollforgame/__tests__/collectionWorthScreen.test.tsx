@@ -124,7 +124,7 @@ describe('Collection tab: worth line', () => {
   it('shows the estimate when on, pricing only the games the user owns', async () => {
     useSettingsStore.setState({ showCollectionWorth: true });
     await mount(<CollectionScreen />);
-    expect(textOf(tree!)).toContain('Worth about $1,235 · 2 of 3 priced');
+    expect(textOf(tree!)).toContain('Worth about $1,235 via BoardGamePrices · 2 of 3 priced');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const url = String(fetchMock.mock.calls[0][0]);
     expect(url).toContain('eid=1,2,3&');
@@ -174,12 +174,12 @@ describe('Collection tab: worth line', () => {
     }));
     useSettingsStore.setState({ showCollectionWorth: true });
     await mount(<CollectionScreen />);
-    expect(textOf(tree!)).toContain('Worth about $50 · 1 of 3 priced');
+    expect(textOf(tree!)).toContain('Worth about $50 via BoardGamePrices · 1 of 3 priced');
     await act(async () => {
       useSettingsStore.setState({ dealPriceMode: 'withoutShipping' });
     });
     await flush();
-    expect(textOf(tree!)).toContain('Worth about $40 · 1 of 3 priced');
+    expect(textOf(tree!)).toContain('Worth about $40 via BoardGamePrices · 1 of 3 priced');
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

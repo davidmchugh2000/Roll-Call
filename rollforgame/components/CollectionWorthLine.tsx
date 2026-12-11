@@ -33,8 +33,8 @@ export function CollectionWorthLine() {
     label = 'Collection worth: no prices found yet';
   } else {
     const total = shortPrice(worth.total, worth.currency, locale);
-    text = `Worth about ${total} · ${worth.pricedCount} of ${worth.ownedCount} priced`;
-    label = `Collection worth about ${total}, ${worth.pricedCount} of ${worth.ownedCount} games priced`;
+    text = `Worth about ${total} via BoardGamePrices · ${worth.pricedCount} of ${worth.ownedCount} priced`;
+    label = `Collection worth about ${total} via BoardGamePrices, ${worth.pricedCount} of ${worth.ownedCount} games priced`;
   }
 
   return (

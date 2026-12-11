@@ -175,7 +175,7 @@ export function filterGames(
     if (isNeverRollable(game, findParent(game, parentById, parentOf))) return false;
     if (!opts.includeExpansions && game.isExpansion) return false;
     if (mechanisms.length > 0 && !game.mechanisms?.some((m) => mechanisms.includes(m))) return false;
-    return gameMatchesFilters(game, gamePrefs[game.bggId], opts, effectivePlayerRange(game, byId));
+    return gameMatchesFilters(game, gamePrefs[game.bggId], opts, effectivePlayerRange(game, parentById));
   });
 }
 
@@ -196,11 +196,15 @@ export function buildRollPool(
   gamePrefs: Record<string, GamePref>,
   opts: RollPoolOptions
 ): GameEntry[] {
-  const pool = filterGames(ownGames, gamePrefs, { ...opts, includeFriendGames: false });
+  // Everyone playing brings their games: an expansion's base game, and the
+  // expansions that widen a base game's player count, are looked up across
+  // all of them.
+  const everyone = [...ownGames, ...friendGames];
+  const pool = filterGames(ownGames, gamePrefs, { ...opts, includeFriendGames: false }, everyone);
   if (friendGames.length === 0) return pool;
 
-  // Filter each friend's games on their own, so one friend's expansions only
-  // widen that friend's base games.
+  // Filter each friend's games on their own list (a friend's disabled games
+  // stay theirs), with parents and expansions looked up across everyone.
   const byFriend = new Map<string, GameEntry[]>();
   for (const g of friendGames) {
     const key = g.friendUsername ?? '';
@@ -211,7 +215,6 @@ export function buildRollPool(
 
   const seen = new Set(ownGames.map((g) => g.bggId));
   const friendOpts: CollectionFilterOptions = { ...opts, includeFriendGames: true };
-  const everyone = [...ownGames, ...friendGames];
   for (const games of byFriend.values()) {
     for (const g of filterGames(games, gamePrefs, friendOpts, everyone)) {
       if (seen.has(g.bggId)) continue;
