@@ -61,7 +61,13 @@ export function useWishlist(username: string): { load: WishlistLoad; refresh: ()
  * Today's top-deal price for each id, as Collection worth counts it (same
  * cache, same Deals settings). Missing ids are not priced (yet, or at all).
  */
-export function useTopPrices(ids: readonly string[]): { prices: Map<string, number>; currency: string; pricing: boolean } {
+export function useTopPrices(ids: readonly string[]): {
+  prices: Map<string, number>;
+  /** Ids BoardGamePrices was asked about (priced or not). */
+  checked: Set<string>;
+  currency: string;
+  pricing: boolean;
+} {
   const mode = useSettingsStore((s) => s.dealPriceMode);
   const localOnly = useSettingsStore((s) => s.dealsLocalOnly);
   const region = useMemo(() => deviceRegion(), []);
@@ -112,5 +118,6 @@ export function useTopPrices(ids: readonly string[]): { prices: Map<string, numb
     return out;
   }, [entries, mode, localOnly, region]);
 
-  return { prices, currency: region.currency, pricing: idsKey !== '' && doneKey !== idsKey };
+  const checked = useMemo(() => new Set(Object.keys(entries)), [entries]);
+  return { prices, checked, currency: region.currency, pricing: idsKey !== '' && doneKey !== idsKey };
 }

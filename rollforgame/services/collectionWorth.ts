@@ -65,7 +65,7 @@ export type Worth = {
   currency: string;
   pricedCount: number;
   ownedCount: number;
-  /** Owned ids with no price (no offer, another currency, or not looked up yet), in the order given. */
+  /** Owned ids BoardGamePrices was asked about and had no offer for, in the order given (never-checked ids are left out). */
   unpricedIds: string[];
 };
 
@@ -143,7 +143,8 @@ export function computeWorth(
     const entry = entries[id];
     const price = entry && entry.currency === region.currency ? entry.p[key] : null;
     if (typeof price !== 'number' || !(price > 0)) {
-      unpricedIds.push(id);
+      // Only games it was asked about: one a failed run never reached isn't "no offer".
+      if (entry) unpricedIds.push(id);
       continue;
     }
     cents += Math.round(price * 100);

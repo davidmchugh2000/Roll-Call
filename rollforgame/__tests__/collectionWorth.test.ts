@@ -144,7 +144,7 @@ describe('computeWorth', () => {
     const none = infoFor('8', []);
     const e = { ...entries(), '8': entryFromInfo(none, US, NOW) };
     const w = computeWorth(['13', '8', '9'], e, US, 'withShipping', true);
-    expect(w).toMatchObject({ total: 44.99, pricedCount: 1, ownedCount: 3, unpricedIds: ['8', '9'] });
+    expect(w).toMatchObject({ total: 44.99, pricedCount: 1, ownedCount: 3, unpricedIds: ['8'] }); // 9 was never looked up
   });
 
   it('adds only prices in the region currency', () => {
@@ -420,5 +420,25 @@ describe('the showCollectionWorth setting', () => {
     await AsyncStorage.setItem('@rfg/settings', JSON.stringify({ showCollectionWorth: 'yes' }));
     await useSettingsStore.getState().loadSettings();
     expect(useSettingsStore.getState().showCollectionWorth).toBe(false);
+  });
+});
+
+describe('unpricedIds after a run cut short', () => {
+  it('lists only games BoardGamePrices was asked about (review O-unpriced)', async () => {
+    const { priceCollection, resetCollectionWorthCache: reset } = require('@/services/collectionWorth');
+    reset();
+    const ids = Array.from({ length: 40 }, (_, i) => String(100 + i));
+    let calls = 0;
+    const entries = await priceCollection(ids, US, () => undefined, () => false, {
+      peek: async () => null,
+      sleep: async () => undefined,
+      fetchBatch: async (batch: string[]) => {
+        if (++calls > 1) throw new Error('offline');
+        return new Map(batch.map((id, i) => [id, i < 15 ? infoFor(id, [{ price: 10 }]) : infoFor(id, [])]));
+      },
+    });
+    const w = computeWorth(ids, entries, US, 'withShipping', true);
+    expect(w.pricedCount).toBe(15);
+    expect(w.unpricedIds).toEqual(ids.slice(15, 20));
   });
 });

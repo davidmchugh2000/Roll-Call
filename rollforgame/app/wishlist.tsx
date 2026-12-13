@@ -28,12 +28,12 @@ export default function WishlistScreen() {
   const { load, refresh } = useWishlist(username);
   const items = load.status === 'ready' ? load.items : [];
   const ids = useMemo(() => items.map((i) => i.bggId), [items]);
-  const { prices, currency, pricing } = useTopPrices(ids);
+  const { prices, checked, currency, pricing } = useTopPrices(ids);
   const [listOpen, setListOpen] = useState(false);
   // Only once pricing is done: before that "unpriced" includes games not looked up yet.
   const unpriced = useMemo(
-    () => (pricing ? [] : items.filter((i) => !prices.has(i.bggId)).sort((a, b) => a.title.localeCompare(b.title))),
-    [pricing, items, prices]
+    () => (pricing ? [] : items.filter((i) => checked.has(i.bggId) && !prices.has(i.bggId)).sort((a, b) => a.title.localeCompare(b.title))),
+    [pricing, items, prices, checked]
   );
   const sections = useMemo(() => groupByPriority(items).map((s) => ({ ...s, data: s.items })), [items]);
   const locale = useMemo(() => deviceLocale(), []);
