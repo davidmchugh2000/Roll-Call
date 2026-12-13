@@ -11,12 +11,13 @@ import { deviceLocale } from '@/services/prices';
 import { shortPrice } from '@/services/priceMemory';
 import { BOARDGAMEPRICES_URL } from '@/components/CollectionWorthLine';
 import { EmptyState } from '@/components/EmptyState';
+import { UnpricedSheet } from '@/components/UnpricedSheet';
 import { Heading, controlShape } from '@/components/Themed';
 import { useAppTheme } from '@/theme/useAppTheme';
 
 /**
  * The user's BGG wishlist, grouped by BGG's priorities (Must have first).
- * Opened from the heart on the Collection tab (Settings > Show wishlist).
+ * Opened from the gift button on the Collection tab (Settings > Show wishlist).
  * Each row opens the game page, which has the full Deals list; the price on
  * a row is today's cheapest offer, as Collection worth counts it.
  */
@@ -27,7 +28,13 @@ export default function WishlistScreen() {
   const { load, refresh } = useWishlist(username);
   const items = load.status === 'ready' ? load.items : [];
   const ids = useMemo(() => items.map((i) => i.bggId), [items]);
-  const { prices, currency } = useTopPrices(ids);
+  const { prices, currency, pricing } = useTopPrices(ids);
+  const [listOpen, setListOpen] = useState(false);
+  // Only once pricing is done: before that "unpriced" includes games not looked up yet.
+  const unpriced = useMemo(
+    () => (pricing ? [] : items.filter((i) => !prices.has(i.bggId)).sort((a, b) => a.title.localeCompare(b.title))),
+    [pricing, items, prices]
+  );
   const sections = useMemo(() => groupByPriority(items).map((s) => ({ ...s, data: s.items })), [items]);
   const locale = useMemo(() => deviceLocale(), []);
 
@@ -76,8 +83,27 @@ export default function WishlistScreen() {
             >
               BoardGamePrices
             </Text>
+            {unpriced.length > 0 && (
+              <>
+                {' · '}
+                <Text
+                  className="text-link font-semibold"
+                  accessibilityRole="button"
+                  accessibilityLabel={`See the ${unpriced.length} games without a price`}
+                  onPress={() => setListOpen(true)}
+                >
+                  {unpriced.length} without a price
+                </Text>
+              </>
+            )}
           </Text>
         )}
+        <UnpricedSheet
+          visible={listOpen}
+          games={unpriced}
+          onClose={() => setListOpen(false)}
+          onOpen={(g) => router.push({ pathname: '/game/[id]', params: { id: g.bggId, name: g.title } })}
+        />
       </View>
 
       <SectionList
@@ -126,7 +152,7 @@ export default function WishlistScreen() {
               action={{ label: 'Try again', onPress: onRefresh, accessibilityLabel: 'Try loading your wishlist again' }}
             />
           ) : (
-            <EmptyState icon="heart-outline" message="Your BGG wishlist is empty. Games you wishlist on BGG show up here." />
+            <EmptyState icon="gift-outline" message="Your BGG wishlist is empty. Games you wishlist on BGG show up here." />
           )
         }
       />

@@ -118,7 +118,7 @@ describe('computeWorth', () => {
 
   it('sums the prices and counts priced and owned games', () => {
     const w = computeWorth(['13', '7'], entries(), US, 'withShipping', true);
-    expect(w).toEqual({ total: 64.99, currency: 'USD', pricedCount: 2, ownedCount: 2 });
+    expect(w).toEqual({ total: 64.99, currency: 'USD', pricedCount: 2, ownedCount: 2, unpricedIds: [] });
   });
 
   it('follows the price mode', () => {
@@ -144,7 +144,7 @@ describe('computeWorth', () => {
     const none = infoFor('8', []);
     const e = { ...entries(), '8': entryFromInfo(none, US, NOW) };
     const w = computeWorth(['13', '8', '9'], e, US, 'withShipping', true);
-    expect(w).toMatchObject({ total: 44.99, pricedCount: 1, ownedCount: 3 });
+    expect(w).toMatchObject({ total: 44.99, pricedCount: 1, ownedCount: 3, unpricedIds: ['8', '9'] });
   });
 
   it('adds only prices in the region currency', () => {
@@ -165,7 +165,7 @@ describe('computeWorth', () => {
   });
 
   it('is zero for an empty collection', () => {
-    expect(computeWorth([], {}, US, 'withShipping', true)).toEqual({ total: 0, currency: 'USD', pricedCount: 0, ownedCount: 0 });
+    expect(computeWorth([], {}, US, 'withShipping', true)).toEqual({ total: 0, currency: 'USD', pricedCount: 0, ownedCount: 0, unpricedIds: [] });
   });
 });
 

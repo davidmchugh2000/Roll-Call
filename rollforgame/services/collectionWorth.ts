@@ -65,6 +65,8 @@ export type Worth = {
   currency: string;
   pricedCount: number;
   ownedCount: number;
+  /** Owned ids with no price (no offer, another currency, or not looked up yet), in the order given. */
+  unpricedIds: string[];
 };
 
 /** The effective "home stores only" rule: where prices fall back to the US it can't apply (as in DealsSection). */
@@ -136,15 +138,18 @@ export function computeWorth(
   const key = variantKey(mode, effectiveLocalOnly(localOnly, region));
   let cents = 0;
   let pricedCount = 0;
+  const unpricedIds: string[] = [];
   for (const id of ownedIds) {
     const entry = entries[id];
-    if (!entry || entry.currency !== region.currency) continue;
-    const price = entry.p[key];
-    if (typeof price !== 'number' || !(price > 0)) continue;
+    const price = entry && entry.currency === region.currency ? entry.p[key] : null;
+    if (typeof price !== 'number' || !(price > 0)) {
+      unpricedIds.push(id);
+      continue;
+    }
     cents += Math.round(price * 100);
     pricedCount++;
   }
-  return { total: cents / 100, currency: region.currency, pricedCount, ownedCount: ownedIds.length };
+  return { total: cents / 100, currency: region.currency, pricedCount, ownedCount: ownedIds.length, unpricedIds };
 }
 
 // ---------------------------------------------------------------------------

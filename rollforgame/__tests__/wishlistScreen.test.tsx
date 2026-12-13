@@ -128,7 +128,7 @@ afterEach(async () => {
 
 const bggCalls = () => mockBggCalls;
 
-describe('Collection tab: wishlist heart', () => {
+describe('Collection tab: wishlist button', () => {
   it('is hidden, and nothing is fetched, while the setting is off', async () => {
     await mount(<CollectionScreen />);
     expect(byLabel('Wishlist')).toHaveLength(0);
@@ -156,7 +156,7 @@ describe('Collection tab: wishlist heart', () => {
 describe('Settings: Show wishlist', () => {
   it('is in the BGG account card, off by default, and saves', async () => {
     await mount(<SettingsScreen />);
-    expect(textOf(tree!)).toContain('Adds a heart button to the Collection tab');
+    expect(textOf(tree!)).toContain('Adds a gift button to the Collection tab');
     const toggle = byLabel('Show wishlist')[0];
     expect(toggle.props.value).toBe(false);
     await act(async () => toggle.props.onValueChange(true));
@@ -248,5 +248,53 @@ describe('Wishlist screen', () => {
     await flush();
     await flush();
     expect(textOf(tree!)).toContain('Your BGG wishlist is empty.');
+  });
+});
+
+describe('Games without a price', () => {
+  it('wishlist: a link lists the unpriced games, and a row opens its page', async () => {
+    await mount(<WishlistScreen />);
+    expect(textOf(tree!)).toContain('1 without a price');
+    expect(textOf(tree!)).not.toContain('No store BoardGamePrices checks');
+    await act(() => byLabel('See the 1 games without a price')[0].props.onPress());
+    const text = textOf(tree!);
+    expect(text).toContain('No store BoardGamePrices checks');
+    await act(() => byLabel('Carcassonne').slice(-1)[0].props.onPress());
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/game/[id]', params: { id: '822', name: 'Carcassonne' } });
+    expect(textOf(tree!)).not.toContain('No store BoardGamePrices checks');
+  });
+
+  it('wishlist: no link while prices are still loading, or when everything is priced', async () => {
+    let release: () => void = () => undefined;
+    const ready = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => new Promise((r) => (release = () => r(ready(url)))));
+    await mount(<WishlistScreen />);
+    expect(textOf(tree!)).not.toContain('without a price');
+    await act(async () => release());
+    await flush();
+    expect(textOf(tree!)).toContain('1 without a price');
+
+    await act(() => tree!.unmount());
+    mockBggBody = async () => ({ status: 200, body: WISHLIST_XML.split('\n').filter((l) => !l.includes('objectid="822"')).join('\n') });
+    await AsyncStorage.removeItem('@rfg/cache/wishlist/me');
+    fetchMock.mockImplementation(ready);
+    await mount(<WishlistScreen />);
+    expect(textOf(tree!)).toContain('2 games');
+    expect(textOf(tree!)).not.toContain('without a price');
+  });
+
+  it('collection worth: the explanation links to the unpriced games', async () => {
+    useSettingsStore.setState({ showCollectionWorth: true });
+    useCollectionStore.setState({
+      games: [game('1', { title: 'Azul' }), game('174430', { title: 'Gloomhaven' }), game('9', { title: 'Friend', source: 'friend', friendUsername: 's' })],
+    });
+    await mount(<CollectionScreen />);
+    expect(textOf(tree!)).toContain('1 of 2 priced');
+    const line = tree!.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Collection worth about') && !!n.props.onPress)[0];
+    await act(() => line.props.onPress());
+    await act(() => byLabel('See the 1 games without a price')[0].props.onPress());
+    expect(textOf(tree!)).toContain('1 without a price');
+    await act(() => byLabel('Azul').slice(-1)[0].props.onPress());
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/game/[id]', params: { id: '1', name: 'Azul' } });
   });
 });

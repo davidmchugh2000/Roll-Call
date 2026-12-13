@@ -147,7 +147,7 @@ export default function CollectionScreen() {
                 onPress={() => router.push('/wishlist')}
                 size={28}
               >
-                <Ionicons name="heart-outline" size={24} color={theme.colors.primary} />
+                <Ionicons name="gift-outline" size={24} color={theme.colors.primary} />
               </IconButton>
             )}
             <IconButton

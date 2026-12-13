@@ -1,6 +1,6 @@
 /**
  * The user's BGG wishlist, shown on its own screen (app/wishlist.tsx), opened
- * from a heart button on the Collection tab while the Settings toggle
+ * from a gift button on the Collection tab while the Settings toggle
  * `showWishlist` is on (off by default, to keep the tab quiet).
  *
  * Read only: the wishlist is kept on BGG, and this shows it. One BGG request

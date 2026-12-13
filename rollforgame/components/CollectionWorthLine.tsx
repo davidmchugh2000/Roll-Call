@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Linking, Text, TouchableOpacity, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useCollectionWorth } from '@/hooks/useCollectionWorth';
+import { useCollectionStore } from '@/stores/collectionStore';
+import { UnpricedSheet, type UnpricedGame } from '@/components/UnpricedSheet';
 import { deviceLocale } from '@/services/prices';
 import { shortPrice } from '@/services/priceMemory';
 
@@ -17,7 +20,21 @@ export const BOARDGAMEPRICES_URL = 'https://boardgameprices.com';
 export function CollectionWorthLine() {
   const state = useCollectionWorth();
   const [open, setOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
+  const router = useRouter();
+  const games = useCollectionStore((s) => s.games);
   const locale = useMemo(() => deviceLocale(), []);
+  const unpricedKey = state.status === 'ready' ? state.worth.unpricedIds.join(',') : '';
+  const unpriced = useMemo<UnpricedGame[]>(() => {
+    if (!unpricedKey) return [];
+    const byId = new Map(games.filter((g) => g.source === 'own').map((g) => [g.bggId, g]));
+    return unpricedKey
+      .split(',')
+      .map((id) => byId.get(id))
+      .filter((g): g is NonNullable<typeof g> => !!g)
+      .map((g) => ({ bggId: g.bggId, title: g.title, thumbnail: g.thumbnail }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+  }, [unpricedKey, games]);
   if (state.status === 'off') return null;
 
   const { worth } = state;
@@ -61,8 +78,27 @@ export function CollectionWorthLine() {
           >
             boardgameprices.com
           </Text>
+          {unpriced.length > 0 && (
+            <>
+              {' '}
+              <Text
+                className="text-link font-semibold"
+                accessibilityRole="button"
+                accessibilityLabel={`See the ${unpriced.length} games without a price`}
+                onPress={() => setListOpen(true)}
+              >
+                See the {unpriced.length} without a price
+              </Text>
+            </>
+          )}
         </Text>
       )}
+      <UnpricedSheet
+        visible={listOpen}
+        games={unpriced}
+        onClose={() => setListOpen(false)}
+        onOpen={(g) => router.push({ pathname: '/game/[id]', params: { id: g.bggId, name: g.title } })}
+      />
     </View>
   );
 }

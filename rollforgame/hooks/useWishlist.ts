@@ -67,16 +67,14 @@ export function useTopPrices(ids: readonly string[]): { prices: Map<string, numb
   const region = useMemo(() => deviceRegion(), []);
   const idsKey = useMemo(() => [...ids].sort().join(','), [ids]);
   const [entries, setEntries] = useState<WorthEntries>({});
-  const [pricing, setPricing] = useState(false);
+  // The ids whose pricing run has ended; pricing is "on" until it matches,
+  // so the first render after new ids doesn't count them all as unpriced.
+  const [doneKey, setDoneKey] = useState('');
 
   useEffect(() => {
     const list = idsKey ? idsKey.split(',') : [];
-    if (list.length === 0) {
-      setPricing(false);
-      return;
-    }
+    if (list.length === 0) return;
     let cancelled = false;
-    setPricing(true);
     priceCollection(
       list,
       region,
@@ -90,12 +88,12 @@ export function useTopPrices(ids: readonly string[]): { prices: Map<string, numb
       })
       .catch(() => undefined)
       .finally(() => {
-        if (!cancelled) setPricing(false);
+        if (!cancelled) setDoneKey(idsKey);
       });
     const unsubscribe = subscribeDataEpoch(() => {
       cancelled = true;
       setEntries({});
-      setPricing(false);
+      setDoneKey(idsKey);
     });
     return () => {
       cancelled = true;
@@ -114,5 +112,5 @@ export function useTopPrices(ids: readonly string[]): { prices: Map<string, numb
     return out;
   }, [entries, mode, localOnly, region]);
 
-  return { prices, currency: region.currency, pricing };
+  return { prices, currency: region.currency, pricing: idsKey !== '' && doneKey !== idsKey };
 }
