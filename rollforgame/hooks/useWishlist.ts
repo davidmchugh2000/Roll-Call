@@ -95,6 +95,7 @@ export function useTopPrices(ids: readonly string[]): { prices: Map<string, numb
     const unsubscribe = subscribeDataEpoch(() => {
       cancelled = true;
       setEntries({});
+      setPricing(false);
     });
     return () => {
       cancelled = true;

@@ -208,7 +208,15 @@ async function loadEntries(region: Region): Promise<WorthEntries> {
 async function saveEntries(region: Region, entries: WorthEntries, gen: number, epoch: number): Promise<void> {
   // Deleted (or reset) while this ran: save nothing.
   if (gen !== generation || !isCurrentEpoch(epoch)) return;
-  const capped = capWorthEntries(entries);
+  // Two runs can go at once (Collection worth and the wishlist): merge with
+  // what the other saved, newest price per game, so neither drops the other's.
+  const merged: WorthEntries = { ...entries };
+  if (memory && memory.region === regionKey(region)) {
+    for (const [id, e] of Object.entries(memory.entries)) {
+      if (!merged[id] || merged[id].at < e.at) merged[id] = e;
+    }
+  }
+  const capped = capWorthEntries(merged);
   memory = { region: regionKey(region), entries: capped };
   try {
     await AsyncStorage.setItem(WORTH_CACHE_KEY, JSON.stringify({ v: 1, region: regionKey(region), entries: capped }));

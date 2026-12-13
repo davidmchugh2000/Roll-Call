@@ -163,3 +163,28 @@ describe('getWishlist', () => {
     expect(await AsyncStorage.getItem('@rfg/cache/wishlist/alice')).toBeNull();
   });
 });
+
+describe('shared price cache', () => {
+  it('two pricing runs at once keep each other’s prices', async () => {
+    const { priceCollection, resetCollectionWorthCache, WORTH_CACHE_KEY } = require('@/services/collectionWorth');
+    const { regionForCountry } = require('@/services/prices');
+    await AsyncStorage.clear();
+    resetCollectionWorthCache();
+    const region = regionForCountry('US');
+    const info = (id: string) => ({ bggId: id, currency: 'USD', items: [] });
+    let releaseA: () => void = () => undefined;
+    const a = priceCollection(['1'], region, () => undefined, () => false, {
+      peek: async () => null,
+      fetchBatch: () => new Promise((r) => (releaseA = () => r(new Map([['1', info('1')]])))),
+    });
+    const b = priceCollection(['2'], region, () => undefined, () => false, {
+      peek: async () => null,
+      fetchBatch: async () => new Map([['2', info('2')]]),
+    });
+    await b;
+    releaseA();
+    await a;
+    const saved = JSON.parse((await AsyncStorage.getItem(WORTH_CACHE_KEY))!);
+    expect(Object.keys(saved.entries).sort()).toEqual(['1', '2']);
+  });
+});
