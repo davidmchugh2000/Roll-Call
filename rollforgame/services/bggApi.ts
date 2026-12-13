@@ -183,6 +183,17 @@ export async function fetchExpansions(username: string, options: CollectionFetch
   return parseCollection(xml).filter((item) => item.own);
 }
 
+/**
+ * The user's BGG wishlist: base games and expansions, any priority. No
+ * stats (the list shows title, year and picture; the game page fetches the
+ * rest). The wishlist check below is a guard, as own is above.
+ */
+export async function fetchWishlistItems(username: string, options: CollectionFetchOptions = {}): Promise<BGGCollectionItem[]> {
+  const url = `${BASE_URL}/collection?username=${encodeURIComponent(username)}&wishlist=1`;
+  const xml = await fetchWithRetry(url, { onQueued: options.onQueued });
+  return parseCollection(xml).filter((item) => item.wishlist);
+}
+
 /** onProgress(done, total) runs after each batch of 20 ids, failed or not. */
 export async function fetchThingDetails(
   ids: string[],

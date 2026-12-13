@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { complexityLabel } from '@/services/xmlParser';
@@ -57,6 +58,7 @@ export default function CollectionScreen() {
   const router = useRouter();
   const bggUsername = useSettingsStore((s) => s.bggUsername);
   const showWorth = useSettingsStore((s) => s.showCollectionWorth);
+  const showWishlist = useSettingsStore((s) => s.showWishlist);
   const games = useCollectionStore((s) => s.games);
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
@@ -138,6 +140,16 @@ export default function CollectionScreen() {
         <View className="flex-row items-center justify-between mb-1">
           <Heading className="text-textPrimary text-2xl">Collection</Heading>
           <View className="flex-row items-center" style={{ gap: 12 }}>
+            {showWishlist && !!bggUsername && (
+              <IconButton
+                accessibilityLabel="Wishlist"
+                accessibilityHint="Opens your BGG wishlist"
+                onPress={() => router.push('/wishlist')}
+                size={28}
+              >
+                <Ionicons name="heart-outline" size={24} color={theme.colors.primary} />
+              </IconButton>
+            )}
             <IconButton
               accessibilityLabel="Add a custom game"
               onPress={() => setShowAddModal(true)}

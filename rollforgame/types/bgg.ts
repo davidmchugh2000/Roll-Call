@@ -55,6 +55,10 @@ export type BGGCollectionItem = {
   maxplaytime: string;
   averageweight: string;
   own: boolean;
+  /** On the user's BGG wishlist (status wishlist="1"). */
+  wishlist?: boolean;
+  /** BGG wishlist priority, 1 (Must have) to 5 (Don't buy this); 0 when not on the wishlist. */
+  wishlistpriority?: number;
   /** The owner's rating, "N/A" when unrated (collection stats=1). */
   rating?: string;
   /** BGG average rating (collection stats=1). */

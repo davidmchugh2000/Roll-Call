@@ -60,6 +60,8 @@ export function parseCollection(xml: string): BGGCollectionItem[] {
       '0'
     ),
     own: item.status?._own === '1' || item.status?._own === 1,
+    wishlist: item.status?._wishlist === '1' || item.status?._wishlist === 1,
+    wishlistpriority: Number.parseInt(String(item.status?._wishlistpriority ?? '0'), 10) || 0,
     rating: String(item.stats?.rating?._value ?? 'N/A'),
     average: String(item.stats?.rating?.average?._value ?? ''),
     };

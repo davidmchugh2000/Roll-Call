@@ -44,6 +44,8 @@ export default function SettingsScreen() {
   const setDealsLocalOnly = useSettingsStore((s) => s.setDealsLocalOnly);
   const showCollectionWorth = useSettingsStore((s) => s.showCollectionWorth);
   const setShowCollectionWorth = useSettingsStore((s) => s.setShowCollectionWorth);
+  const showWishlist = useSettingsStore((s) => s.showWishlist);
+  const setShowWishlist = useSettingsStore((s) => s.setShowWishlist);
 
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
@@ -152,6 +154,19 @@ export default function SettingsScreen() {
             {fetchStatus === 'error' && errorMessage ? (
               <Text className="text-danger text-xs mt-1 font-mono">{errorMessage}</Text>
             ) : null}
+            <View className="flex-row items-center justify-between mt-4 pt-4 border-t border-border">
+              <View className="flex-1 pr-3">
+                <Text className="text-textPrimary font-semibold">Show wishlist</Text>
+                <Text className="text-textMuted text-xs mt-0.5">
+                  Adds a heart button to the Collection tab that opens your BGG wishlist.
+                </Text>
+              </View>
+              <Toggle
+                value={showWishlist}
+                onValueChange={() => setShowWishlist(!showWishlist)}
+                accessibilityLabel="Show wishlist"
+              />
+            </View>
           </View>
 
           {/* Roll settings */}

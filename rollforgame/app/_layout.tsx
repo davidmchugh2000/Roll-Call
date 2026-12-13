@@ -131,6 +131,7 @@ export default function RootLayout() {
           options={{ presentation: 'modal', headerShown: false }}
         />
         <Stack.Screen name="friend/[name]" options={{ presentation: 'modal', headerShown: false }} />
+        <Stack.Screen name="wishlist" options={{ headerShown: false }} />
       </Stack>
     </ThemeRoot>
   );
