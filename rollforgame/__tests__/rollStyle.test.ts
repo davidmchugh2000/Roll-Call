@@ -174,7 +174,7 @@ describe('roll styles (B4)', () => {
 describe('ratings from the collection (B4)', () => {
   it('reads your rating and the BGG average from collection stats', () => {
     const xml = `<items><item objecttype="thing" objectid="13" subtype="boardgame"><name sortindex="1">Catan</name>
-      <stats minplayers="3" maxplayers="4"><rating value="8.5"><average value="7.1"/><averageweight value="2.3"/></rating></stats>
+      <stats minplayers="3" maxplayers="4"><rating value="8.5"><usersrated value="1234"/><average value="7.1"/><averageweight value="2.3"/></rating></stats>
       <status own="1"/></item>
       <item objecttype="thing" objectid="14" subtype="boardgame"><name sortindex="1">Azul</name>
       <stats><rating value="N/A"><average value="7.8"/></rating></stats><status own="1"/></item></items>`;
@@ -182,10 +182,12 @@ describe('ratings from the collection (B4)', () => {
     expect(parseRating(catan.rating)).toBe(8.5);
     expect(parseRating(catan.average)).toBe(7.1);
     expect(parseRating(azul.rating)).toBeUndefined();
+    expect(catan.usersrated).toBe("1234");
     expect(parseRating('0')).toBeUndefined();
-    const [entry] = mergeCollectionWithDetails([colItem('13', { rating: '8.5', average: '7.1' })], [thingItem('13')], 'own');
+    const [entry] = mergeCollectionWithDetails([colItem("13", { rating: "8.5", average: "7.1", usersrated: "1234" })], [thingItem('13')], 'own');
     expect(entry.userRating).toBe(8.5);
     expect(entry.bggRating).toBe(7.1);
+    expect(entry.bggRatingCount).toBe(1234);
   });
 });
 

@@ -1,4 +1,4 @@
-import { BAR_DOWN, BAR_UP, MAX_COLUMNS, MIN_SEGMENT, countState, formatBestList, playerCountCard } from '@/services/playerCounts';
+import { BAR_DOWN, BAR_UP, MAX_COLUMNS, MIN_SEGMENT, columnDetail, countState, formatBestList, percentSplit, playerCountCard } from '@/services/playerCounts';
 import type { PlayerPollEntry } from '@/types/bgg';
 
 const p = (numPlayers: string, best: number, recommended: number, notRecommended: number): PlayerPollEntry => ({
@@ -179,5 +179,59 @@ describe('playerCountCard without a poll', () => {
     expect(playerCountCard({ minPlayers: 0, maxPlayers: 0 })).toBeNull();
     expect(playerCountCard({ minPlayers: 0, maxPlayers: 0, poll: [], bestWith: [], recommendedWith: [] })).toBeNull();
     expect(playerCountCard({ minPlayers: 0, maxPlayers: 0, poll: [p('3', 1, 0, 0)] })).toBeNull();
+  });
+});
+
+describe('column detail (tap a bar)', () => {
+  const poll: PlayerPollEntry[] = [
+    { numPlayers: '3', best: 255, recommended: 124, notRecommended: 33 },
+    { numPlayers: '4', best: 1, recommended: 1, notRecommended: 0 },
+  ];
+  const cols = playerCountCard({ minPlayers: 2, maxPlayers: 4, poll })!.columns;
+  const col = (l: string) => cols.find((c) => c.label === l)!;
+
+  it('carries raw votes on poll columns, none for counts outside the poll', () => {
+    expect(col('3').votes).toEqual({ best: 255, recommended: 124, notRecommended: 33, total: 412 });
+    expect(col('2').votes).toBeUndefined();
+  });
+
+  it('gives whole percentages summing to 100, the vote count and the label', () => {
+    const d = columnDetail(col('3'), 'poll');
+    expect(d.label).toBe('3 players');
+    expect(d.votesText).toBe('412 votes');
+    expect(d.percents).toEqual({ best: 62, recommended: 30, notRecommended: 8 });
+    expect(d.few).toBe(false);
+    expect(d.accessibilityLabel).toBe('3 players: best 62 percent, recommended 30 percent, not recommended 8 percent, 412 votes');
+  });
+
+  it('flags few votes and says "1 vote"', () => {
+    const one = columnDetail({ ...col('4'), votes: { best: 1, recommended: 0, notRecommended: 0, total: 1 } }, 'poll');
+    expect(one.votesText).toBe('1 vote');
+    expect(one.few).toBe(true);
+    expect(columnDetail(col('4'), 'poll').few).toBe(true);
+  });
+
+  it('says so when a count has no votes, and reads singular and N+ labels', () => {
+    expect(columnDetail(col('2'), 'poll').note).toBe('No votes for 2 players');
+    expect(columnDetail({ ...col('2'), label: '1' }, 'poll').label).toBe('1 player');
+    expect(columnDetail({ ...col('2'), label: '8+' }, 'poll').label).toBe('8+ players');
+  });
+
+  it('keeps the draft of the N+ column votes', () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ numPlayers: String(i + 1), best: 10, recommended: 0, notRecommended: 0 }));
+    const plus = playerCountCard({ minPlayers: 1, maxPlayers: 12, poll: many })!.columns.find((c) => c.label.endsWith('+'))!;
+    expect(plus.votes?.total).toBe(10);
+  });
+
+  it('in lists mode explains there are no vote counts; thin gets nothing', () => {
+    const lc = playerCountCard({ minPlayers: 2, maxPlayers: 4, bestWith: ['3'], recommendedWith: ['4'] })!.columns;
+    expect(columnDetail(lc[1], 'lists').note).toBe("Best with 3 players (from BGG's summary; no vote counts)");
+    expect(columnDetail(lc[0], 'lists').note).toBe('');
+  });
+
+  it('percentSplit uses largest remainder', () => {
+    expect(percentSplit([1, 1, 1])).toEqual([34, 33, 33]);
+    expect(percentSplit([0, 0, 0])).toEqual([0, 0, 0]);
+    expect(percentSplit([5, 0, 0])).toEqual([100, 0, 0]);
   });
 });

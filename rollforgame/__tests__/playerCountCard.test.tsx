@@ -89,9 +89,9 @@ describe('PlayerCountCard', () => {
     expect(styleOf(tree, 'count-col-4-best').opacity).toBe(1);
   });
 
-  it('reads one summary for the whole card', () => {
+  it('reads one summary on the title row', () => {
     const tree = render(<PlayerCountCard minPlayers={2} maxPlayers={7} poll={codenames} />);
-    const [card] = host(tree, (p) => p.testID === 'player-count-card');
+    const [card] = host(tree, (p) => p.testID === 'player-count-summary');
     expect(card.props.accessible).toBe(true);
     expect(card.props.accessibilityLabel).toBe('2 to 7 players. Best with 4 or 6. Recommended with 4 to 6. Not recommended with 2 to 3.');
   });
@@ -156,3 +156,43 @@ describe('vote bar colors', () => {
   });
 });
 
+
+describe('PlayerCountCard tap detail', () => {
+  const press = (tree: ReactTestRenderer, id: string) =>
+    act(() => {
+      tree.root.findAll((n) => n.props.testID === id && typeof n.props.onPress === 'function')[0].props.onPress();
+    });
+  const poll = [{ numPlayers: '3', best: 255, recommended: 124, notRecommended: 33 }, ...codenames.slice(2, 4)];
+
+  it('swaps the legend for percentages and votes, and back on a second tap', () => {
+    const tree = render(<PlayerCountCard minPlayers={3} maxPlayers={5} poll={poll} />);
+    expect(textOf(tree)).toContain('Not recommended (below the line)');
+    press(tree, 'count-col-3-best');
+    const t = textOf(tree);
+    expect(t).toContain('3 players · 412 votes');
+    expect(t).toContain('Best 62%');
+    expect(t).toContain('Recommended 30%');
+    expect(t).toContain('Not rec. 8%');
+    expect(t).not.toContain('Not recommended (below the line)');
+    expect(host(tree, (p) => p.testID === 'count-col-3-best')[0].props.accessibilityState).toEqual({ selected: true });
+    press(tree, 'count-col-3-best');
+    expect(textOf(tree)).toContain('Not recommended (below the line)');
+    expect(textOf(tree)).not.toContain('412 votes');
+  });
+
+  it('switches between columns and labels them for screen readers', () => {
+    const tree = render(<PlayerCountCard minPlayers={3} maxPlayers={5} poll={poll} />);
+    press(tree, 'count-col-3-best');
+    press(tree, 'count-col-4-best');
+    expect(textOf(tree)).toContain('4 players');
+    expect(textOf(tree)).not.toContain('412 votes');
+    expect(host(tree, (p) => p.testID === 'count-col-3-best')[0].props.accessibilityLabel).toContain('3 players: best 62 percent');
+  });
+
+  it('says too few to judge for a thin column', () => {
+    const tree = render(<PlayerCountCard minPlayers={2} maxPlayers={7} poll={codenames} />);
+    press(tree, 'count-col-7-thin');
+    expect(textOf(tree)).toContain('3 votes');
+    expect(textOf(tree)).toContain('too few to judge');
+  });
+});

@@ -186,7 +186,7 @@ describe('game page for a searched game', () => {
 
   it('shows one player count card of vote bars from the raw poll', async () => {
     const tree = await render();
-    const card = tree.root.findAll((n) => n.props.testID === 'player-count-card')[0];
+    const card = tree.root.findAll((n) => n.props.testID === 'player-count-summary')[0];
     expect(card.props.accessibilityLabel).toBe('3 to 4 players. Best with 4. Recommended with 3 to 4.');
     const cols = [
       ...new Set(
@@ -204,7 +204,7 @@ describe('game page for a searched game', () => {
     const tree = await render();
     expect(textOf(tree)).toContain('Players · 2–6Best 4');
     expect(textOf(tree)).not.toContain('Not recommended');
-    const card = tree.root.findAll((n) => n.props.testID === 'player-count-card')[0];
+    const card = tree.root.findAll((n) => n.props.testID === 'player-count-summary')[0];
     expect(card.props.accessibilityLabel).toBe('2 to 6 players. Best with 4. Recommended with 3 to 5.');
   });
 
@@ -479,6 +479,33 @@ describe('rating and rank pills', () => {
     expect(t).toContain('★ 7.1');
     expect(t).toContain('BGG rank #');
     expect(t.indexOf('★ 7.1')).toBeLessThan(t.indexOf('BGG rank #'));
+  });
+});
+
+describe('rating count on the pill', () => {
+  const press = (tree: ReactTestRenderer) =>
+    act(() => {
+      tree.root.findAll((n) => n.props.testID === 'rating-pill' && typeof n.props.onPress === 'function')[0].props.onPress();
+    });
+
+  it('shows the count up front when it is small', async () => {
+    await act(async () => {
+      useCollectionStore.setState({ games: [game('13', { title: 'Catan', bggRating: 9.5, bggRatingCount: 2 })], gamePrefs: {} });
+    });
+    const tree = await render();
+    expect(textOf(tree)).toContain('★ 9.5 · 2 ratings');
+  });
+
+  it('reveals a big count on tap and hides it on a second tap', async () => {
+    await act(async () => {
+      useCollectionStore.setState({ games: [game('13', { title: 'Catan', bggRating: 7.1, bggRatingCount: 120000 })], gamePrefs: {} });
+    });
+    const tree = await render();
+    expect(textOf(tree)).not.toContain('ratings');
+    press(tree);
+    expect(textOf(tree)).toContain(`★ 7.1 · ${(120000).toLocaleString()} ratings`);
+    press(tree);
+    expect(textOf(tree)).not.toContain('ratings');
   });
 });
 

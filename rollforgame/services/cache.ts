@@ -94,6 +94,7 @@ type StoredRow = {
   m?: string[];
   ur?: number;
   br?: number;
+  bc?: number;
   off?: 1;
   s?: GameEntry['source'];
   f?: string;
@@ -118,6 +119,7 @@ export function encodeRow(g: GameEntry): StoredRow {
   if (g.mechanisms !== undefined) r.m = g.mechanisms;
   if (g.userRating !== undefined) r.ur = g.userRating;
   if (g.bggRating !== undefined) r.br = g.bggRating;
+  if (g.bggRatingCount !== undefined) r.bc = g.bggRatingCount;
   if (!g.enabled) r.off = 1;
   if (g.source !== 'own') r.s = g.source;
   if (g.friendUsername !== undefined) r.f = g.friendUsername;
@@ -159,6 +161,7 @@ export function decodeRow(raw: unknown, description = ''): GameEntry | null {
   if (r.m !== undefined) g.mechanisms = r.m;
   if (r.ur !== undefined) g.userRating = r.ur;
   if (r.br !== undefined) g.bggRating = r.br;
+  if (r.bc !== undefined) g.bggRatingCount = r.bc;
   if (r.f !== undefined) g.friendUsername = r.f;
   return g;
 }

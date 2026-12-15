@@ -36,6 +36,8 @@ export type CountColumn = {
   bestUp: number;
   goodUp: number;
   noDown: number;
+  /** Raw poll votes (poll mode only; undefined for counts the poll doesn't list). */
+  votes?: { best: number; recommended: number; notRecommended: number; total: number };
 };
 
 /**
@@ -224,7 +226,10 @@ function pollColumns(drafts: Draft[]): CountColumn[] {
   const maxNo = Math.max(0, ...drafts.map((d) => (d.votes ? votes(d.votes.notRecommended) : 0)));
   const scale = Math.min(maxYes > 0 ? BAR_UP / maxYes : Infinity, maxNo > 0 ? BAR_DOWN / maxNo : Infinity);
   return drafts.map((d) => {
-    if (!d.votes || !Number.isFinite(scale)) return { label: d.label, state: d.state, bestUp: 0, goodUp: 0, noDown: 0 };
+    const raw = d.votes
+      ? { best: votes(d.votes.best), recommended: votes(d.votes.recommended), notRecommended: votes(d.votes.notRecommended), total: total(d.votes) }
+      : undefined;
+    if (!d.votes || !Number.isFinite(scale)) return { label: d.label, state: d.state, bestUp: 0, goodUp: 0, noDown: 0, votes: raw };
     let bestUp = height(votes(d.votes.best), scale);
     let goodUp = height(votes(d.votes.recommended), scale);
     // Both voted: keep each segment at least MIN_SEGMENT tall, taking the
@@ -242,8 +247,69 @@ function pollColumns(drafts: Draft[]): CountColumn[] {
       bestUp,
       goodUp,
       noDown: height(votes(d.votes.notRecommended), scale),
+      votes: raw,
     };
   });
+}
+
+/** Whole-number percentages that add up to 100 (largest remainder); zeros when there are no votes. */
+export function percentSplit(parts: number[]): number[] {
+  const sum = parts.reduce((a, b) => a + b, 0);
+  if (sum <= 0) return parts.map(() => 0);
+  const exact = parts.map((p) => (p / sum) * 100);
+  const out = exact.map(Math.floor);
+  let left = 100 - out.reduce((a, b) => a + b, 0);
+  const order = exact.map((e, i) => ({ i, r: e - Math.floor(e) })).sort((a, b) => b.r - a.r || a.i - b.i);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    out[i]++;
+    left--;
+  }
+  return out;
+}
+
+/** The text pieces for a tapped column's detail line. */
+export type ColumnDetail = {
+  /** "3 players", "1 player", "8+ players". */
+  label: string;
+  /** "412 votes" / "1 vote"; '' when there is no vote data. */
+  votesText: string;
+  /** Whole-number percentages (sum 100) in poll mode with votes; null otherwise. */
+  percents: { best: number; recommended: number; notRecommended: number } | null;
+  /** Fewer than MIN_VOTES votes: too few to judge. */
+  few: boolean;
+  /** One plain sentence when there are no percentages to show; '' when percents is set. */
+  note: string;
+  /** Spoken version for screen readers. */
+  accessibilityLabel: string;
+};
+
+export function columnDetail(col: CountColumn, mode: PlayerCountMode): ColumnDetail {
+  const plural = col.label === '1' ? 'player' : 'players';
+  const label = `${col.label} ${plural}`;
+  if (mode === 'lists') {
+    const note =
+      col.state === 'best' ? `Best with ${label} (from BGG's summary; no vote counts)`
+      : col.state === 'good' ? `Recommended with ${label} (from BGG's summary; no vote counts)`
+      : '';
+    return { label, votesText: '', percents: null, few: false, note, accessibilityLabel: note ? `${note}.` : label };
+  }
+  const v = col.votes;
+  if (mode !== 'poll' || !v || v.total <= 0) {
+    const note = `No votes for ${label}`;
+    return { label, votesText: '', percents: null, few: false, note, accessibilityLabel: `${note}.` };
+  }
+  const [best, recommended, notRecommended] = percentSplit([v.best, v.recommended, v.notRecommended]);
+  const votesText = `${v.total.toLocaleString()} ${v.total === 1 ? 'vote' : 'votes'}`;
+  const few = v.total < MIN_VOTES;
+  return {
+    label,
+    votesText,
+    percents: { best, recommended, notRecommended },
+    few,
+    note: '',
+    accessibilityLabel: `${label}: best ${best} percent, recommended ${recommended} percent, not recommended ${notRecommended} percent, ${votesText}${few ? ', too few to judge' : ''}`,
+  };
 }
 
 /** Without vote counts: best is a full solid bar, good a full outline, the rest nothing. */

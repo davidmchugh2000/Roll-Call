@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Linking, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Image, Linking, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -124,6 +124,8 @@ export default function GameScreen() {
   const image = details?.image || local?.image || '';
   // BGG's average rating: the synced copy's, else the fetched details'.
   const rating = formatRating(local?.bggRating ?? details?.rating);
+  // The count comes from the same source as the rating shown.
+  const ratingCount = local?.bggRating !== undefined ? local.bggRatingCount : details?.ratingCount;
   const minPlayers = details ? details.minPlayers : local?.minPlayers ?? 0;
   const maxPlayers = details ? details.maxPlayers : local?.maxPlayers ?? 0;
   const minPlaytime = details ? details.minPlaytime : local?.minPlaytime ?? 0;
@@ -248,7 +250,7 @@ export default function GameScreen() {
           <Heading className="text-textPrimary text-2xl mb-0.5">{name}</Heading>
           <View className="flex-row flex-wrap items-center mb-4" style={{ gap: 8 }}>
             {year !== 0 && <Text className="text-textMuted text-sm">{year < 0 ? `${-year} BC` : year}</Text>}
-            {rating && <Pill text={`★ ${rating}`} label={`BGG rating ${rating} out of 10`} />}
+            {rating && <RatingPill key={id} rating={rating} count={ratingCount} />}
             {indexed && <Pill text={`BGG rank #${indexed.rank.toLocaleString()}`} />}
             {isExpansion && <Pill text="Expansion" />}
             {isCustom && <Pill text="Custom game" />}
@@ -269,6 +271,7 @@ export default function GameScreen() {
           {hasFacts && (
             <View className="mb-5">
               <PlayerCountCard
+                key={id}
                 minPlayers={minPlayers}
                 maxPlayers={maxPlayers}
                 poll={poll.raw}
@@ -412,6 +415,29 @@ export default function GameScreen() {
         />
       )}
     </SafeAreaView>
+  );
+}
+
+/** Below this many BGG ratings the average is shaky. A guess, not a statistic. */
+export const LOW_RATING_COUNT = 30;
+
+/** "★ 9.5": tap to see how many ratings; always shown (and faded) when there are few. */
+function RatingPill({ rating, count }: { rating: string; count?: number }) {
+  const [open, setOpen] = useState(false);
+  if (!count) return <Pill text={`★ ${rating}`} label={`BGG rating ${rating} out of 10`} />;
+  const few = count < LOW_RATING_COUNT;
+  const counted = `${count.toLocaleString()} ${count === 1 ? 'rating' : 'ratings'}`;
+  return (
+    <Pressable
+      onPress={() => setOpen((o) => !o)}
+      accessibilityRole="button"
+      accessibilityLabel={`BGG rating ${rating} out of 10 from ${counted}`}
+      testID="rating-pill"
+      className="bg-surfaceAlt rounded-full px-2.5 py-0.5"
+      style={{ opacity: few ? 0.6 : 1 }}
+    >
+      <Text className="text-textSecondary text-xs font-semibold">{open || few ? `★ ${rating} · ${counted}` : `★ ${rating}`}</Text>
+    </Pressable>
   );
 }
 

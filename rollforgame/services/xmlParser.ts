@@ -64,6 +64,7 @@ export function parseCollection(xml: string): BGGCollectionItem[] {
     wishlistpriority: Number.parseInt(String(item.status?._wishlistpriority ?? '0'), 10) || 0,
     rating: String(item.stats?.rating?._value ?? 'N/A'),
     average: String(item.stats?.rating?.average?._value ?? ''),
+    usersrated: String(item.stats?.rating?.usersrated?._value ?? ''),
     };
   });
 }
@@ -72,6 +73,12 @@ export function parseCollection(xml: string): BGGCollectionItem[] {
 export function parseRating(v: string | undefined): number | undefined {
   const n = parseFloat(v ?? '');
   return Number.isFinite(n) && n >= 1 && n <= 10 ? n : undefined;
+}
+
+/** A count of BGG ratings; undefined when missing or zero. */
+export function parseRatingCount(v: string | undefined): number | undefined {
+  const n = parseInt(v ?? '', 10);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
 /** A BGG rating for display, one decimal: 7.86 -> "7.9". Null when there is none. */

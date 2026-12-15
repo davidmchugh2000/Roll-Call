@@ -37,6 +37,8 @@ export type GameEntry = {
   userRating?: number;
   /** BGG's average rating (1-10), when known. */
   bggRating?: number;
+  /** How many people rated it on BGG (the sample behind bggRating). */
+  bggRatingCount?: number;
   enabled: boolean;
   source: GameSource;
   friendUsername?: string;
@@ -63,6 +65,8 @@ export type BGGCollectionItem = {
   rating?: string;
   /** BGG average rating (collection stats=1). */
   average?: string;
+  /** How many people rated it on BGG (collection stats=1). */
+  usersrated?: string;
 };
 
 export type BGGThingItem = {

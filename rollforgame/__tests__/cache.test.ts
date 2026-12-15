@@ -52,7 +52,7 @@ describe('chunked collection storage (H3)', () => {
   it('round-trips every field through the compact row (review M3)', async () => {
     const full = game('7', {
       thumbnail: 't', image: 'i', isExpansion: true, parentGameId: '1', parentGameTitle: 'Base',
-      expansionIds: ['8'], mechanisms: ['Dice Rolling'], userRating: 8, bggRating: 7.5, enabled: false,
+      expansionIds: ['8'], mechanisms: ['Dice Rolling'], userRating: 8, bggRating: 7.5, bggRatingCount: 1234, enabled: false,
       source: 'friend', friendUsername: 'Bob', complexityLabel: 'Heavy', averageWeight: 4.2,
       playerPollData: [{ numPlayers: '4+', best: 1, recommended: 2, notRecommended: 3 }],
     });

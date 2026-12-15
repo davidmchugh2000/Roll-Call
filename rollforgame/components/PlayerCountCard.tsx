@@ -1,5 +1,6 @@
-import { Text, View, type TextStyle, type ViewStyle } from 'react-native';
-import { BAR_DOWN, BAR_UP, playerCountCard, type CountColumn, type PlayerCountInput } from '@/services/playerCounts';
+import { useState } from 'react';
+import { Pressable, Text, View, type TextStyle, type ViewStyle } from 'react-native';
+import { BAR_DOWN, BAR_UP, columnDetail, playerCountCard, type CountColumn, type PlayerCountMode, type PlayerCountInput } from '@/services/playerCounts';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { voteBarColors, type Theme } from '@/theme/themes';
 import { cardShape } from '@/components/Themed';
@@ -14,27 +15,35 @@ const BAR_WIDTH = 20;
  * recommended a lighter shade of the theme's primary, best a darker one), not-recommended votes hang below it in the theme's
  * danger color. Best counts get a tinted column and a bold number,
  * not-recommended ones a struck-through number, thin polls are faded.
- * Without a poll (custom games) it is just the title line. One summary is
- * read out for the whole card.
+ * Without a poll (custom games) it is just the title line. Touching a column
+ * selects it and swaps the legend for its vote detail (percentages, vote
+ * count); touching it again puts the legend back. The summary is read out on
+ * the title row.
  */
 export function PlayerCountCard(props: PlayerCountInput) {
   const theme = useAppTheme();
   const c = theme.colors;
+  const [selected, setSelected] = useState<string | null>(null);
   const model = playerCountCard(props);
   if (!model) return null;
   const bars = model.mode !== 'none';
   // Old cached details only know best/good: no votes below the line to draw.
   const down = model.mode === 'poll' ? BAR_DOWN : 0;
+  const picked = model.columns.find((col) => col.label === selected);
 
   return (
     <View
       className="bg-surface border-border px-3 py-2.5 mb-2"
       style={cardShape(theme)}
-      accessible
-      accessibilityLabel={model.accessibilityLabel}
       testID="player-count-card"
     >
-      <View className="flex-row items-baseline justify-between" style={{ gap: 8 }}>
+      <View
+        className="flex-row items-baseline justify-between"
+        style={{ gap: 8 }}
+        accessible
+        accessibilityLabel={model.accessibilityLabel}
+        testID="player-count-summary"
+      >
         <Text className="text-textMuted text-xs">{model.title}</Text>
         {model.bestText !== '' && <Text className="text-link text-sm font-semibold">{model.bestText}</Text>}
       </View>
@@ -42,16 +51,28 @@ export function PlayerCountCard(props: PlayerCountInput) {
         <>
           <View className="flex-row mt-2" style={{ gap: 4 }}>
             {model.columns.map((col) => (
-              <Column key={col.label} col={col} theme={theme} down={down} />
+              <Column
+                key={col.label}
+                col={col}
+                theme={theme}
+                down={down}
+                mode={model.mode}
+                selected={col === picked}
+                onPress={() => setSelected(col === picked ? null : col.label)}
+              />
             ))}
           </View>
-          <View className="flex-row flex-wrap items-center mt-2" style={{ columnGap: 12, rowGap: 2 }}>
-            <Swatch label="Best" theme={theme} style={{ backgroundColor: voteBarColors(theme).best }} />
-            <Swatch label="Good" theme={theme} style={goodStyle(theme)} />
-            {model.mode === 'poll' && (
-              <Swatch label="Not recommended (below the line)" theme={theme} style={{ backgroundColor: c.danger }} />
-            )}
-          </View>
+          {picked ? (
+            <Detail col={picked} mode={model.mode} theme={theme} />
+          ) : (
+            <View className="flex-row flex-wrap items-center mt-2" style={{ columnGap: 12, rowGap: 2 }}>
+              <Swatch label="Best" theme={theme} style={{ backgroundColor: voteBarColors(theme).best }} />
+              <Swatch label="Good" theme={theme} style={goodStyle(theme)} />
+              {model.mode === 'poll' && (
+                <Swatch label="Not recommended (below the line)" theme={theme} style={{ backgroundColor: c.danger }} />
+              )}
+            </View>
+          )}
         </>
       )}
     </View>
@@ -64,7 +85,43 @@ function goodStyle(theme: Theme): ViewStyle {
   return goodEdge ? { backgroundColor: good, borderWidth: 1, borderColor: goodEdge } : { backgroundColor: good };
 }
 
-function Column({ col, theme, down }: { col: CountColumn; theme: Theme; down: number }) {
+/** The tapped column's vote detail, shown in place of the legend. */
+function Detail({ col, mode, theme }: { col: CountColumn; mode: PlayerCountMode; theme: Theme }) {
+  const d = columnDetail(col, mode);
+  const c = theme.colors;
+  const { best, good } = voteBarColors(theme);
+  return (
+    <View className="mt-2" testID="count-detail">
+      <Text style={{ fontSize: 13, color: c.textPrimary, fontWeight: '600' }}>
+        {d.note && !d.percents ? d.note : [d.label, d.votesText].filter(Boolean).join(' · ')}
+        {d.few && <Text style={{ color: c.textMuted, fontWeight: '400' }}> · too few to judge</Text>}
+      </Text>
+      {d.percents && (
+        <View className="flex-row flex-wrap items-center mt-1" style={{ columnGap: 12, rowGap: 2 }}>
+          <Swatch label={`Best ${d.percents.best}%`} theme={theme} style={{ backgroundColor: best }} />
+          <Swatch label={`Recommended ${d.percents.recommended}%`} theme={theme} style={goodStyle(theme)} />
+          <Swatch label={`Not rec. ${d.percents.notRecommended}%`} theme={theme} style={{ backgroundColor: c.danger }} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+function Column({
+  col,
+  theme,
+  down,
+  mode,
+  selected,
+  onPress,
+}: {
+  col: CountColumn;
+  theme: Theme;
+  down: number;
+  mode: PlayerCountMode;
+  selected: boolean;
+  onPress: () => void;
+}) {
   const c = theme.colors;
   const best = col.state === 'best';
   const label: TextStyle =
@@ -76,8 +133,12 @@ function Column({ col, theme, down }: { col: CountColumn; theme: Theme; down: nu
           ? { color: c.textMuted, fontWeight: '400', textDecorationLine: 'line-through' }
           : { color: c.textMuted, fontWeight: '400' };
   return (
-    <View
+    <Pressable
       testID={`count-col-${col.label}-${col.state}`}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={columnDetail(col, mode).accessibilityLabel}
+      accessibilityState={{ selected }}
       style={{
         flex: 1,
         maxWidth: 38,
@@ -85,6 +146,8 @@ function Column({ col, theme, down }: { col: CountColumn; theme: Theme; down: nu
         borderRadius: 10,
         alignItems: 'center',
         backgroundColor: best ? c.surfaceAlt : 'transparent',
+        borderWidth: 1.5,
+        borderColor: selected ? c.link : 'transparent',
         opacity: col.state === 'thin' ? 0.45 : 1,
       }}
     >
@@ -127,7 +190,7 @@ function Column({ col, theme, down }: { col: CountColumn; theme: Theme; down: nu
       <Text testID={`count-label-${col.label}`} style={{ marginTop: 4, fontSize: 13, ...label }}>
         {col.label}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 

@@ -1,5 +1,5 @@
 import { XMLParser } from 'fast-xml-parser';
-import { parseCollection, parseThings, complexityLabel, parseRating } from './xmlParser';
+import { parseCollection, parseThings, complexityLabel, parseRating, parseRatingCount } from './xmlParser';
 import type { GameEntry, BGGCollectionItem, BGGThingItem } from '@/types/bgg';
 import { getBggToken } from './bggToken';
 
@@ -278,6 +278,7 @@ export function mergeCollectionWithDetails(
         ...existing,
         userRating: parseRating(col.rating),
         bggRating: parseRating(col.average) ?? existing.bggRating,
+        bggRatingCount: parseRatingCount(col.usersrated) ?? existing.bggRatingCount,
         title: col.name || existing.title,
         thumbnail: col.thumbnail || existing.thumbnail,
         image: col.image || existing.image,
@@ -323,6 +324,7 @@ export function mergeCollectionWithDetails(
       mechanisms: thing?.links.filter((l) => l.type === 'boardgamemechanic').map((l) => l.value) ?? [],
       userRating: parseRating(col.rating),
       bggRating: parseRating(col.average),
+      bggRatingCount: parseRatingCount(col.usersrated),
       enabled: existing?.enabled ?? true,
       source,
       friendUsername,
