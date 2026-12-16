@@ -10,8 +10,7 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] "Search all of BGG" in airplane mode fails within about 8 s with "Couldn't reach BGG" and a working Retry
 
 ## Game page (one page for every game)
-- [ ] A searched game shows image, Players (e.g. "3–4 players"), Best with, Time, Complexity, Deals, description, designers, mechanics
-- [ ] "Recommended" only shows when it differs from the box range and from "Best with"
+- [ ] A searched game shows image, the Players card, Time and Complexity chips, Deals, description, designers, mechanics
 - [ ] A game in your collection (from the Collection tab, a roll result, or Search) opens the same page with the same Deals, plus one "Your preferences" row and an "Include in rolls" switch
 - [ ] "Your preferences" shows a one-line summary (e.g. "3, 4 players · 60 min · Medium") or "None set"; tapping it opens a sheet; Save updates the summary and the Collection list's ★ line; Cancel changes nothing; "Clear all" empties them
 - [ ] The "Include in rolls" switch matches the Collection tab's toggle both ways
@@ -23,6 +22,40 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] "View on BoardGameGeek" opens the right page
 - [ ] Old link `rollforgame://catalog/13` opens the same page as `rollforgame://game/13`
 - [ ] The page still feels uncluttered in every theme
+
+## Game page: Roll something similar
+- [ ] A game with mechanics or a weight (searched, owned, a friend's) shows a small "Roll something similar" text link with a shuffle icon under its facts; a custom game with no weight has none
+- [ ] Tapping it shows a roll result card (same look as Roll) with a reason line such as "Shares Engine Building and Hand Management · similar weight"; the pick feels close to the game (try Wingspan, Catan, a heavy game)
+- [ ] Tapping again ("Roll another similar") gives a different game among the closest few, and does not repeat until they were all shown
+- [ ] Tapping the card opens that game's page on top
+- [ ] It draws from the Roll pool: with Roll filters set (e.g. 6 players) it respects them; with a friend picked in Who's playing, that friend's games can come up
+- [ ] Nothing close: "Nothing close enough in your games with these filters." with "Clear filters", which resets Roll's filters (and Who's playing) and tries again; with no filters set it just says "Nothing close enough in your games."
+- [ ] Works in airplane mode (no network needed)
+- [ ] The page still feels uncluttered with the link there
+
+## Game page: Players card
+- [ ] One "Players" card replaces the old Players / Best with / Recommended chips; header "Players · 1–5" on the left, "Best 3–4" on the right (Wingspan)
+- [ ] One column per count: yes votes grow up from a short line (best solid, recommended outlined on top), not-recommended votes hang below the line in red; a count's bars match BGG's poll page roughly (all counts on one scale, the busiest count fills the height)
+- [ ] Best counts have a tinted column and a bold number; not-recommended counts (more no than yes) have their number struck through; counts with under 5 votes are faded
+- [ ] Codenames (2–8) reads "Best 4, 6 or 8", 2 and 3 struck through with long red bars; an "8+" column appears only when voters like 8+
+- [ ] The legend under the bars reads "Best · Good · Not recommended (below the line)" and wraps rather than being cut off on a narrow phone (iPhone SE)
+- [ ] A party game with a huge box range (e.g. Telestrations 4–12, or one up to 99) ends in one "N+" column instead of a long row, and the columns still fit the card
+- [ ] A searched game viewed before this update (cached details without the raw poll) shows full-height bars: dark shade for best, light shade for good, the rest faded, no red and no "below the line" in the legend; once the cached details are refetched (after a week) it shows real bars
+- [ ] A custom game shows only "Players · 2–5", no bars, no "Best" and no legend; a game with no player numbers shows no card
+- [ ] The red reads as "bad" in every theme, and is told apart from Pop's orange-red primary by direction (below the line)
+- [ ] VoiceOver/TalkBack reads the card as one sentence ("2 to 8 players. Best with 4, 6 or 8. Recommended with 4 to 8+. Not recommended with 2 to 3.")
+
+## Game page: Complexity sheet
+- [ ] The Complexity chip has a small chevron; tapping it slides a sheet up from the bottom; Done, tapping the dimmed area and Android back all close it
+- [ ] A grab handle, the title "Complexity" and under it e.g. "Wingspan · 2.45 of 5 · Medium Light"
+- [ ] "EFFORT TO LEARN" top left; the ramp rises slowly then steeply from left to right, its area a faint fill under a smooth, stronger line with no visible steps; no two dots crowd each other
+- [ ] Dashed lines at weight 2 and 3.5; under the line "Light / quick teach", "Medium / one rules read", "Heavy / an evening to learn", the band this game is in a little brighter
+- [ ] This game is an accent-colored point on the ramp with "Wingspan 2.45" above it on an accent line; for a heavy game (e.g. Mage Knight 4.3) the label moves beside the point and stays inside the chart
+- [ ] Up to 5 of your games (best-ranked ones) are dots on the ramp; labels never overlap each other, the dots or the ramp line (a crowded label is dropped, its dot stays); labels stacked higher have a thin line down to their dot; a game you rated yourself says "your rating" under its name
+- [ ] The sentence reads e.g. "A small step up from Catan. Terraforming Mars is a much bigger climb." with the names in bold; the heaviest game on your shelf says "Nothing on your shelf is heavier."; the lightest "Lighter than anything on your shelf."; with no games of your own it reads e.g. "Medium: one rules read."
+- [ ] The footnote reads "Each point of BGG weight feels like more work than the last, so the curve gets steeper. Dots: your 5 most popular games."
+- [ ] Everything follows the theme (try Daylight and Dungeon); on a narrow phone (iPhone SE) the band words wrap rather than overlap
+- [ ] With VoiceOver/TalkBack the chip says "Complexity Medium Light, 2.5 of 5. Show how it compares"; the chart reads one summary ("Effort to learn rises steeply with BGG complexity. Wingspan sits at 2.45, low on the curve: one rules read. Your games: …")
 
 ## Deals
 - [ ] The Deals section loads prices in your region and currency (check the flag and currency symbol)
@@ -59,3 +92,13 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 ## Branding
 - [ ] "Powered by BGG" is visible on the Search tab and the game page
 - [ ] "Powered by BGG" in Settings is readable on the dark background
+
+## Settings: privacy and deleting data
+- [ ] About shows "Privacy policy (coming soon)" in grey, not tappable, until `PRIVACY_POLICY_URL` is set; once set, "Privacy policy" is a link that opens the browser
+- [ ] "Delete all my data" is the last row of Settings, in red, alone
+- [ ] Tapping it asks "Delete all my data?" with "This removes your username, saved collections, friends, play log, recent searches, preferences, exclusions and cached prices from this phone. It can't be undone." and Cancel / Delete (red on iOS)
+- [ ] Cancel changes nothing
+- [ ] Delete lands on Roll's first-run username field; Collection and Friends are empty; Search shows no recent searches; the play log is empty; Settings shows no username; the theme is back to Midnight; Roll filters are reset
+- [ ] Force-quit and reopen after Delete: still first-run, nothing comes back (no old collection, friends, exclusions or preferences)
+- [ ] Opening a game you viewed before Delete fetches its details and prices again (the caches were cleared)
+- [ ] During a sync (Save & Sync, then tap Delete at once) Delete still goes ahead; when the sync would have finished, nothing comes back (Collection stays empty, no username)

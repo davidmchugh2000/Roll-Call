@@ -1,8 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as api from '@/services/bggApi';
 import { useCollectionStore } from '@/stores/collectionStore';
-import { saveCollection, loadCollection, isCollectionStale } from '@/services/cache';
+import { saveCollection, loadCollection, isCollectionStale, saveManualAdds, loadManualAdds } from '@/services/cache';
 import { colItem, thingItem, game } from './helpers/fixtures';
+import { checkSyncAnswer, resetSyncAnswerChecks } from '@/services/collectionMerge';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -25,6 +26,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   useCollectionStore.setState(initialState, true);
   mocked.fetchExpansions.mockResolvedValue([]);
+  resetSyncAnswerChecks();
 });
 
 describe('syncCollection: failed BGG responses (H2)', () => {
@@ -80,6 +82,77 @@ async function restart() {
   useCollectionStore.setState(initialState, true);
   await useCollectionStore.getState().loadFromCache(USER);
 }
+
+describe('syncCollection: partial BGG answers (review H1)', () => {
+  beforeEach(async () => {
+    await saveCollection(USER, [game('1'), game('2'), game('10', { isExpansion: true })]);
+    await useCollectionStore.getState().loadFromCache(USER);
+    await useCollectionStore.getState().toggleGame('1'); // 1 off
+  });
+
+  it('an empty base list with expansions present keeps the saved collection', async () => {
+    mocked.fetchCollection.mockResolvedValue([]);
+    mocked.fetchExpansions.mockResolvedValue([colItem('10', { subtype: 'boardgameexpansion' })]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().fetchStatus).toBe('error');
+    expect(mocked.fetchThingDetails).not.toHaveBeenCalled();
+    expect((await loadCollection(USER))?.map((g) => g.bggId)).toEqual(['1', '2', '10']);
+    expect(await isCollectionStale(USER)).toBe(false);
+  });
+
+  it('an empty expansion list while expansions are saved keeps the saved collection', async () => {
+    mocked.fetchCollection.mockResolvedValue([colItem('1'), colItem('2')]);
+    mocked.fetchExpansions.mockResolvedValue([]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().fetchStatus).toBe('error');
+    expect((await loadCollection(USER))?.map((g) => g.bggId)).toEqual(['1', '2', '10']);
+  });
+
+  it('two empty expansion answers in a row (base games fine) are taken as real: all expansions removed', async () => {
+    mocked.fetchCollection.mockResolvedValue([colItem('1'), colItem('2')]);
+    mocked.fetchExpansions.mockResolvedValue([]);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('1'), thingItem('2')]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().errorMessage).toContain('sync again to confirm');
+    expect((await loadCollection(USER))?.map((g) => g.bggId)).toEqual(['1', '2', '10']);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().fetchStatus).toBe('success');
+    expect((await loadCollection(USER))?.map((g) => g.bggId)).toEqual(['1', '2']);
+    expect(useCollectionStore.getState().games.find((g) => g.bggId === '1')?.enabled).toBe(false);
+  });
+
+  it('empty expansions, then a good answer, then empty again: still refused', async () => {
+    mocked.fetchCollection.mockResolvedValue([colItem('1'), colItem('2')]);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('1'), thingItem('2'), thingItem('10')]);
+    mocked.fetchExpansions.mockResolvedValueOnce([]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    mocked.fetchExpansions.mockResolvedValueOnce([colItem('10', { subtype: 'boardgameexpansion' })]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().fetchStatus).toBe('success');
+    mocked.fetchExpansions.mockResolvedValueOnce([]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().fetchStatus).toBe('error');
+    expect((await loadCollection(USER))?.map((g) => g.bggId).sort()).toEqual(['1', '10', '2']);
+  });
+
+  it('the rule: base broken never counts, and collections are counted apart', () => {
+    const saved = [game('1'), game('10', { isExpansion: true })];
+    expect(checkSyncAnswer('own:a', saved, 0, 0)).toBe('BGG returned an empty collection.');
+    expect(checkSyncAnswer('own:a', saved, 0, 0)).toBe('BGG returned an empty collection.');
+    expect(checkSyncAnswer('own:a', saved, 1, 0)).toContain('BGG returned no expansions.');
+    expect(checkSyncAnswer('friend:a', saved, 1, 0)).toContain('BGG returned no expansions.');
+    expect(checkSyncAnswer('own:a', saved, 0, 0)).toBe('BGG returned an empty collection.'); // resets the count
+    expect(checkSyncAnswer('own:a', saved, 1, 0)).toContain('BGG returned no expansions.');
+    expect(checkSyncAnswer('own:a', saved, 1, 0)).toBeNull();
+    expect(checkSyncAnswer('friend:a', saved, 1, 0)).toBeNull();
+  });
+
+  it('a toggle while a game is missing from the screen keeps its saved on/off state', async () => {
+    useCollectionStore.setState({ games: useCollectionStore.getState().games.filter((g) => g.bggId !== '1') });
+    await useCollectionStore.getState().toggleGame('2');
+    expect(JSON.parse((await AsyncStorage.getItem('@rfg/enabledStates'))!)).toEqual({ '1': false, '2': false, '10': true });
+  });
+});
 
 describe('manual adds and removals persist (H4)', () => {
   beforeEach(async () => {
@@ -258,5 +331,154 @@ describe('v1.1 custom games', () => {
     await useCollectionStore.getState().unblacklistGame('custom-4');
     await restart();
     expect(ids()).toEqual(['1', '2', 'custom-4']);
+  });
+});
+
+describe('upgrade from 1.1: an excluded custom game (review H3)', () => {
+  const ids = () => useCollectionStore.getState().games.map((g) => g.bggId);
+  const custom = game('custom-5', { source: 'custom', title: 'Our own game' });
+
+  beforeEach(async () => {
+    await saveCollection(USER, [game('1')]);
+    // 1.1 kept an excluded custom game only in the excluded list.
+    await AsyncStorage.setItem('@rfg/blacklist', JSON.stringify(['custom-5']));
+    await AsyncStorage.setItem('@rfg/blacklistInfo', JSON.stringify({ 'custom-5': custom }));
+    await AsyncStorage.setItem('@rfg/customGames', JSON.stringify([]));
+    await restart();
+    expect(ids()).toEqual(['1']);
+    await useCollectionStore.getState().unblacklistGame('custom-5');
+    expect(ids()).toEqual(['1', 'custom-5']);
+  });
+
+  it('survives a restart after Restore', async () => {
+    await restart();
+    expect(ids()).toEqual(['1', 'custom-5']);
+    expect(useCollectionStore.getState().games[1].title).toBe('Our own game');
+  });
+
+  it('survives a BGG sync after Restore', async () => {
+    mocked.fetchCollection.mockResolvedValue([colItem('1')]);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('1')]);
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(ids()).toEqual(['1', 'custom-5']);
+    await restart();
+    expect(ids()).toEqual(['1', 'custom-5']);
+  });
+});
+
+describe('sync progress for first run (I4)', () => {
+  it('goes collection, queued (202), details with counts, then clears', async () => {
+    const seen: unknown[] = [];
+    const unsub = useCollectionStore.subscribe((s, prev) => {
+      if (s.syncProgress !== prev.syncProgress) seen.push(s.syncProgress);
+    });
+    mocked.fetchCollection.mockImplementation(async (_u, opts) => {
+      opts?.onQueued?.();
+      return [colItem('1'), colItem('2')];
+    });
+    mocked.fetchThingDetails.mockImplementation(async (ids, onProgress) => {
+      onProgress?.(ids.length, ids.length);
+      return ids.map((id) => thingItem(id));
+    });
+
+    await useCollectionStore.getState().syncCollection(USER, true);
+    unsub();
+
+    expect(seen).toEqual([
+      { step: 'collection' },
+      { step: 'queued' },
+      { step: 'details', done: 0, total: 2 },
+      { step: 'details', done: 2, total: 2 },
+      null,
+    ]);
+    expect(useCollectionStore.getState().fetchStatus).toBe('success');
+  });
+
+  it('clears progress when the sync fails', async () => {
+    mocked.fetchCollection.mockRejectedValue(new Error('BGG error: Invalid username specified'));
+    await useCollectionStore.getState().syncCollection(USER, true);
+    expect(useCollectionStore.getState().syncProgress).toBeNull();
+    expect(useCollectionStore.getState().fetchStatus).toBe('error');
+  });
+});
+
+describe('hand-added games before the saved lists are read (review M4)', () => {
+  it('with no username, loadFromCache("") shows saved custom games and adds keep them', async () => {
+    await saveManualAdds({ c1: game('c1', { source: 'custom' }) });
+    await useCollectionStore.getState().loadFromCache('');
+    expect(useCollectionStore.getState().games.map((g) => g.bggId)).toEqual(['c1']);
+    await useCollectionStore.getState().addCustomGame(game('c2', { source: 'custom' }));
+    expect(Object.keys(await loadManualAdds()).sort()).toEqual(['c1', 'c2']);
+  });
+
+  it('an add during a cold start (before loadFromCache finished) keeps the saved ones', async () => {
+    await saveCollection(USER, [game('1')]);
+    await saveManualAdds({ '99': game('99') }, USER);
+    useCollectionStore.setState({ activeUser: USER });
+    await useCollectionStore.getState().addGame(game('100'));
+    expect(Object.keys(await loadManualAdds(USER)).sort()).toEqual(['100', '99']);
+    // The saved one shows up as well.
+    expect(useCollectionStore.getState().games.map((g) => g.bggId).sort()).toEqual(['100', '99']);
+    await useCollectionStore.getState().loadFromCache(USER);
+    expect(useCollectionStore.getState().games.map((g) => g.bggId).sort()).toEqual(['1', '100', '99']);
+  });
+
+  it('does not write over saved lists that could not be read', async () => {
+    await saveManualAdds({ '99': game('99') }, USER);
+    useCollectionStore.setState({ activeUser: USER });
+    const real = (AsyncStorage.getItem as jest.Mock).getMockImplementation()!;
+    (AsyncStorage.getItem as jest.Mock).mockImplementation(async (key: string) => {
+      if (key.includes('/manualAdds')) throw new Error('read failed');
+      return real(key);
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await useCollectionStore.getState().addGame(game('100'));
+    } finally {
+      (AsyncStorage.getItem as jest.Mock).mockImplementation(real);
+      warn.mockRestore();
+    }
+    expect(Object.keys(await loadManualAdds(USER))).toEqual(['99']);
+    expect(useCollectionStore.getState().games.map((g) => g.bggId)).toEqual(['100']);
+  });
+});
+
+describe('an emptied BGG collection (review L1)', () => {
+  it('is accepted on the second forced sync in a row, never by a background sync', async () => {
+    await saveCollection(USER, [game('1')]);
+    await useCollectionStore.getState().loadFromCache(USER);
+    mocked.fetchCollection.mockResolvedValue([]);
+    const s = () => useCollectionStore.getState();
+
+    // Background checks (stale cache) never accept it.
+    await AsyncStorage.removeItem(`@rfg/collection/${USER}/timestamp`);
+    await s().syncCollection(USER);
+    await s().syncCollection(USER);
+    expect(s().fetchStatus).toBe('error');
+
+    await s().syncCollection(USER, true);
+    expect(s().fetchStatus).toBe('error');
+    expect(s().errorMessage).toMatch(/sync again to confirm/);
+    expect((await loadCollection(USER))!.map((g) => g.bggId)).toEqual(['1']);
+
+    await s().syncCollection(USER, true);
+    expect(s().fetchStatus).toBe('success');
+    expect(s().games).toEqual([]);
+    expect(await loadCollection(USER)).toEqual([]);
+  });
+
+  it('a healthy answer between two forced empty ones starts the count again', async () => {
+    await saveCollection(USER, [game('1')]);
+    await useCollectionStore.getState().loadFromCache(USER);
+    const s = () => useCollectionStore.getState();
+    mocked.fetchCollection.mockResolvedValue([]);
+    await s().syncCollection(USER, true);
+    mocked.fetchCollection.mockResolvedValue([colItem('1')]);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('1')]);
+    await s().syncCollection(USER, true);
+    mocked.fetchCollection.mockResolvedValue([]);
+    await s().syncCollection(USER, true);
+    expect(s().fetchStatus).toBe('error');
+    expect((await loadCollection(USER))!.map((g) => g.bggId)).toEqual(['1']);
   });
 });

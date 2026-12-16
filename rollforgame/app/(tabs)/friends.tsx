@@ -3,6 +3,7 @@ import {
   View,
   Text,
   FlatList,
+  RefreshControl,
   TextInput,
   TouchableOpacity,
   Alert,
@@ -12,14 +13,20 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useFriendsStore } from '@/stores/friendsStore';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { friendShareMessage } from '@/services/friendLink';
+import { shareText } from '@/services/share';
+import { SHARE_ICON } from '@/components/ShareGameButton';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import type { GameEntry } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
-
-function thumbUri(url: string): string {
-  if (!url) return '';
-  return url.startsWith('//') ? `https:${url}` : url;
-}
+import { IconButton } from '@/components/IconButton';
+import { EmptyState } from '@/components/EmptyState';
+import { Toggle } from '@/components/Toggle';
+import { formatAge } from '@/services/deviceCache';
+import { searchGames } from '@/services/search';
+import { thumbUri } from '@/services/expansionThumbs';
 
 export default function FriendsScreen() {
   const theme = useAppTheme();
@@ -30,11 +37,24 @@ export default function FriendsScreen() {
   const setAllFriendGamesEnabled = useFriendsStore((s) => s.setAllFriendGamesEnabled);
   const removeFriendGame = useFriendsStore((s) => s.removeFriendGame);
   const syncFriend = useFriendsStore((s) => s.syncFriend);
+  const syncAllFriends = useFriendsStore((s) => s.syncAllFriends);
+  const myUsername = useSettingsStore((s) => s.bggUsername);
 
   const [input, setInput] = useState('');
   const [adding, setAdding] = useState(false);
   const [expandedFriends, setExpandedFriends] = useState<Set<string>>(new Set());
   const [searchByFriend, setSearchByFriend] = useState<Record<string, string>>({});
+  const [pulling, setPulling] = useState(false);
+
+  // Pull to refresh: syncs every friend, one at a time (kind to BGG).
+  const handlePull = async () => {
+    setPulling(true);
+    try {
+      await syncAllFriends(true);
+    } finally {
+      setPulling(false);
+    }
+  };
 
   const handleAdd = async () => {
     const username = input.trim();
@@ -44,7 +64,7 @@ export default function FriendsScreen() {
       await addFriend(username);
       setInput('');
     } catch {
-      Alert.alert('Error', `Could not load collection for "${username}". Check the username and try again.`);
+      Alert.alert('Error', `Couldn't load collection for "${username}". Check the username and try again.`);
     } finally {
       setAdding(false);
     }
@@ -52,7 +72,7 @@ export default function FriendsScreen() {
 
   const handleRemove = (username: string) => {
     Alert.alert(
-      'Remove Friend',
+      'Remove friend',
       `Remove ${username}'s collection from Roll For Game?`,
       [
         { text: 'Cancel', style: 'cancel' },
@@ -79,9 +99,33 @@ export default function FriendsScreen() {
         data={friends}
         keyExtractor={(item) => item.username}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
+        refreshControl={
+          friends.length > 0 ? (
+            <RefreshControl
+              refreshing={pulling}
+              onRefresh={handlePull}
+              tintColor={theme.colors.primary}
+              colors={[theme.colors.primary]}
+              progressBackgroundColor={theme.colors.surface}
+              accessibilityLabel="Pull to sync all friends"
+            />
+          ) : undefined
+        }
         ListHeaderComponent={
           <View className="pt-6 pb-3">
-            <Heading className="text-textPrimary text-2xl mb-1">Friends</Heading>
+            <View className="flex-row items-center justify-between mb-1">
+              <Heading className="text-textPrimary text-2xl">Friends</Heading>
+              {myUsername ? (
+                <IconButton
+                  accessibilityLabel="Share my username"
+                  accessibilityHint="Sends a link that adds you as a friend in Roll For Game"
+                  onPress={() => shareText(friendShareMessage(myUsername))}
+                  size={28}
+                >
+                  <Ionicons name={SHARE_ICON} size={20} color={theme.colors.link} />
+                </IconButton>
+              ) : null}
+            </View>
             <Text className="text-textMuted text-xs mb-4">
               Add a friend's BGG username to include their collection in your rolls.
             </Text>
@@ -93,6 +137,7 @@ export default function FriendsScreen() {
                 style={controlShape(theme)}
                 placeholder="BGG username…"
                 placeholderTextColor={theme.colors.textMuted}
+                accessibilityLabel="Friend's BGG username"
                 value={input}
                 onChangeText={setInput}
                 autoCapitalize="none"
@@ -102,9 +147,12 @@ export default function FriendsScreen() {
               />
               <TouchableOpacity
                 className="bg-primary px-4 items-center justify-center"
-                style={primaryButtonShape(theme)}
                 onPress={handleAdd}
                 disabled={adding || !input.trim()}
+                accessibilityRole="button"
+                accessibilityLabel={adding ? 'Adding friend' : 'Add friend'}
+                accessibilityState={{ disabled: adding || !input.trim(), busy: adding }}
+                style={[primaryButtonShape(theme), { minHeight: 44 }]}
               >
                 {adding ? (
                   <ActivityIndicator color={theme.colors.onPrimary} size="small" />
@@ -116,19 +164,25 @@ export default function FriendsScreen() {
           </View>
         }
         ListEmptyComponent={
-          <View className="items-center justify-center px-6 mt-16">
-            <Text className="text-textSecondary text-center">
-              No friends added yet. Enter a BGG username above to share their collection.
-            </Text>
-          </View>
+          <EmptyState
+            icon="people-outline"
+            message="No friends yet. Add a BGG username above to roll from their games too."
+            style={{ marginTop: 16 }}
+          />
         }
         renderItem={({ item }) => {
           const isExpanded = expandedFriends.has(item.username);
           const search = searchByFriend[item.username] ?? '';
           const baseGames = item.games.filter((g) => !g.isExpansion);
-          const filtered = baseGames.filter((g) =>
-            g.title.toLowerCase().includes(search.toLowerCase())
-          );
+          const filtered = searchGames(baseGames, search);
+          // With a search, the all on/off toggle acts on the games shown and
+          // their expansions, like Collection's "Enable N shown" (review L23).
+          const searching = search.trim().length > 0;
+          const shownIds = new Set(filtered.map((g) => g.bggId));
+          const toggleGames = searching
+            ? item.games.filter((g) => shownIds.has(g.bggId) || (g.parentGameId != null && shownIds.has(g.parentGameId)))
+            : item.games;
+          const toggleAllOn = toggleGames.length > 0 && toggleGames.every((g) => g.enabled);
 
           return (
             <View className="mb-3">
@@ -141,7 +195,9 @@ export default function FriendsScreen() {
                       ? 'Loading…'
                       : item.fetchStatus === 'error'
                       ? 'Error loading collection'
-                      : `${baseGames.length} games`}
+                      : item.notSaved
+                      ? `${baseGames.length} games · too many to keep offline`
+                      : `${baseGames.length} games${item.lastUpdated ? ` · updated ${formatAge(item.lastUpdated)}` : ''}`}
                   </Text>
                 </View>
 
@@ -150,6 +206,10 @@ export default function FriendsScreen() {
                   className="mr-3"
                   onPress={() => syncFriend(item.username, true)}
                   disabled={item.fetchStatus === 'loading'}
+                  hitSlop={12}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.fetchStatus === 'loading' ? `Syncing ${item.username}` : `Sync ${item.username}`}
+                  accessibilityState={{ disabled: item.fetchStatus === 'loading', busy: item.fetchStatus === 'loading' }}
                 >
                   {item.fetchStatus === 'loading' ? (
                     <ActivityIndicator color={theme.colors.primary} size="small" />
@@ -159,9 +219,14 @@ export default function FriendsScreen() {
                 </TouchableOpacity>
 
                 {/* Remove */}
-                <TouchableOpacity onPress={() => handleRemove(item.username)} className="ml-3">
+                <IconButton
+                  accessibilityLabel={`Remove ${item.username}`}
+                  onPress={() => handleRemove(item.username)}
+                  size={28}
+                  style={{ marginLeft: 12 }}
+                >
                   <Text className="text-danger text-lg">✕</Text>
-                </TouchableOpacity>
+                </IconButton>
               </View>
 
               {/* View games toggle */}
@@ -170,6 +235,9 @@ export default function FriendsScreen() {
                   onPress={() => toggleExpanded(item.username)}
                   className="flex-row items-center justify-center"
                   style={{ paddingVertical: 12 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={isExpanded ? `Hide ${item.username}'s games` : `View ${baseGames.length} of ${item.username}'s games`}
+                  accessibilityState={{ expanded: isExpanded }}
                 >
                   <Text className="text-link text-xs font-semibold mr-1">
                     {isExpanded ? 'Hide games' : `View ${baseGames.length} games`}
@@ -182,9 +250,18 @@ export default function FriendsScreen() {
               {isExpanded && (
                 <View className="mt-1">
                   <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 6 }}>
-                    <ToggleSwitch
-                      value={item.games.length > 0 && item.games.every((g) => g.enabled)}
-                      onValueChange={() => setAllFriendGamesEnabled(item.username, !item.games.every((g) => g.enabled))}
+                    <Toggle
+                      accessibilityLabel={
+                        searching
+                          ? `Include ${filtered.length} shown of ${item.username}'s games`
+                          : `Include all of ${item.username}'s games`
+                      }
+                      value={toggleAllOn}
+                      onValueChange={() =>
+                        searching
+                          ? setAllFriendGamesEnabled(item.username, !toggleAllOn, toggleGames.map((g) => g.bggId))
+                          : setAllFriendGamesEnabled(item.username, !toggleAllOn)
+                      }
                     />
                   </View>
                   {baseGames.length > 6 && (
@@ -193,6 +270,7 @@ export default function FriendsScreen() {
                       style={controlShape(theme)}
                       placeholder="Search…"
                       placeholderTextColor={theme.colors.textMuted}
+                      accessibilityLabel={`Search ${item.username}'s games`}
                       value={search}
                       onChangeText={(v) =>
                         setSearchByFriend((prev) => ({ ...prev, [item.username]: v }))
@@ -228,7 +306,7 @@ function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry
 
   const handleRemove = () => {
     Alert.alert(
-      'Remove Game',
+      'Remove game',
       `Remove "${game.title}" from ${username}'s games?`,
       [
         { text: 'Cancel', style: 'cancel' },
@@ -254,6 +332,8 @@ function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
         activeOpacity={0.7}
         onPress={() => router.push(`/game/${game.bggId}`)}
+        accessibilityRole="button"
+        accessibilityHint="Opens the game page"
       >
         {uri ? (
           <Image source={{ uri }} style={{ width: 56, height: 56 }} resizeMode="cover" />
@@ -272,35 +352,11 @@ function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry
         </View>
       </TouchableOpacity>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 10, gap: 10 }}>
-        <ToggleSwitch value={game.enabled} onValueChange={onToggle} />
-        <TouchableOpacity onPress={handleRemove} style={{ padding: 6 }}>
+        <Toggle accessibilityLabel={`Include ${game.title} in rolls`} value={game.enabled} onValueChange={onToggle} />
+        <IconButton accessibilityLabel={`Remove ${game.title}`} onPress={handleRemove} size={28}>
           <Text style={{ color: theme.colors.danger, fontSize: 14 }}>✕</Text>
-        </TouchableOpacity>
+        </IconButton>
       </View>
     </View>
-  );
-}
-
-function ToggleSwitch({ value, onValueChange }: { value: boolean; onValueChange: () => void }) {
-  const theme = useAppTheme();
-  return (
-    <TouchableOpacity
-      onPress={onValueChange}
-      activeOpacity={0.8}
-      style={{
-        width: 42, height: 24, borderRadius: 12,
-        backgroundColor: value ? theme.colors.primary : theme.colors.surfaceAlt,
-        justifyContent: 'center',
-        paddingHorizontal: 2,
-      }}
-    >
-      <View
-        style={{
-          width: 20, height: 20, borderRadius: 10,
-          backgroundColor: theme.colors.knob,
-          alignSelf: value ? 'flex-end' : 'flex-start',
-        }}
-      />
-    </TouchableOpacity>
   );
 }

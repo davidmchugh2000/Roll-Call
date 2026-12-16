@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Linking, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Linking, Text, TouchableOpacity, View } from 'react-native';
 import {
   abroadCount,
   bestDeals,
@@ -19,10 +19,13 @@ import {
   type StockStatus,
 } from '@/services/prices';
 import { formatAge } from '@/services/deviceCache';
+import { memoryPrice, priceMemoryText, rememberPrice, type PriceMemoryLine } from '@/services/priceMemory';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import type { ThemeColors } from '@/theme/themes';
 import { cardShape } from '@/components/Themed';
+import { EmptyState } from '@/components/EmptyState';
+import { DealsSkeleton } from '@/components/Skeleton';
 
 const STOCK_LABEL: Record<StockStatus, { text: string; color: (c: ThemeColors) => string }> = {
   in_stock: { text: 'In stock', color: (c) => c.success },
@@ -82,15 +85,46 @@ export function DealsSection({ bggId }: { bggId: string }) {
   useEffect(() => load(), [load]);
   useEffect(() => setShowAbroad(false), [bggId]);
 
-  const filtering = localOnly && !showAbroad;
+  // Where BoardGamePrices doesn't cover the shopper's country these are US
+  // prices, and "only my country" would keep only US stores (M13): show all.
+  const filtering = localOnly && !showAbroad && !region.fallback;
   const deals = useMemo(
-    () => (state.status === 'ready' ? bestDeals(state.info, region.languages, 5, region.destination, mode, filtering) : []),
+    () =>
+      state.status === 'ready'
+        ? bestDeals(state.info, region.languages, 5, region.destination, mode, filtering, region.country)
+        : [],
     [state, region, mode, filtering]
   );
   const abroad = useMemo(
-    () => (state.status === 'ready' && filtering ? abroadCount(state.info, region.languages, region.destination) : 0),
+    () => (state.status === 'ready' && filtering ? abroadCount(state.info, region.languages, region.destination, region.country) : 0),
     [state, region, filtering]
   );
+  // Price memory (I12): note the top deal's price, like with like (mode, store
+  // filter, region), and get back a "↓ $5 since Tue" / "Lowest we've seen" line.
+  const [memoryLine, setMemoryLine] = useState<PriceMemoryLine | null>(null);
+  const top = deals[0];
+  // Skipped when it can't be compared like with like (out of stock, or
+  // unknown shipping in with-shipping mode: M21).
+  const topPrice = top ? memoryPrice(top, mode) : null;
+  // Each edition (BoardGamePrices item) is remembered on its own, so a switch
+  // to a cheaper edition doesn't read as a price drop.
+  const topItem = top?.itemId;
+  const currency = state.status === 'ready' ? state.info.currency : '';
+  const seenAt = state.status === 'ready' ? state.savedAt : 0;
+  useEffect(() => {
+    setMemoryLine(null);
+    if (topPrice === null || !currency) return;
+    let cancelled = false;
+    rememberPrice(bggId, { currency, destination: region.destination, mode, localOnly: filtering, item: topItem }, topPrice, seenAt)
+      .then((line) => {
+        if (!cancelled) setMemoryLine(line);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [bggId, currency, region, mode, filtering, topPrice, topItem, seenAt]);
+
   const abroadLink =
     abroad > 0 ? (
       <TouchableOpacity onPress={() => setShowAbroad(true)} accessibilityRole="button" className="py-1">
@@ -129,16 +163,18 @@ export function DealsSection({ bggId }: { bggId: string }) {
         ) : null}
       </View>
 
-      {state.status === 'loading' && (
-        <View className="bg-surface border-border py-6 items-center" style={cardShape(theme)}>
-          <ActivityIndicator color={theme.colors.primary} />
-        </View>
-      )}
+      {state.status === 'loading' && <DealsSkeleton />}
 
       {state.status === 'error' && (
         <View className="bg-surface border-border p-4 items-center" style={cardShape(theme)}>
           <Text className="text-textSecondary text-sm text-center">{state.message}</Text>
-          <TouchableOpacity onPress={load} className="mt-3 bg-surfaceAlt rounded-full px-4 py-2">
+          <TouchableOpacity
+            onPress={load}
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading prices"
+            hitSlop={8}
+            className="mt-3 bg-surfaceAlt rounded-full px-4 py-2"
+          >
             <Text className="text-link font-semibold text-sm">Retry</Text>
           </TouchableOpacity>
         </View>
@@ -147,7 +183,7 @@ export function DealsSection({ bggId }: { bggId: string }) {
       {state.status === 'ready' && (
         <>
           {state.stale && (
-            <TouchableOpacity onPress={load} className="mb-2" accessibilityLabel="Prices are out of date. Retry">
+            <TouchableOpacity onPress={load} className="mb-2" accessibilityRole="button" accessibilityLabel="Prices are out of date. Retry">
               <Text className="text-xs" style={{ color: theme.colors.warning }}>
                 Prices from {formatAge(state.savedAt)}, couldn't refresh.{' '}
                 <Text className="text-link font-semibold">Retry</Text>
@@ -156,21 +192,33 @@ export function DealsSection({ bggId }: { bggId: string }) {
           )}
           {deals.length === 0 ? (
             <View className="bg-surface border-border p-4" style={cardShape(theme)}>
-              <Text className="text-textSecondary text-sm">
-                {abroad > 0 ? `No stores in ${regionLabel(region)} have this game` : `No deals found in ${regionLabel(region)}.`}
-              </Text>
-              {abroadLink}
+              <EmptyState
+                compact
+                icon="pricetag-outline"
+                message={abroad > 0 ? `No stores in ${regionLabel(region)} have this game.` : `No deals found in ${regionLabel(region)}.`}
+                action={
+                  abroad > 0
+                    ? { label: `Show ${abroad} ${abroad === 1 ? 'store' : 'stores'} abroad`, onPress: () => setShowAbroad(true) }
+                    : null
+                }
+              />
             </View>
           ) : (
-            deals.map((deal) => (
-              <DealRow
-                key={deal.link}
-                deal={deal}
-                currency={state.info.currency}
-                locale={locale}
-                mode={mode}
-                showEdition={deals.some((d) => d.itemId !== deal.itemId)}
-              />
+            deals.map((deal, i) => (
+              <View key={deal.link}>
+                <DealRow
+                  deal={deal}
+                  currency={state.info.currency}
+                  locale={locale}
+                  mode={mode}
+                  showEdition={deals.some((d) => d.itemId !== deal.itemId)}
+                />
+                {i === 0 && memoryLine && (
+                  <Text className="text-textMuted text-xs mb-2" style={{ marginTop: -4, paddingHorizontal: 4 }}>
+                    {priceMemoryText(memoryLine, state.info.currency, Date.now(), locale)}
+                  </Text>
+                )}
+              </View>
             ))
           )}
           {deals.length > 0 && abroadLink}
@@ -185,9 +233,11 @@ export function DealsSection({ bggId }: { bggId: string }) {
             </Text>
           </TouchableOpacity>
           <Text className="text-textMuted text-xs">
-            {`Prices in ${state.info.currency}, shipping to ${region.destination}, from ${state.info.sitename}.`}
+            {region.fallback
+              ? `Prices in ${state.info.currency} for shipping to the US, from ${state.info.sitename}, which doesn't cover ${region.country ?? 'your country'} yet, so stores in every country are shown.`
+              : `Prices in ${state.info.currency}, shipping to ${region.destination}, from ${state.info.sitename}.`}
             {deals.some((d) => !d.store) ? ` ${state.info.sitename} names the store when you tap a price.` : ''}
-            {' Stores may charge differently at checkout.'}
+            {' Stores may charge differently at checkout. We don\'t earn anything from these links.'}
           </Text>
         </>
       )}

@@ -23,7 +23,21 @@ const PREF_TIME_OPTIONS = [
   { label: '90m', value: 90 },
   { label: '2h', value: 120 },
   { label: '3h', value: 180 },
+  { label: '4h', value: 240 },
+  { label: '5h', value: 300 },
+  { label: '6h', value: 360 },
+  { label: '8h', value: 480 },
 ];
+
+/** A play-time chip read aloud, as it reads on screen: "60 minutes", "2 hours". */
+function spokenTime(minutes: number): string {
+  return minutes < 120 || minutes % 60 !== 0 ? `${minutes} minutes` : `${minutes / 60} hours`;
+}
+
+/** "90 min", or whole hours from 2 up: "6 h". */
+export function formatPrefTime(minutes: number): string {
+  return minutes >= 120 && minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`;
+}
 
 /** Preferred player counts, reading the old single-count field too. */
 export function prefCounts(pref: GamePref | undefined): number[] {
@@ -37,7 +51,7 @@ export function prefSummary(pref: GamePref | undefined): string {
   const counts = [...prefCounts(pref)].sort((a, b) => a - b);
   const parts: string[] = [];
   if (counts.length) parts.push(`${counts.join(', ')} ${counts.length === 1 && counts[0] === 1 ? 'player' : 'players'}`);
-  if (pref.preferredPlaytime != null) parts.push(`${pref.preferredPlaytime} min`);
+  if (pref.preferredPlaytime != null) parts.push(formatPrefTime(pref.preferredPlaytime));
   if (pref.manualWeight != null) parts.push(complexityLabel(pref.manualWeight));
   return parts.join(' · ');
 }
@@ -111,6 +125,8 @@ export function GamePrefsSheet({
                   key={n}
                   onPress={() => setCounts((p) => (p.includes(n) ? p.filter((x) => x !== n) : [...p, n]))}
                   style={chip(active)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${n} ${n === 1 ? 'player' : 'players'}`}
                   accessibilityState={{ selected: active }}
                 >
                   <Text style={chipText(active)}>{n}</Text>
@@ -121,11 +137,24 @@ export function GamePrefsSheet({
 
           <Text className="text-textSecondary text-sm font-semibold mb-2">Play time</Text>
           <View className="flex-row flex-wrap mb-5" style={{ gap: 8 }}>
-            <TouchableOpacity onPress={() => setPlaytime(null)} style={chip(playtime === null)}>
+            <TouchableOpacity
+              onPress={() => setPlaytime(null)}
+              style={chip(playtime === null)}
+              accessibilityRole="button"
+              accessibilityLabel="Play time any"
+              accessibilityState={{ selected: playtime === null }}
+            >
               <Text style={chipText(playtime === null)}>Any</Text>
             </TouchableOpacity>
             {PREF_TIME_OPTIONS.map(({ label, value }) => (
-              <TouchableOpacity key={value} onPress={() => setPlaytime(playtime === value ? null : value)} style={chip(playtime === value)}>
+              <TouchableOpacity
+                key={value}
+                onPress={() => setPlaytime(playtime === value ? null : value)}
+                style={chip(playtime === value)}
+                accessibilityRole="button"
+                accessibilityLabel={`Play time ${spokenTime(value)}`}
+                accessibilityState={{ selected: playtime === value }}
+              >
                 <Text style={chipText(playtime === value)}>{label}</Text>
               </TouchableOpacity>
             ))}
@@ -133,7 +162,13 @@ export function GamePrefsSheet({
 
           <Text className="text-textSecondary text-sm font-semibold mb-2">Complexity</Text>
           <View className="flex-row flex-wrap mb-6" style={{ gap: 8 }}>
-            <TouchableOpacity onPress={() => setComplexity(null)} style={chip(complexity === null)}>
+            <TouchableOpacity
+              onPress={() => setComplexity(null)}
+              style={chip(complexity === null)}
+              accessibilityRole="button"
+              accessibilityLabel="Complexity from BGG"
+              accessibilityState={{ selected: complexity === null }}
+            >
               <Text style={chipText(complexity === null)}>BGG's</Text>
             </TouchableOpacity>
             {COMPLEXITY_LABELS.map((label) => {
@@ -143,6 +178,9 @@ export function GamePrefsSheet({
                   key={label}
                   onPress={() => setComplexity(active ? null : label)}
                   style={{ ...chip(active), flexDirection: 'row', alignItems: 'center', gap: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Complexity ${label}`}
+                  accessibilityState={{ selected: active }}
                 >
                   <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: complexityColor(theme, label) }} />
                   <Text style={chipText(active)}>{label}</Text>

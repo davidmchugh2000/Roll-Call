@@ -1,0 +1,89 @@
+import { useState } from 'react';
+import { ActivityIndicator, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useAppTheme } from '@/theme/useAppTheme';
+import { Heading, controlShape, primaryButtonShape } from '@/components/Themed';
+import type { SyncProgress } from '@/stores/collectionStore';
+
+/**
+ * First run on Roll: a BGG username field and Go, right here instead of a
+ * trip to Settings.
+ */
+export function InlineSetup({ onSubmit }: { onSubmit: (username: string) => void }) {
+  const theme = useAppTheme();
+  const [name, setName] = useState('');
+  const trimmed = name.trim();
+  const go = () => {
+    if (trimmed) onSubmit(trimmed);
+  };
+  return (
+    <View style={{ width: '100%', maxWidth: 420, alignItems: 'center' }}>
+      <Text className="text-5xl mb-4" accessibilityElementsHidden importantForAccessibility="no">
+        🎲
+      </Text>
+      <Heading className="text-textPrimary text-2xl mb-2" accessibilityRole="header">
+        Roll For Game
+      </Heading>
+      <Text className="text-textSecondary text-center mb-5">
+        What's your BoardGameGeek username? We'll load the games you own.
+      </Text>
+      <View style={{ flexDirection: 'row', gap: 8, alignSelf: 'stretch' }}>
+        <TextInput
+          className="flex-1 bg-surface text-textPrimary px-4 py-3 border-border"
+          style={[controlShape(theme), { minHeight: 44 }]}
+          placeholder="BGG username"
+          placeholderTextColor={theme.colors.textMuted}
+          accessibilityLabel="BoardGameGeek username"
+          value={name}
+          onChangeText={setName}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="go"
+          onSubmitEditing={go}
+        />
+        <TouchableOpacity
+          className="bg-primary px-5 items-center justify-center"
+          style={[primaryButtonShape(theme), { minHeight: 44, opacity: trimmed ? 1 : 0.5 }]}
+          onPress={go}
+          disabled={!trimmed}
+          accessibilityRole="button"
+          accessibilityLabel="Go"
+          accessibilityHint="Loads your BoardGameGeek collection"
+          accessibilityState={{ disabled: !trimmed }}
+        >
+          <Text className="text-onPrimary font-semibold text-base">Go</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+/** The words for where the first sync is. Exported for tests. */
+export function syncProgressText(progress: SyncProgress | null, username: string): { title: string; detail: string | null } {
+  switch (progress?.step) {
+    case 'queued':
+      return {
+        title: 'BGG is preparing your collection…',
+        detail: 'This can take a minute the first time. We’ll keep checking.',
+      };
+    case 'details':
+      return {
+        title: 'Getting game details…',
+        detail: progress.total > 0 ? `${progress.done} of ${progress.total} games` : null,
+      };
+    default:
+      return { title: `Loading ${username}’s collection…`, detail: null };
+  }
+}
+
+/** Shown while the first sync runs and nothing is saved yet. */
+export function FirstSyncProgress({ progress, username }: { progress: SyncProgress | null; username: string }) {
+  const theme = useAppTheme();
+  const { title, detail } = syncProgressText(progress, username);
+  return (
+    <View style={{ alignItems: 'center' }} accessible accessibilityLiveRegion="polite" accessibilityLabel={detail ? `${title} ${detail}` : title}>
+      <ActivityIndicator color={theme.colors.primary} size="large" />
+      <Text className="text-textPrimary mt-4 text-base font-semibold text-center">{title}</Text>
+      {detail ? <Text className="text-textSecondary mt-1 text-sm text-center">{detail}</Text> : null}
+    </View>
+  );
+}

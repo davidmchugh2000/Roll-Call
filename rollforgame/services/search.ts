@@ -8,7 +8,9 @@
  * Damerau-Levenshtein, so a swapped pair of letters counts as one typo).
  *
  * Results are ordered by match quality, then BGG rank:
- *   exact name > whole name within a typo or two of the query ("catann" ->
+ *   exact name, or a name whose base (before a colon) is the whole query
+ *   ("twilight imperium" -> "Twilight Imperium: Fourth Edition"; these rank
+ *   together, so the better BGG rank leads) > whole name within a typo or two of the query ("catann" ->
  *   "Catan") > name starts with the query > words in order > words in any
  *   order (or the query without spaces, e.g. "trex" for "T-Rex") > typos.
  *
@@ -32,6 +34,8 @@ type Entry = {
   /** full and alt without spaces. */
   compact: string;
   compactAlt: string;
+  /** Normalized name before its first colon, without a leading "the"; "" when there is no colon. */
+  base: string;
   /** First letter of each word of full and alt: "lotrdfme" for The Lord of the Rings: Duel for Middle-earth. */
   initials: string;
   initialsAlt: string;
@@ -184,6 +188,8 @@ export function buildSearchIndex(rows: ReadonlyArray<IndexRow | CatalogGame>): S
     if (!full) continue;
     const alt = stripLeadingThe(full);
     const tokens = tokenize(full);
+    const colon = game.name.indexOf(':');
+    const base = colon > 0 ? stripLeadingThe(normalize(game.name.slice(0, colon))) : '';
     const initials = tokens.map((t) => t[0]).join('');
     const index = entries.length;
     entries.push({
@@ -192,6 +198,7 @@ export function buildSearchIndex(rows: ReadonlyArray<IndexRow | CatalogGame>): S
       alt,
       compact: full.replace(/ /g, ''),
       compactAlt: alt.replace(/ /g, ''),
+      base,
       initials,
       initialsAlt: alt === full ? initials : initials.slice(1),
       tokens,
@@ -274,7 +281,7 @@ export function maxWholeTitleEdits(length: number): number {
 
 // `whole` is 0 when the query covers the whole name (same number of words),
 // used to order typo matches: "tikcet to ride" -> Ticket to Ride first.
-type Candidate = { entry: Entry; tier: number; edits: number; whole: number };
+type Candidate = { entry: Entry; tier: number; edits: number; whole: number; lead?: boolean };
 
 function collect(
   index: SearchIndex,
@@ -309,7 +316,10 @@ function collect(
       else tier = TIER_ANY_ORDER;
       const words = entry.tokens.length - (entry.alt === entry.full ? 0 : 1);
       const whole = words === qTokens.length ? 0 : 1;
-      found.set(e, { entry, tier, edits, whole });
+      // "twilight imperium" is the base of "Twilight Imperium: Fourth Edition":
+      // as good a match as the plain "Twilight Imperium", so BGG rank decides.
+      const lead = tier === TIER_PREFIX && entry.base !== '' && entry.base === qAlt;
+      found.set(e, { entry, tier, edits, whole, lead });
     }
   }
 
@@ -377,6 +387,25 @@ function byId(a: string, b: string): number {
 }
 
 /**
+ * A base-of-the-title match joins the exact matches only when its BGG rank,
+ * times this, still beats the best exact match: an expansion or edition has
+ * to be well ahead of the plain title to lead ("Twilight Imperium: Fourth Edition", 7, over "Twilight
+ * Imperium", 6171), not a little ahead ("Ticket to Ride: Europe", 150, under
+ * "Ticket to Ride", 200).
+ */
+export const BASE_MATCH_RANK_PENALTY = 4;
+
+/**
+ * Exact matches and base-of-the-title matches sort together. A whole-title
+ * typo match ("gloom" for "gloomh") drops below the titles that start with
+ * what was typed, when there are any: the user is most likely still typing
+ * "Gloomhaven" (review M11). With no such title it keeps its place ("catann"
+ * -> Catan).
+ */
+const rankTier = (c: Candidate, typedPrefix: boolean) =>
+  c.lead ? TIER_EXACT : typedPrefix && c.tier === TIER_NEAR ? TIER_PREFIX + 0.5 : c.tier;
+
+/**
  * Searches the index. Best matches first, then by BGG rank, shortest name and
  * id, so the order never depends on the input order. A non-string, empty or
  * punctuation-only query finds nothing.
@@ -395,10 +424,18 @@ export function searchIndex(index: SearchIndex, query: string, rawLimit = 30): S
   // always rank below them anyway.
   if (found.size < limit) found = collect(index, q, qAlt, qTokens, true);
 
+  // Base-of-the-title matches (lead) that are far better ranked than the best
+  // exact match sort with the exact ones; the rest stay prefix matches.
+  let bestExact = Infinity;
+  for (const c of found.values()) if (c.tier === TIER_EXACT && c.edits === 0) bestExact = Math.min(bestExact, c.entry.game.rank);
+  for (const c of found.values()) c.lead = !!c.lead && c.entry.game.rank * BASE_MATCH_RANK_PENALTY < bestExact;
+  let typedPrefix = false;
+  for (const c of found.values()) if (c.tier === TIER_PREFIX) typedPrefix = true;
+
   return Array.from(found.values())
     .sort(
       (a, b) =>
-        a.tier - b.tier ||
+        rankTier(a, typedPrefix) - rankTier(b, typedPrefix) ||
         a.edits - b.edits ||
         (a.tier === TIER_FUZZY ? a.whole - b.whole : 0) ||
         a.entry.game.rank - b.entry.game.rank ||
@@ -420,7 +457,6 @@ let catalogById: Map<string, CatalogGame> | null = null;
 
 function loadFile(): IndexFile {
   // Required lazily so the ~0.8 MB of JSON is only parsed when search is used.
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
   return require('@/data/search-index.json') as IndexFile;
 }
 
@@ -441,4 +477,37 @@ export function getCatalogGame(id: string): CatalogGame | undefined {
     catalogById = new Map(getCatalogIndex().entries.map((e) => [e.game.id, e.game]));
   }
   return catalogById.get(id);
+}
+
+// ---------------------------------------------------------------------------
+// Searching your own lists (Collection, Friends)
+// ---------------------------------------------------------------------------
+
+type Titled = { bggId: string; title: string };
+
+/** An index over a list of games, to reuse across keystrokes. */
+export function buildGameIndex(items: ReadonlyArray<Titled>): SearchIndex {
+  return buildSearchIndex(items.map((g) => ({ id: g.bggId, name: g.title, year: 0, rank: 0 })));
+}
+
+/**
+ * The games a search shows, in their original order: titles that contain the
+ * query (as before) or match it word by word; when there are none, typo
+ * matches, so "wingspn" finds "Wingspan". A blank query shows everything. Pass an index from buildGameIndex to reuse it.
+ */
+export function searchGames<T extends Titled>(
+  items: ReadonlyArray<T>,
+  query: string,
+  index: SearchIndex = buildGameIndex(items)
+): T[] {
+  if (typeof query !== 'string' || !query.trim()) return [...items];
+  const lower = query.toLowerCase();
+  const found = searchIndex(index, query, Math.max(items.length, 1));
+  const plain = new Set(found.filter((r) => r.edits === 0).map((r) => r.id));
+  const exact = items.filter((g) => g.title.toLowerCase().includes(lower) || plain.has(g.bggId));
+  // Typo matches only when nothing matches as typed, so "king" doesn't also
+  // show (and "Enable N shown" switch) Wingspan (review M10).
+  if (exact.length > 0) return exact;
+  const typos = new Set(found.map((r) => r.id));
+  return items.filter((g) => typos.has(g.bggId));
 }

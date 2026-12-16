@@ -28,6 +28,8 @@ export const SITENAME = 'Roll For Game';
 /** Their terms require at least one hour. */
 export const PRICES_TTL_MS = 3 * 60 * 60 * 1000;
 const MAX_CACHED_GAMES = 60;
+/** Games looked at within the hour stay cached beyond MAX_CACHED_GAMES, up to this many. */
+const MAX_CACHED_GAMES_HARD = 300;
 const MAX_OFFERS_PER_ITEM = 15;
 /** Covers the whole request including reading the body. */
 export const TIMEOUT_MS = 10000;
@@ -57,6 +59,13 @@ export type Region = {
   destination: Destination;
   /** BoardGamePrices language codes worth showing (they use country codes: English is "GB"). */
   languages: string[];
+  /** The shopper's own country, when known (stores there are always local). */
+  country?: string;
+  /**
+   * True when BoardGamePrices doesn't cover the shopper's country and these
+   * are US prices instead: "Only stores in my country" then can't apply (M13).
+   */
+  fallback?: true;
 };
 
 // ---------------------------------------------------------------------------
@@ -163,20 +172,34 @@ export function countryFromLocale(locale: string | undefined | null): string | n
   return null;
 }
 
-/** The BoardGamePrices region for a country. Anything unsupported shops as US. */
+/**
+ * Other EU/EEA countries and Switzerland, without the euro and without a
+ * BoardGamePrices region of their own. They shop in the European (DE / EUR)
+ * region, which ships across Europe, rather than the US (review M13).
+ */
+const OTHER_EUROPEAN_COUNTRIES = new Set(['PL', 'CZ', 'HU', 'RO', 'NO', 'IS', 'LI', 'CH']);
+
+/**
+ * The BoardGamePrices region for a country. Other European countries shop in
+ * the European region; anything else unsupported gets US prices, marked
+ * `fallback`.
+ */
 export function regionForCountry(country: string | null): Region {
   switch (country) {
+    case 'US':
+      return { currency: 'USD', destination: 'US', languages: ['GB'], country };
     case 'GB':
-      return { currency: 'GBP', destination: 'GB', languages: ['GB'] };
+      return { currency: 'GBP', destination: 'GB', languages: ['GB'], country };
     case 'DK':
-      return { currency: 'DKK', destination: 'DK', languages: ['DK', 'GB'] };
+      return { currency: 'DKK', destination: 'DK', languages: ['DK', 'GB'], country };
     case 'SE':
-      return { currency: 'SEK', destination: 'SE', languages: ['SE', 'GB'] };
+      return { currency: 'SEK', destination: 'SE', languages: ['SE', 'GB'], country };
     default:
-      if (country && EURO_COUNTRIES.has(country)) {
-        return { currency: 'EUR', destination: 'DE', languages: country === 'DE' || country === 'AT' ? ['DE', 'GB'] : ['GB'] };
+      if (country && (EURO_COUNTRIES.has(country) || OTHER_EUROPEAN_COUNTRIES.has(country))) {
+        const languages = country === 'DE' || country === 'AT' || country === 'CH' || country === 'LI' ? ['DE', 'GB'] : ['GB'];
+        return { currency: 'EUR', destination: 'DE', languages, country };
       }
-      return { currency: 'USD', destination: 'US', languages: ['GB'] };
+      return { currency: 'USD', destination: 'US', languages: ['GB'], ...(country ? { country } : {}), fallback: true };
   }
 }
 
@@ -423,12 +446,16 @@ export function dealPriceText(
  * have destination DE (see regionForCountry), so there any euro-area store
  * counts as local: a guess, since we do not know which euro country the user
  * lives in. Elsewhere the store must be in the destination country itself.
- * A store with no country is never local.
+ * A store in `homeCountry` (the shopper's own) is local too. A store with
+ * no country is never local.
  */
-export function isLocalStore(storeCountry: string, destination: string): boolean {
+export function isLocalStore(storeCountry: string, destination: string, homeCountry?: string): boolean {
   const store = storeCountry.trim().toUpperCase();
   const dest = destination.trim().toUpperCase();
   if (!store || !dest) return false;
+  // A store in the shopper's own country is always local (a Polish store for a
+  // shopper in Poland, who gets European prices; M13).
+  if (homeCountry && store === homeCountry.trim().toUpperCase()) return true;
   return dest === 'DE' ? EURO_COUNTRIES.has(store) : store === dest;
 }
 
@@ -446,9 +473,14 @@ function dealPool(info: PriceInfo, languages: string[]): Deal[] {
  * The best few offers across all editions: editions in the user's languages
  * (or with no language listed) when there are any, then in-stock first, then
  * (when `destination` is given) stores in that country before foreign ones,
- * then cheapest price in `mode` (the total by default, or the product price
+ * then offers with known shipping before those with unknown shipping, then
+ * cheapest price in `mode` (the total by default, or the product price
  * alone). Out-of-stock offers only fill up the list when nothing
  * else is left.
+ *
+ * Unknown shipping goes last in its group in both modes: its "total" is only
+ * the product price, so it is not known to be cheaper than a real total, and
+ * without shipping the final cost is still unknown.
  *
  * With `localOnly` (and a destination) stores abroad are left out entirely
  * (see isLocalStore); `abroadCount` says how many that hides.
@@ -463,20 +495,30 @@ export function bestDeals(
   limit = 5,
   destination?: string,
   mode: DealPriceMode = DEFAULT_DEAL_PRICE_MODE,
-  localOnly = false
+  localOnly = false,
+  homeCountry?: string
 ): Deal[] {
   const home = destination?.trim().toUpperCase() ?? '';
-  const pool = dealPool(info, languages).filter((d) => !(localOnly && home) || isLocalStore(d.country, home));
-  const foreign = (d: Deal) => (home && d.country !== home ? 1 : 0);
+  const pool = dealPool(info, languages).filter((d) => !(localOnly && home) || isLocalStore(d.country, home, homeCountry));
+  // "Foreign" means what isLocalStore says, so in the euro region a cheaper
+  // French store isn't ranked below a dearer German one (review L9).
+  const foreign = (d: Deal) => (home && !isLocalStore(d.country, home, homeCountry) ? 1 : 0);
+  const unknownShipping = (d: Deal) => (d.shipping === null ? 1 : 0);
   return pool
     .slice()
-    .sort((a, b) => STOCK_ORDER[a.stock] - STOCK_ORDER[b.stock] || foreign(a) - foreign(b) || dealPrice(a, mode) - dealPrice(b, mode))
+    .sort(
+      (a, b) =>
+        STOCK_ORDER[a.stock] - STOCK_ORDER[b.stock] ||
+        foreign(a) - foreign(b) ||
+        unknownShipping(a) - unknownShipping(b) ||
+        dealPrice(a, mode) - dealPrice(b, mode)
+    )
     .slice(0, limit);
 }
 
 /** How many of the offers bestDeals would consider are from stores abroad (what `localOnly` hides). */
-export function abroadCount(info: PriceInfo, languages: string[], destination: string): number {
-  return dealPool(info, languages).filter((d) => !isLocalStore(d.country, destination)).length;
+export function abroadCount(info: PriceInfo, languages: string[], destination: string, homeCountry?: string): number {
+  return dealPool(info, languages).filter((d) => !isLocalStore(d.country, destination, homeCountry)).length;
 }
 
 /**
@@ -596,6 +638,10 @@ const priceCache = createDeviceCache<PriceInfo>('prices/v1', {
   ttlMs: PRICES_TTL_MS,
   maxEntries: MAX_CACHED_GAMES,
   validate: isPriceInfo,
+  // Their terms ask for an hour of caching: a game looked at within the hour
+  // is never evicted to make room (review L10), up to a hard cap.
+  keepYoungerThanMs: PRICES_EMPTY_TTL_MS,
+  hardMaxEntries: MAX_CACHED_GAMES_HARD,
 });
 
 /**
@@ -612,4 +658,63 @@ export async function getPrices(bggId: string, region: Region = deviceRegion()):
   return cachedFetch(priceCache, key, () => fetchPrices(bggId, region), {
     ttlFor: (info) => (offerCount(info) === 0 ? PRICES_EMPTY_TTL_MS : undefined),
   });
+}
+
+// ---------------------------------------------------------------------------
+// Several games at once (collection worth)
+// ---------------------------------------------------------------------------
+
+/**
+ * Fresh prices for one game from the device cache, or null (never fetches,
+ * never writes). Collection worth reads the game page's cache with this, so a
+ * game looked at in the last hours isn't asked for again.
+ */
+export async function peekPrices(bggId: string, region: Region = deviceRegion()): Promise<PriceInfo | null> {
+  if (!/^\d{1,9}$/.test(bggId)) return null;
+  const hit = await priceCache.get(`${bggId}/${region.currency}/${region.destination}`);
+  return hit?.fresh ? hit.value : null;
+}
+
+/** A few more seconds than one game: a 20-game answer is bigger. */
+export const BATCH_TIMEOUT_MS = 15000;
+
+/**
+ * One request for several BGG ids (the API takes `eid=1,2,3`). Returns a
+ * PriceInfo for every id asked about; an id with no items comes back with an
+ * empty `items` (nobody sells it, or it isn't known to them).
+ *
+ * GUESS (the live multi-id call could not be reached when this was written;
+ * the single-id response is documented in the fixture): a multi-id response
+ * has the same shape, one list of `items`, each item saying which BGG id it
+ * belongs to in `external_id` (the live ?eid=13,174430 fixture shows this).
+ * Items with no `external_id` can't be attributed to a game, so with more than
+ * one id they are ignored; if that leaves nothing out of a non-empty list the
+ * shape isn't what we think, and a PricesError('format') is thrown rather than
+ * recording "nobody sells these" for every game.
+ *
+ * Nothing is written to the game page's cache.
+ */
+export async function fetchPricesBatch(
+  bggIds: string[],
+  region: Region,
+  timeoutMs = BATCH_TIMEOUT_MS
+): Promise<Map<string, PriceInfo>> {
+  const ids = [...new Set(bggIds)];
+  for (const id of ids) if (!/^\d{1,9}$/.test(id)) throw new PricesError(`Not a BGG game id: ${id}`, 'invalid');
+  const out = new Map<string, PriceInfo>();
+  if (ids.length === 0) return out;
+  const raw = await getJson(priceUrl(ids, region), timeoutMs);
+  if (!isRecord(raw) || !('items' in raw) || !(raw.items == null || Array.isArray(raw.items))) {
+    throw new PricesError('Unexpected response from BoardGamePrices', 'format');
+  }
+  let rawItems = (raw.items as unknown[] | null) ?? [];
+  if (ids.length > 1) {
+    const attributed = rawItems.filter((it) => isRecord(it) && it.external_id != null);
+    if (rawItems.length > 0 && attributed.length === 0) {
+      throw new PricesError('Multi-id response has no external_id on its items', 'format');
+    }
+    rawItems = attributed;
+  }
+  for (const id of ids) out.set(id, parsePriceResponse({ ...raw, items: rawItems }, id, region.currency));
+  return out;
 }

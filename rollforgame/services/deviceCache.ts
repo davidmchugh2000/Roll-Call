@@ -7,6 +7,7 @@
  * known data when the device is offline.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { dataEpoch, isCurrentEpoch } from '@/services/dataEpoch';
 
 export type CacheHit<T> = { value: T; savedAt: number; fresh: boolean };
 export type Fetched<T> = { value: T; savedAt: number; stale: boolean };
@@ -21,6 +22,21 @@ export type DeviceCache<T> = {
   remove(key: string): Promise<void>;
 };
 
+// Index updates per namespace run one at a time: two set() calls that read the
+// index together would each write it back without the other's key, and that
+// entry would never be evicted (review L6).
+const indexQueues = new Map<string, Promise<unknown>>();
+
+function serialised<R>(prefix: string, work: () => Promise<R>): Promise<R> {
+  const run = (indexQueues.get(prefix) ?? Promise.resolve()).catch(() => undefined).then(work);
+  const tail = run.catch(() => undefined);
+  indexQueues.set(prefix, tail);
+  tail.then(() => {
+    if (indexQueues.get(prefix) === tail) indexQueues.delete(prefix);
+  });
+  return run;
+}
+
 export function createDeviceCache<T>(
   namespace: string,
   {
@@ -28,9 +44,18 @@ export function createDeviceCache<T>(
     maxEntries,
     now = () => Date.now(),
     validate,
+    keepYoungerThanMs = 0,
+    hardMaxEntries = Infinity,
   }: {
     ttlMs: number;
     maxEntries: number;
+    /**
+     * Entries saved less than this long ago are not evicted to keep to
+     * maxEntries (the cache may then hold more), up to hardMaxEntries.
+     * For an API whose terms ask for a minimum caching time (review L10).
+     */
+    keepYoungerThanMs?: number;
+    hardMaxEntries?: number;
     now?: () => number;
     /** Entries whose value fails this check (corrupt or from an older app version) read as missing. */
     validate?: (value: unknown) => boolean;
@@ -71,24 +96,37 @@ export function createDeviceCache<T>(
       const stored: Stored<T> = { savedAt, value };
       if (opts?.ttlMs !== undefined) stored.ttlMs = opts.ttlMs;
       await AsyncStorage.setItem(entryKey(key), JSON.stringify(stored));
-      const index = await readIndex();
-      index[key] = savedAt;
-      const keys = Object.keys(index);
-      if (keys.length > maxEntries) {
-        const evict = keys.sort((a, b) => index[a] - index[b]).slice(0, keys.length - maxEntries);
-        for (const k of evict) delete index[k];
-        await AsyncStorage.multiRemove(evict.map(entryKey));
-      }
-      await AsyncStorage.setItem(indexKey, JSON.stringify(index));
+      await serialised(prefix, async () => {
+        const index = await readIndex();
+        index[key] = savedAt;
+        const keys = Object.keys(index);
+        if (keys.length > maxEntries) {
+          const oldestFirst = keys.sort((a, b) => index[a] - index[b]);
+          const young = (k: string) => savedAt - index[k] < keepYoungerThanMs;
+          // Oldest first, but young entries only when past the hard cap.
+          const overSoft = keys.length - maxEntries;
+          const overHard = keys.length - hardMaxEntries;
+          const evict: string[] = [];
+          for (const k of oldestFirst) {
+            if (evict.length >= overSoft) break;
+            if (!young(k) || evict.length < overHard) evict.push(k);
+          }
+          for (const k of evict) delete index[k];
+          if (evict.length) await AsyncStorage.multiRemove(evict.map(entryKey));
+        }
+        await AsyncStorage.setItem(indexKey, JSON.stringify(index));
+      });
     },
 
     async remove(key) {
       await AsyncStorage.removeItem(entryKey(key));
-      const index = await readIndex();
-      if (key in index) {
-        delete index[key];
-        await AsyncStorage.setItem(indexKey, JSON.stringify(index));
-      }
+      await serialised(prefix, async () => {
+        const index = await readIndex();
+        if (key in index) {
+          delete index[key];
+          await AsyncStorage.setItem(indexKey, JSON.stringify(index));
+        }
+      });
     },
   };
 }
@@ -106,12 +144,14 @@ export async function cachedFetch<T>(
   fetcher: () => Promise<T>,
   { force = false, ttlFor }: { force?: boolean; ttlFor?: (value: T) => number | undefined } = {}
 ): Promise<Fetched<T>> {
+  const epoch = dataEpoch();
   const hit = await cache.get(key);
   if (hit?.fresh && !force) return { value: hit.value, savedAt: hit.savedAt, stale: false };
   try {
     const value = await fetcher();
-    // A failed write (e.g. storage full) must not hide fresh data.
-    await cache.set(key, value, { ttlMs: ttlFor?.(value) }).catch(() => undefined);
+    // A failed write (e.g. storage full) must not hide fresh data. Nothing is
+    // saved when "Delete all my data" ran during the fetch.
+    if (isCurrentEpoch(epoch)) await cache.set(key, value, { ttlMs: ttlFor?.(value) }).catch(() => undefined);
     return { value, savedAt: Date.now(), stale: false };
   } catch (err) {
     if (hit) return { value: hit.value, savedAt: hit.savedAt, stale: true };
@@ -121,6 +161,8 @@ export async function cachedFetch<T>(
 
 /** "just now", "5 min ago", "3 h ago", "2 days ago". */
 export function formatAge(savedAt: number, now: number = Date.now()): string {
+  // A damaged saved timestamp must not read "NaN days ago" (review L25).
+  if (!Number.isFinite(savedAt)) return 'a while ago';
   const min = Math.max(0, Math.floor((now - savedAt) / 60000));
   if (min < 1) return 'just now';
   if (min < 60) return `${min} min ago`;
