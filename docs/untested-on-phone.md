@@ -104,6 +104,8 @@ So each deal row says "Store in <country>" with the flag, and the footer says "B
 | Match system | Guess on device. | With Match system picked, switching the phone between light and dark mode flips Daylight/Midnight. |
 | Heading fonts (Space Grotesk, Fraunces, Fredoka, Cinzel) | Fact on web; guess on device. | Screen titles use the theme's font; if a font fails it falls back to the system font, not blank text. |
 | Meeple Pop hard shadow (`boxShadow`) | Guess, needs the new architecture (Expo 54 default). | Cards and the Roll button show a solid offset shadow on both platforms. |
+| Match app icon to theme (iPhone) | Fact in tests with a stand-in phone, and the iOS project generates with all icons; never run on an iPhone. | With the switch on, picking a theme changes the home screen icon after iOS's own message. Switching off, or Match system, brings the regular icon back. |
+| Regular icon in dark mode (iOS 18 and later) | Guess. | With the phone in dark mode, the home screen shows the navy icon. |
 | Status bar text | Guess. | Dark text on Daylight and Meeple Pop, light text on the dark themes. |
 
 ## Not covered anywhere

@@ -8,6 +8,7 @@ import { useRecentSearchesStore } from '@/stores/recentSearchesStore';
 import { resetPriceMemoryCache } from '@/services/priceMemory';
 import { resetCollectionWorthCache } from '@/services/collectionWorth';
 import { resetSyncAnswerChecks } from '@/services/collectionMerge';
+import { applyAppIcon } from '@/services/appIcon';
 import { startNewDataEpoch } from '@/services/dataEpoch';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useThemeStore } from '@/stores/themeStore';
@@ -77,4 +78,7 @@ export async function deleteAllMyData(): Promise<void> {
   if (keys == null) await AsyncStorage.clear();
   else if (keys.length > 0) await AsyncStorage.multiRemove(keys);
   await Promise.all([useFilterStore.persist.clearStorage(), useThemeStore.persist.clearStorage()]);
+  // A theme icon goes back to the regular one. Not awaited: iOS may hold it
+  // until its own "icon changed" message is closed.
+  void applyAppIcon(null);
 }

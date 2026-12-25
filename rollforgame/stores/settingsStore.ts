@@ -16,6 +16,8 @@ type SettingsState = {
   showCollectionWorth: boolean;
   /** Show a heart button on the Collection tab that opens the BGG wishlist (see services/wishlist.ts). Off by default. */
   showWishlist: boolean;
+  /** The iPhone app icon follows the theme picked in Appearance (see services/appIcon.ts). Off by default. */
+  matchAppIcon: boolean;
   /** How the Roll button leans (see services/rollStyle.ts). */
   rollStyle: RollStyle;
   setBggUsername: (username: string) => Promise<void>;
@@ -24,6 +26,7 @@ type SettingsState = {
   setDealsLocalOnly: (localOnly: boolean) => Promise<void>;
   setShowCollectionWorth: (show: boolean) => Promise<void>;
   setShowWishlist: (show: boolean) => Promise<void>;
+  setMatchAppIcon: (match: boolean) => Promise<void>;
   setRollStyle: (style: RollStyle) => Promise<void>;
   loadSettings: () => Promise<void>;
 };
@@ -37,6 +40,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   dealsLocalOnly: true,
   showCollectionWorth: false,
   showWishlist: false,
+  matchAppIcon: false,
   rollStyle: DEFAULT_ROLL_STYLE,
 
   setBggUsername: async (username) => {
@@ -69,6 +73,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     await persistSettings({ ...get(), showWishlist: show });
   },
 
+  setMatchAppIcon: async (match) => {
+    set({ matchAppIcon: match });
+    await persistSettings({ ...get(), matchAppIcon: match });
+  },
+
   setRollStyle: async (style) => {
     set({ rollStyle: style });
     await persistSettings({ ...get(), rollStyle: style });
@@ -93,6 +102,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       // Off unless the saved value is exactly true.
       showCollectionWorth: saved.showCollectionWorth === true,
       showWishlist: saved.showWishlist === true,
+      matchAppIcon: saved.matchAppIcon === true,
       // Older settings have no roll style: Pure random.
       rollStyle: toRollStyle(saved.rollStyle),
     });
@@ -101,12 +111,29 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
 /** Saves the settings; a failed write is logged (the change stays for this run). */
 function persistSettings(state: Partial<SettingsState>): Promise<void> {
-  const { bggUsername, notRecommendedThreshold, dealPriceMode, dealsLocalOnly, showCollectionWorth, showWishlist, rollStyle } =
-    state as SettingsState;
+  const {
+    bggUsername,
+    notRecommendedThreshold,
+    dealPriceMode,
+    dealsLocalOnly,
+    showCollectionWorth,
+    showWishlist,
+    matchAppIcon,
+    rollStyle,
+  } = state as SettingsState;
   return logFailure('Saving settings', () =>
     AsyncStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ bggUsername, notRecommendedThreshold, dealPriceMode, dealsLocalOnly, showCollectionWorth, showWishlist, rollStyle })
+      JSON.stringify({
+        bggUsername,
+        notRecommendedThreshold,
+        dealPriceMode,
+        dealsLocalOnly,
+        showCollectionWorth,
+        showWishlist,
+        matchAppIcon,
+        rollStyle,
+      })
     )
   );
 }
