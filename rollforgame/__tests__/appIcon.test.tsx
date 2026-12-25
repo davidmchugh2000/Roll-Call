@@ -102,6 +102,16 @@ describe('Match app icon to theme', () => {
     expect(alert).toHaveBeenCalledTimes(1);
   });
 
+  it('says so when iOS refuses the icon for a picked theme', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await press(SWITCH);
+    mockPhone.fail = true;
+    await press('Dungeon theme');
+    expect(useThemeStore.getState().choice).toBe('dungeon');
+    expect(alert).toHaveBeenCalledTimes(1);
+  });
+
   it('is saved and loaded', async () => {
     await press(SWITCH);
     await act(async () => {

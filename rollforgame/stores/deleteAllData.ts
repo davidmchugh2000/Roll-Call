@@ -69,6 +69,9 @@ export function resetAllStores(): void {
 export async function deleteAllMyData(): Promise<void> {
   startNewDataEpoch();
   resetAllStores();
+  // A theme icon goes back to the regular one. Not awaited: iOS may hold it
+  // until its own "icon changed" message is closed.
+  void applyAppIcon(null);
   let keys: string[] | null = null;
   try {
     keys = appStorageKeys(await AsyncStorage.getAllKeys());
@@ -78,7 +81,4 @@ export async function deleteAllMyData(): Promise<void> {
   if (keys == null) await AsyncStorage.clear();
   else if (keys.length > 0) await AsyncStorage.multiRemove(keys);
   await Promise.all([useFilterStore.persist.clearStorage(), useThemeStore.persist.clearStorage()]);
-  // A theme icon goes back to the regular one. Not awaited: iOS may hold it
-  // until its own "icon changed" message is closed.
-  void applyAppIcon(null);
 }

@@ -24,9 +24,9 @@ export function AppearancePicker() {
   const matchAppIcon = useSettingsStore((s) => s.matchAppIcon);
   const theme = useAppTheme();
 
-  const pick = (next: ThemeChoice) => {
+  const pick = async (next: ThemeChoice) => {
     setChoice(next);
-    if (matchAppIcon) void applyAppIcon(themeIcon(next));
+    if (matchAppIcon && canChangeAppIcon() && !(await applyAppIcon(themeIcon(next)))) alertIconFailed();
   };
 
   return (
@@ -77,6 +77,10 @@ export function AppearancePicker() {
   );
 }
 
+function alertIconFailed() {
+  Alert.alert("Couldn't change the app icon", 'Try again in a moment.');
+}
+
 /** "Match app icon to theme", with the icon the current theme gives. */
 function MatchIconRow({ choice }: { choice: ThemeChoice }) {
   const matchAppIcon = useSettingsStore((s) => s.matchAppIcon);
@@ -88,7 +92,7 @@ function MatchIconRow({ choice }: { choice: ThemeChoice }) {
     setMatchAppIcon(next);
     if (await applyAppIcon(next ? themeIcon(choice) : null)) return;
     setMatchAppIcon(!next);
-    Alert.alert("Couldn't change the app icon", 'Try again in a moment.');
+    alertIconFailed();
   };
 
   return (

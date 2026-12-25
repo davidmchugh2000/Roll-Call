@@ -6,6 +6,13 @@
 # Needs: secrets.ts present, and either an App Store Connect API key (preferred) or
 # Xcode signed in to the Apple ID for team LW3A67M9JB.
 #
+# After pulling a commit that changes icons or native packages, update ios/ first
+# (this script doesn't): npm install, copy the icon sets into
+# ios/RollCall/Images.xcassets and list the theme icons in
+# ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES (plugins/withThemeIcons.js has the
+# names), then pod install. Without the pod the "Match app icon to theme" switch
+# is hidden.
+#
 # The API key keeps uploads working when Xcode's Apple ID sign-in expires
 # ("Failed to Use Accounts ... missing Xcode-Token"). It lives outside the repo:
 #   ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8
