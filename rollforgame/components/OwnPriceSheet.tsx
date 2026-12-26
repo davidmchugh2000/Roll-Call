@@ -11,7 +11,8 @@ const SYMBOLS: Record<string, string> = { USD: '$', GBP: '£', EUR: '€', DKK: 
 /**
  * A small dialog to set, change or remove the user's own price for one game,
  * in the phone's region currency. Nothing changes until Save or Remove. To
- * show it over another Modal, render it inside that Modal (iOS).
+ * show it over another Modal, render it inside that Modal (iOS). Colors
+ * are inline: on web, theme classes don't reach inside a Modal.
  */
 export function OwnPriceSheet({
   visible,
@@ -62,13 +63,13 @@ export function OwnPriceSheet({
         style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}
       >
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20 }}>
-          <View className="bg-surface border-border p-4" style={cardShape(theme)} accessibilityViewIsModal>
-            <Heading className="text-textPrimary text-base font-bold mb-3" numberOfLines={2} accessibilityRole="header">
+          <View style={{ backgroundColor: c.surface, ...cardShape(theme), borderColor: c.border, padding: 16 }} accessibilityViewIsModal>
+            <Heading style={{ color: c.textPrimary, fontSize: 16, fontWeight: '700', marginBottom: 12 }} numberOfLines={2} accessibilityRole="header">
               {title}
             </Heading>
             <View className="flex-row items-center mb-2" style={{ gap: 8 }}>
-              <Text className="text-textSecondary text-base font-semibold">
-                {SYMBOLS[currency] ?? ''} {currency}
+              <Text style={{ color: c.textSecondary, fontSize: 16, fontWeight: '600', flexShrink: 0 }} numberOfLines={1}>
+                {SYMBOLS[currency] ? `${SYMBOLS[currency]} ${currency}` : currency}
               </Text>
               <TextInput
                 value={text}
@@ -85,6 +86,7 @@ export function OwnPriceSheet({
                 accessibilityLabel={`Your price in ${currency}`}
                 style={{
                   flex: 1,
+                  minWidth: 0,
                   minHeight: 44,
                   paddingHorizontal: 12,
                   fontSize: 18,
@@ -96,11 +98,11 @@ export function OwnPriceSheet({
               />
             </View>
             {amount === null && text.trim() !== '' && (
-              <Text className="text-danger text-xs mb-2" accessibilityLiveRegion="polite">
+              <Text style={{ color: c.danger, fontSize: 12, marginBottom: 8 }} accessibilityLiveRegion="polite">
                 Type an amount like {priceInputText(45.5, locale)}, up to a million.
               </Text>
             )}
-            <Text className="text-textMuted text-xs mb-4">
+            <Text style={{ color: c.textMuted, fontSize: 12, marginBottom: 16 }}>
               {other ? `You saved ${other} before. ` : ''}Counts instead of the store price in your collection worth and wishlist.
               Kept on this phone only.
             </Text>
@@ -127,7 +129,7 @@ export function OwnPriceSheet({
               accessibilityLabel="Cancel"
               style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center', marginTop: 4 }}
             >
-              <Text className="text-link text-sm font-semibold">Cancel</Text>
+              <Text style={{ color: c.link, fontSize: 14, fontWeight: '600' }}>Cancel</Text>
             </TouchableOpacity>
             {saved && (
               <TouchableOpacity
@@ -139,7 +141,7 @@ export function OwnPriceSheet({
                 accessibilityLabel="Remove your price"
                 style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center' }}
               >
-                <Text className="text-textMuted text-sm">Remove your price</Text>
+                <Text style={{ color: c.textMuted, fontSize: 14 }}>Remove your price</Text>
               </TouchableOpacity>
             )}
           </View>

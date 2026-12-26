@@ -100,7 +100,7 @@ export function UnpricedSheet({
                   accessibilityLabel={`Add your price for ${item.title}`}
                   style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }}
                 >
-                  <Text className="text-link text-sm font-semibold">Add price</Text>
+                  <Text style={{ color: c.link, fontSize: 14, fontWeight: '600' }}>Add price</Text>
                 </TouchableOpacity>
               </View>
             );

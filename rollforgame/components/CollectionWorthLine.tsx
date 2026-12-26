@@ -12,9 +12,8 @@ export const BOARDGAMEPRICES_URL = 'https://boardgameprices.com';
 
 /**
  * One quiet line under the Collection header: "Worth about $1,234 · 212 of
- * 240 priced" (", 8 by you" when some prices are the user's own), or
- * "Pricing your collection… 40/240" while it works. Tap for
- * a short note on where the number comes from, with the link back to
+ * 240 priced", or "Pricing your collection… 40/240" while it works. Tap for
+ * a short note (which says how many prices are the user's own) on where the number comes from, with the link back to
  * BoardGamePrices.com. Renders nothing while the setting is off; the screen
  * only mounts it when it is on, and the hook does no work otherwise.
  */
@@ -53,9 +52,8 @@ export function CollectionWorthLine() {
     const total = shortPrice(worth.total, worth.currency, locale);
     // Credit BoardGamePrices only when some of the total is theirs.
     const via = worth.pricedCount > worth.ownPricedCount ? ' via BoardGamePrices' : '';
-    const byYou = worth.ownPricedCount > 0 ? `, ${worth.ownPricedCount} by you` : '';
-    text = `Worth about ${total}${via} · ${worth.pricedCount} of ${worth.ownedCount} priced${byYou}`;
-    label = `Collection worth about ${total}${via}, ${worth.pricedCount} of ${worth.ownedCount} games priced${byYou}`;
+    text = `Worth about ${total}${via} · ${worth.pricedCount} of ${worth.ownedCount} priced`;
+    label = `Collection worth about ${total}${via}, ${worth.pricedCount} of ${worth.ownedCount} games priced`;
   }
 
   return (
@@ -76,7 +74,7 @@ export function CollectionWorthLine() {
           with your Deals settings. Games with no offer are left out, and stores may charge differently at checkout.{' '}
           {worth.ownPricedCount > 0 &&
             (worth.pricedCount > worth.ownPricedCount
-              ? 'Prices you set yourself count instead of the store price. '
+              ? `${worth.ownPricedCount} of these ${worth.ownPricedCount === 1 ? 'is a price' : 'are prices'} you set yourself, used instead of the store price. `
               : 'Right now every price counted is one you set yourself. ')}
           <Text
             className="text-link font-semibold"

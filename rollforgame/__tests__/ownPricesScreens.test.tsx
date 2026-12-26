@@ -170,16 +170,16 @@ describe('collection worth with your prices', () => {
     worthGames();
     await mount(<CollectionScreen />);
     expect(textOf(tree!)).toContain('Worth about $166 via BoardGamePrices · 2 of 3 priced');
-    expect(textOf(tree!)).not.toContain('by you');
+    expect(textOf(tree!)).not.toContain('you set yourself');
     const calls = boardGamePriceCalls();
     await set('174430', 100);
     await set('custom-5', 10);
-    expect(textOf(tree!)).toContain('Worth about $156 via BoardGamePrices · 3 of 4 priced, 2 by you');
+    expect(textOf(tree!)).toContain('Worth about $156 via BoardGamePrices · 3 of 4 priced');
     expect(textOf(tree!)).not.toContain('Pricing your');
     expect(boardGamePriceCalls()).toBe(calls);
     expect(String(fetchMock.mock.calls[0][0])).not.toContain('custom');
     await act(async () => worthLine().props.onPress());
-    expect(textOf(tree!)).toContain('Prices you set yourself count instead of the store price.');
+    expect(textOf(tree!)).toContain('2 of these are prices you set yourself, used instead of the store price.');
   });
 
   it('does not credit BoardGamePrices when every price is yours', async () => {
@@ -188,7 +188,7 @@ describe('collection worth with your prices', () => {
     await set('266192', 20);
     await set('822', 5);
     await mount(<CollectionScreen />);
-    expect(textOf(tree!)).toContain('Worth about $25 · 3 of 3 priced, 3 by you');
+    expect(textOf(tree!)).toContain('Worth about $25 · 3 of 3 priced');
   });
 
   it('ignores a price in another currency', async () => {
@@ -196,7 +196,7 @@ describe('collection worth with your prices', () => {
     await set('822', 5, 'EUR');
     await mount(<CollectionScreen />);
     expect(textOf(tree!)).toContain('2 of 3 priced');
-    expect(textOf(tree!)).not.toContain('by you');
+    expect(textOf(tree!)).not.toContain('you set yourself');
   });
 });
 
@@ -219,7 +219,7 @@ describe('adding a price from the unpriced list', () => {
     expect(text).toContain('Every game has a price now.');
     expect(text).not.toContain('0 without a price');
     expect(text).not.toContain('No store BoardGamePrices checks');
-    expect(text).toContain('3 of 3 priced, 1 by you');
+    expect(text).toContain('3 of 3 priced');
   });
 });
 
