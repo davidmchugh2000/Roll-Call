@@ -3,6 +3,7 @@ import { computeWorth, ownedBggIds, priceCollection, type WorthEntries, type Wor
 import { deviceRegion } from '@/services/prices';
 import { subscribeDataEpoch } from '@/services/dataEpoch';
 import { useCollectionStore } from '@/stores/collectionStore';
+import { useOwnPricesStore } from '@/stores/ownPricesStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 export type CollectionWorthState =
@@ -16,7 +17,8 @@ export type CollectionWorthState =
  * off. Prices the user's own games (see services/collectionWorth.ts); the
  * total follows the Deals settings (price mode, home stores only) at once,
  * without fetching again. Toggling a game on or off doesn't restart pricing:
- * only the set of owned BGG ids matters.
+ * only the set of owned BGG ids matters. The user's own prices are applied to
+ * the total at once, without pricing again.
  */
 export function useCollectionWorth(): CollectionWorthState {
   const enabled = useSettingsStore((s) => s.showCollectionWorth);
@@ -24,6 +26,9 @@ export function useCollectionWorth(): CollectionWorthState {
   const localOnly = useSettingsStore((s) => s.dealsLocalOnly);
   const games = useCollectionStore((s) => s.games);
   const region = useMemo(() => deviceRegion(), []);
+  const ownPrices = useOwnPricesStore((s) => s.prices);
+  // Never priced by BoardGamePrices; they count when the user gave them a price.
+  const customIds = useMemo(() => games.filter((g) => g.source === 'custom').map((g) => g.bggId), [games]);
   const idsKey = useMemo(() => (enabled ? ownedBggIds(games).sort().join(',') : ''), [enabled, games]);
   const ids = useMemo(() => (idsKey ? idsKey.split(',') : []), [idsKey]);
   const [run, setRun] = useState<{ entries: WorthEntries; done: number; total: number; finished: boolean }>({
@@ -68,7 +73,10 @@ export function useCollectionWorth(): CollectionWorthState {
     };
   }, [enabled, ids, region]);
 
-  const worth = useMemo(() => computeWorth(ids, run.entries, region, mode, localOnly), [ids, run.entries, region, mode, localOnly]);
+  const worth = useMemo(
+    () => computeWorth(ids, run.entries, region, mode, localOnly, ownPrices, customIds),
+    [ids, run.entries, region, mode, localOnly, ownPrices, customIds]
+  );
   if (!enabled) return { status: 'off' };
   if (!run.finished && ids.length > 0) return { status: 'loading', done: run.done, total: run.total || ids.length, worth };
   return { status: 'ready', worth };

@@ -195,7 +195,7 @@ describe('Wishlist screen', () => {
     await act(() => byLabel('Open BoardGamePrices.com')[0].props.onPress());
     expect(open).toHaveBeenCalledWith('https://boardgameprices.com');
     await act(() => byLabel('Gloomhaven, 2017, from $120')[0].props.onPress());
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/game/[id]', params: { id: '174430', name: 'Gloomhaven' } });
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/game/[id]', params: { id: '174430', name: 'Gloomhaven', from: 'wishlist' } });
   });
 
   it('uses the saved copy on the next visit', async () => {
@@ -260,7 +260,7 @@ describe('Games without a price', () => {
     const text = textOf(tree!);
     expect(text).toContain('No store BoardGamePrices checks');
     await act(() => byLabel('Carcassonne').slice(-1)[0].props.onPress());
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/game/[id]', params: { id: '822', name: 'Carcassonne' } });
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/game/[id]', params: { id: '822', name: 'Carcassonne', from: 'wishlist' } });
     expect(textOf(tree!)).not.toContain('No store BoardGamePrices checks');
   });
 

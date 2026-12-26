@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getWishlist, type WishlistItem } from '@/services/wishlist';
 import { effectiveLocalOnly, priceCollection, variantKey, type WorthEntries } from '@/services/collectionWorth';
 import { deviceRegion } from '@/services/prices';
+import { ownPriceIn, ownPriceOf } from '@/services/ownPrices';
+import { useOwnPricesStore } from '@/stores/ownPricesStore';
 import { dataEpoch, isCurrentEpoch, subscribeDataEpoch } from '@/services/dataEpoch';
 import { useSettingsStore } from '@/stores/settingsStore';
 
@@ -59,10 +61,13 @@ export function useWishlist(username: string): { load: WishlistLoad; refresh: ()
 
 /**
  * Today's top-deal price for each id, as Collection worth counts it (same
- * cache, same Deals settings). Missing ids are not priced (yet, or at all).
+ * cache, same Deals settings). The user's own price replaces it. Missing ids
+ * are not priced (yet, or at all).
  */
 export function useTopPrices(ids: readonly string[]): {
   prices: Map<string, number>;
+  /** Ids whose price in `prices` is the user's own. */
+  own: Set<string>;
   /** Ids BoardGamePrices was asked about (priced or not). */
   checked: Set<string>;
   currency: string;
@@ -107,7 +112,8 @@ export function useTopPrices(ids: readonly string[]): {
     };
   }, [idsKey, region]);
 
-  const prices = useMemo(() => {
+  const ownPrices = useOwnPricesStore((s) => s.prices);
+  const { prices, own } = useMemo(() => {
     const key = variantKey(mode, effectiveLocalOnly(localOnly, region));
     const out = new Map<string, number>();
     for (const [id, entry] of Object.entries(entries)) {
@@ -115,9 +121,16 @@ export function useTopPrices(ids: readonly string[]): {
       const price = entry.p[key];
       if (typeof price === 'number' && price > 0) out.set(id, price);
     }
-    return out;
-  }, [entries, mode, localOnly, region]);
+    const mine = new Set<string>();
+    for (const id of idsKey ? idsKey.split(',') : []) {
+      const price = ownPriceIn(ownPriceOf(ownPrices, id), region.currency);
+      if (price === null) continue;
+      out.set(id, price);
+      mine.add(id);
+    }
+    return { prices: out, own: mine };
+  }, [entries, mode, localOnly, region, ownPrices, idsKey]);
 
   const checked = useMemo(() => new Set(Object.keys(entries)), [entries]);
-  return { prices, checked, currency: region.currency, pricing: idsKey !== '' && doneKey !== idsKey };
+  return { prices, own, checked, currency: region.currency, pricing: idsKey !== '' && doneKey !== idsKey };
 }

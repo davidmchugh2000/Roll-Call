@@ -12,7 +12,8 @@ export const BOARDGAMEPRICES_URL = 'https://boardgameprices.com';
 
 /**
  * One quiet line under the Collection header: "Worth about $1,234 · 212 of
- * 240 priced", or "Pricing your collection… 40/240" while it works. Tap for
+ * 240 priced" (", 8 by you" when some prices are the user's own), or
+ * "Pricing your collection… 40/240" while it works. Tap for
  * a short note on where the number comes from, with the link back to
  * BoardGamePrices.com. Renders nothing while the setting is off; the screen
  * only mounts it when it is on, and the hook does no work otherwise.
@@ -50,8 +51,11 @@ export function CollectionWorthLine() {
     label = 'Collection worth: no prices found yet';
   } else {
     const total = shortPrice(worth.total, worth.currency, locale);
-    text = `Worth about ${total} via BoardGamePrices · ${worth.pricedCount} of ${worth.ownedCount} priced`;
-    label = `Collection worth about ${total} via BoardGamePrices, ${worth.pricedCount} of ${worth.ownedCount} games priced`;
+    // Credit BoardGamePrices only when some of the total is theirs.
+    const via = worth.pricedCount > worth.ownPricedCount ? ' via BoardGamePrices' : '';
+    const byYou = worth.ownPricedCount > 0 ? `, ${worth.ownPricedCount} by you` : '';
+    text = `Worth about ${total}${via} · ${worth.pricedCount} of ${worth.ownedCount} priced${byYou}`;
+    label = `Collection worth about ${total}${via}, ${worth.pricedCount} of ${worth.ownedCount} games priced${byYou}`;
   }
 
   return (
@@ -70,6 +74,10 @@ export function CollectionWorthLine() {
         <Text className="text-textMuted text-xs mt-1">
           An estimate: today's cheapest offer for each game you own, from BoardGamePrices.com, in your region's currency and
           with your Deals settings. Games with no offer are left out, and stores may charge differently at checkout.{' '}
+          {worth.ownPricedCount > 0 &&
+            (worth.pricedCount > worth.ownPricedCount
+              ? 'Prices you set yourself count instead of the store price. '
+              : 'Right now every price counted is one you set yourself. ')}
           <Text
             className="text-link font-semibold"
             accessibilityRole="link"
@@ -96,6 +104,7 @@ export function CollectionWorthLine() {
       <UnpricedSheet
         visible={listOpen}
         games={unpriced}
+        pricing={state.status === 'loading'}
         onClose={() => setListOpen(false)}
         onOpen={(g) => router.push({ pathname: '/game/[id]', params: { id: g.bggId, name: g.title } })}
       />

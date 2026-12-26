@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { FlatList, Image, Modal, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { thumbUri } from '@/services/expansionThumbs';
 import { controlShape } from '@/components/Themed';
+import { OwnPriceSheet } from '@/components/OwnPriceSheet';
 import { useAppTheme } from '@/theme/useAppTheme';
 
 export type UnpricedGame = { bggId: string; title: string; thumbnail: string };
@@ -9,37 +11,46 @@ export type UnpricedGame = { bggId: string; title: string; thumbnail: string };
 /**
  * A sheet listing games BoardGamePrices has no price for (collection worth
  * and the wishlist). Each row opens the game page; `onOpen` gets the id after
- * the sheet starts closing.
+ * the sheet starts closing. "Add price" sets the user's own price over the
+ * list; the game then drops out of `games`.
  */
 export function UnpricedSheet({
   visible,
   games,
+  pricing = false,
   onClose,
   onOpen,
 }: {
   visible: boolean;
   games: readonly UnpricedGame[];
+  /** Prices are being looked up again, so an empty list doesn't mean everything has one. */
+  pricing?: boolean;
   onClose: () => void;
   onOpen: (game: UnpricedGame) => void;
 }) {
   const theme = useAppTheme();
   const c = theme.colors;
   const n = games.length;
+  // Kept after closing, so the dialog doesn't empty while it fades out.
+  const [editing, setEditing] = useState<UnpricedGame | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
         <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text style={{ color: c.textPrimary, fontSize: 20, fontWeight: '700' }} accessibilityRole="header">
-            {n} without a price
+          <Text style={{ color: c.textPrimary, fontSize: 20, fontWeight: '700', flex: 1, paddingRight: 12 }} accessibilityRole="header">
+            {n > 0 ? `${n} without a price` : pricing ? 'Checking prices…' : 'Every game has a price now.'}
           </Text>
           <TouchableOpacity onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
             <Text style={{ color: c.textMuted, fontSize: 14, fontWeight: '600' }}>Done</Text>
           </TouchableOpacity>
         </View>
-        <Text style={{ color: c.textMuted, fontSize: 12, paddingHorizontal: 16, marginBottom: 12 }}>
-          No store BoardGamePrices checks has these for sale in your region right now, often because they are out of print.
-          Prices are checked again in a few hours.
-        </Text>
+        {n > 0 && (
+          <Text style={{ color: c.textMuted, fontSize: 12, paddingHorizontal: 16, marginBottom: 12 }}>
+            No store BoardGamePrices checks has these for sale in your region right now, often because they are out of print.
+            Prices are checked again in a few hours.
+          </Text>
+        )}
         <FlatList
           data={games}
           keyExtractor={(g) => g.bggId}
@@ -48,14 +59,7 @@ export function UnpricedSheet({
           renderItem={({ item }) => {
             const uri = thumbUri(item.thumbnail);
             return (
-              <TouchableOpacity
-                onPress={() => {
-                  onClose();
-                  onOpen(item);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={item.title}
-                accessibilityHint="Opens the game page"
+              <View
                 style={{
                   backgroundColor: theme.colors.surface,
                   ...controlShape(theme),
@@ -66,20 +70,46 @@ export function UnpricedSheet({
                   overflow: 'hidden',
                 }}
               >
-                {uri ? (
-                  <Image source={{ uri }} style={{ width: 44, height: 44 }} resizeMode="cover" />
-                ) : (
-                  <View style={{ width: 44, height: 44, backgroundColor: c.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ fontSize: 18 }}>🎲</Text>
-                  </View>
-                )}
-                <Text style={{ color: c.textPrimary, fontWeight: '600', flex: 1, paddingHorizontal: 12 }} numberOfLines={1}>
-                  {item.title}
-                </Text>
-              </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => {
+                    onClose();
+                    onOpen(item);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.title}
+                  accessibilityHint="Opens the game page"
+                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+                >
+                  {uri ? (
+                    <Image source={{ uri }} style={{ width: 44, height: 44 }} resizeMode="cover" />
+                  ) : (
+                    <View style={{ width: 44, height: 44, backgroundColor: c.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
+                      <Text style={{ fontSize: 18 }}>🎲</Text>
+                    </View>
+                  )}
+                  <Text style={{ color: c.textPrimary, fontWeight: '600', flex: 1, paddingHorizontal: 12 }} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => {
+                    setEditing(item);
+                    setEditorOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add your price for ${item.title}`}
+                  style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }}
+                >
+                  <Text className="text-link text-sm font-semibold">Add price</Text>
+                </TouchableOpacity>
+              </View>
             );
           }}
         />
+        {/* Inside this Modal: iOS can't show a second one beside it. */}
+        {editing && (
+          <OwnPriceSheet visible={editorOpen} gameId={editing.bggId} title={editing.title} onClose={() => setEditorOpen(false)} />
+        )}
       </SafeAreaView>
     </Modal>
   );

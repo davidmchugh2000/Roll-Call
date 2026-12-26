@@ -9,6 +9,7 @@ import { thumbUri } from '@/services/expansionThumbs';
 import { formatAge } from '@/services/deviceCache';
 import { deviceLocale } from '@/services/prices';
 import { shortPrice } from '@/services/priceMemory';
+import { ownPriceText } from '@/services/ownPrices';
 import { BOARDGAMEPRICES_URL } from '@/components/CollectionWorthLine';
 import { EmptyState } from '@/components/EmptyState';
 import { UnpricedSheet } from '@/components/UnpricedSheet';
@@ -19,7 +20,8 @@ import { useAppTheme } from '@/theme/useAppTheme';
  * The user's BGG wishlist, grouped by BGG's priorities (Must have first).
  * Opened from the gift button on the Collection tab (Settings > Show wishlist).
  * Each row opens the game page, which has the full Deals list; the price on
- * a row is today's cheapest offer, as Collection worth counts it.
+ * a row is today's cheapest offer, as Collection worth counts it, or the
+ * user's own price when they set one.
  */
 export default function WishlistScreen() {
   const theme = useAppTheme();
@@ -28,7 +30,9 @@ export default function WishlistScreen() {
   const { load, refresh } = useWishlist(username);
   const items = load.status === 'ready' ? load.items : [];
   const ids = useMemo(() => items.map((i) => i.bggId), [items]);
-  const { prices, checked, currency, pricing } = useTopPrices(ids);
+  const { prices, own, checked, currency, pricing } = useTopPrices(ids);
+  // Credit BoardGamePrices only when a price shown is theirs.
+  const hasStorePrices = items.some((i) => prices.has(i.bggId) && !own.has(i.bggId));
   const [listOpen, setListOpen] = useState(false);
   // Only once pricing is done: before that "unpriced" includes games not looked up yet.
   const unpriced = useMemo(
@@ -72,20 +76,24 @@ export default function WishlistScreen() {
           Wishlist
         </Heading>
         {!!subtitle && <Text className="text-textMuted text-xs">{subtitle}</Text>}
-        {prices.size > 0 && (
+        {(hasStorePrices || unpriced.length > 0) && (
           <Text className="text-textMuted text-xs mt-1">
-            Cheapest offer today via{' '}
-            <Text
-              className="text-link font-semibold"
-              accessibilityRole="link"
-              accessibilityLabel="Open BoardGamePrices.com"
-              onPress={() => Linking.openURL(BOARDGAMEPRICES_URL).catch(() => undefined)}
-            >
-              BoardGamePrices
-            </Text>
+            {hasStorePrices && (
+              <>
+                Cheapest offer today via{' '}
+                <Text
+                  className="text-link font-semibold"
+                  accessibilityRole="link"
+                  accessibilityLabel="Open BoardGamePrices.com"
+                  onPress={() => Linking.openURL(BOARDGAMEPRICES_URL).catch(() => undefined)}
+                >
+                  BoardGamePrices
+                </Text>
+              </>
+            )}
             {unpriced.length > 0 && (
               <>
-                {' · '}
+                {hasStorePrices && ' · '}
                 <Text
                   className="text-link font-semibold"
                   accessibilityRole="button"
@@ -101,8 +109,9 @@ export default function WishlistScreen() {
         <UnpricedSheet
           visible={listOpen}
           games={unpriced}
+          pricing={pricing}
           onClose={() => setListOpen(false)}
-          onOpen={(g) => router.push({ pathname: '/game/[id]', params: { id: g.bggId, name: g.title } })}
+          onOpen={(g) => router.push({ pathname: '/game/[id]', params: { id: g.bggId, name: g.title, from: 'wishlist' } })}
         />
       </View>
 
@@ -134,8 +143,13 @@ export default function WishlistScreen() {
         renderItem={({ item }) => (
           <WishlistRow
             item={item}
-            price={prices.has(item.bggId) ? shortPrice(prices.get(item.bggId)!, currency, locale) : null}
-            onPress={() => router.push({ pathname: '/game/[id]', params: { id: item.bggId, name: item.title } })}
+            price={
+              prices.has(item.bggId)
+                ? (own.has(item.bggId) ? ownPriceText : shortPrice)(prices.get(item.bggId)!, currency, locale)
+                : null
+            }
+            isOwn={own.has(item.bggId)}
+            onPress={() => router.push({ pathname: '/game/[id]', params: { id: item.bggId, name: item.title, from: 'wishlist' } })}
           />
         )}
         ListEmptyComponent={
@@ -160,7 +174,18 @@ export default function WishlistScreen() {
   );
 }
 
-function WishlistRow({ item, price, onPress }: { item: WishlistItem; price: string | null; onPress: () => void }) {
+function WishlistRow({
+  item,
+  price,
+  isOwn,
+  onPress,
+}: {
+  item: WishlistItem;
+  price: string | null;
+  /** The price is the user's own, not a store's. */
+  isOwn: boolean;
+  onPress: () => void;
+}) {
   const theme = useAppTheme();
   const uri = thumbUri(item.thumbnail);
   return (
@@ -168,7 +193,7 @@ function WishlistRow({ item, price, onPress }: { item: WishlistItem; price: stri
       onPress={onPress}
       activeOpacity={0.7}
       accessibilityRole="button"
-      accessibilityLabel={`${item.title}${item.year ? `, ${item.year}` : ''}${price ? `, from ${price}` : ''}`}
+      accessibilityLabel={`${item.title}${item.year ? `, ${item.year}` : ''}${price ? `, ${isOwn ? 'your price' : 'from'} ${price}` : ''}`}
       accessibilityHint="Opens the game page"
       style={{
         backgroundColor: theme.colors.surface,
@@ -197,7 +222,12 @@ function WishlistRow({ item, price, onPress }: { item: WishlistItem; price: stri
           </Text>
         )}
       </View>
-      {price && <Text className="text-textSecondary text-sm font-semibold pr-3">{price}</Text>}
+      {price && (
+        <View className="items-end pr-3">
+          <Text className="text-textSecondary text-sm font-semibold">{price}</Text>
+          {isOwn && <Text className="text-textMuted text-xs">your price</Text>}
+        </View>
+      )}
     </TouchableOpacity>
   );
 }

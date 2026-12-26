@@ -3,6 +3,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { usePlaysStore } from '@/stores/playsStore';
+import { useOwnPricesStore } from '@/stores/ownPricesStore';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { useRecentSearchesStore } from '@/stores/recentSearchesStore';
 import { resetPriceMemoryCache } from '@/services/priceMemory';
@@ -16,14 +17,14 @@ import { useThemeStore } from '@/stores/themeStore';
 /**
  * Every key the app writes starts with this: settings, theme, Roll filters,
  * friends, collections (v1 blobs and v2 chunks), enabled states, exclusions,
- * preferences, manual adds, removed games, the play log, roll history, price
- * memory, collection worth prices, recent searches, and the device caches for BGG details and prices (@rfg/cache/...).
+ * preferences, manual adds, removed games, the play log, the user's own
+ * prices, roll history, price memory, collection worth prices, recent searches, and the device caches for BGG details and prices (@rfg/cache/...).
  */
 export const APP_KEY_PREFIX = '@rfg/';
 
 /** What the confirmation says before deleting. */
 export const DELETE_ALL_MESSAGE =
-  "This removes your username, saved collections, friends, play log, recent searches, preferences, exclusions and cached prices from this phone. It can't be undone.";
+  "This removes your username, saved collections, friends, play log, recent searches, preferences, your own prices, exclusions and cached prices from this phone. It can't be undone.";
 
 /** The app's own keys among all AsyncStorage keys. */
 export function appStorageKeys(keys: readonly string[]): string[] {
@@ -43,12 +44,13 @@ export function resetAllStores(): void {
     // getInitialState holds the defaults and the actions, so replace is safe.
     (store.setState as (s: unknown, replace: true) => void)(store.getInitialState(), true);
   }
-  // Price memory, the play log and roll history have their own resets (PR 6,
+  // Price memory, the play log, own prices and roll history have their own resets (PR 6,
   // review L37): each also drops a load or save already running, so it can't
   // bring the deleted data back. Call them before the keys are removed.
   resetPriceMemoryCache();
   resetCollectionWorthCache();
   usePlaysStore.getState().resetPlays();
+  useOwnPricesStore.getState().reset();
   useRollHistoryStore.getState().resetHistory();
   // Empty expansion lists seen this run (L36): the next user starts over.
   resetSyncAnswerChecks();

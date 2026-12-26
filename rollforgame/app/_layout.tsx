@@ -13,6 +13,7 @@ import { useFriendsStore } from '@/stores/friendsStore';
 import { THEME_STORAGE_KEY, useThemeStore } from '@/stores/themeStore';
 import { FILTERS_STORAGE_KEY, useFilterStore } from '@/stores/filterStore';
 import { usePlaysStore } from '@/stores/playsStore';
+import { useOwnPricesStore } from '@/stores/ownPricesStore';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { ThemeRoot } from '@/theme/ThemeRoot';
 import { StartupView } from '@/components/StartupView';
@@ -84,6 +85,7 @@ export default function RootLayout() {
         await Promise.all([
           friendsLoaded,
           usePlaysStore.getState().loadPlays(),
+          useOwnPricesStore.getState().loadPrices(),
           useRollHistoryStore.getState().loadHistory(),
           // With no username this still loads hand-added and custom games (review M4).
           loadFromCache(username || ''),
@@ -100,7 +102,10 @@ export default function RootLayout() {
   // Coming back to the app: refresh anything that went stale meanwhile.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && dataReady) backgroundRefresh();
+      if (state !== 'active' || !dataReady) return;
+      // Does nothing once loaded; retries a startup read that failed.
+      void useOwnPricesStore.getState().loadPrices();
+      backgroundRefresh();
     });
     return () => sub.remove();
   }, [dataReady]);

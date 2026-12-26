@@ -58,6 +58,12 @@ So each deal row says "Store in <country>" with the flag, and the footer says "B
 | A sync running during Delete | Fact in Jest: Delete starts a new "data epoch" (services/dataEpoch.ts); a collection or friend sync, a cache load, a game-page fetch, the play log, roll history and price memory loads that started before it drop their results instead of saving them. Guess: a write already half done at that instant (e.g. the middle of saving a big collection's chunks) could still leave a key behind; very unlikely. | Start Save & Sync, Delete at once, wait a minute: still first-run, nothing comes back. |
 | Where Delete lands | `router.replace('/')`, the Roll tab, which shows first-run setup with no username. Guess that it works from the Settings tab on a device. | You end on Roll's username field, not on a blank Settings. |
 
+## Your own prices (components/OwnPriceSheet.tsx)
+
+| Item | Status | What to look for |
+| --- | --- | --- |
+| The price dialog, also opened over the "without a price" sheet (a Modal inside a Modal) | Fact in Jest for saving, removing and the list updating. Guess that the nested Modal and the keyboard behave on a phone (`KeyboardAvoidingView`: padding on iOS, height on Android; the field focuses by itself). | On a small iPhone and an Android phone: the keyboard opens and Save, Cancel and "Remove your price" are reachable; one tap on Save works with the keyboard up; closing it leaves the list open and responsive. On a comma-decimal phone, "45,50" saves as 45.50. |
+
 ## Region and formatting
 
 | Item | Status | What to look for |

@@ -6,6 +6,7 @@
  * For each owned game the price counted is the top deal's price: the same
  * bestDeals ranking, price mode (with or without shipping) and "only stores
  * in my country" rule the Deals section uses. Nothing here re-ranks offers.
+ * A price the user set (services/ownPrices.ts) counts instead of it.
  *
  * Fetching is gentle: games with a fresh price (this cache, or the game
  * page's price cache) are not asked for again; the rest go out in batches of
@@ -36,6 +37,7 @@ import {
 } from '@/services/prices';
 import type { GameEntry } from '@/types/bgg';
 import { dataEpoch, isCurrentEpoch } from '@/services/dataEpoch';
+import { ownPriceIn, ownPriceOf, type OwnPrices } from '@/services/ownPrices';
 import { isPlainObject, parseSaved } from '@/services/safeStorage';
 
 export const WORTH_CACHE_KEY = '@rfg/collectionWorth';
@@ -65,7 +67,9 @@ export type Worth = {
   currency: string;
   pricedCount: number;
   ownedCount: number;
-  /** Owned ids BoardGamePrices was asked about and had no offer for, in the order given (never-checked ids are left out). */
+  /** How many of the counted prices are the user's own. */
+  ownPricedCount: number;
+  /** Owned ids BoardGamePrices was asked about and had no offer for, in the order given (never-checked ids and games with the user's price are left out). */
   unpricedIds: string[];
 };
 
@@ -127,19 +131,35 @@ function isFresh(entry: WorthEntry, now: number): boolean {
  * are unpriced. Only prices in the region's currency are added (a response in
  * another currency would be a different number altogether). Old entries are
  * used too: an estimate from yesterday beats none when offline.
+ *
+ * The user's price (in the region's currency, 0 included) replaces the store
+ * one. `customIds` are custom games: they have no store price, so they count
+ * (as owned and priced) only when the user gave them one.
  */
 export function computeWorth(
   ownedIds: readonly string[],
   entries: WorthEntries,
   region: Region,
   mode: DealPriceMode,
-  localOnly: boolean
+  localOnly: boolean,
+  ownPrices: OwnPrices = {},
+  customIds: readonly string[] = []
 ): Worth {
   const key = variantKey(mode, effectiveLocalOnly(localOnly, region));
   let cents = 0;
   let pricedCount = 0;
+  let ownPricedCount = 0;
+  const addOwn = (id: string) => {
+    const own = ownPriceIn(ownPriceOf(ownPrices, id), region.currency);
+    if (own === null) return false;
+    cents += Math.round(own * 100);
+    pricedCount++;
+    ownPricedCount++;
+    return true;
+  };
   const unpricedIds: string[] = [];
   for (const id of ownedIds) {
+    if (addOwn(id)) continue;
     const entry = entries[id];
     const price = entry && entry.currency === region.currency ? entry.p[key] : null;
     if (typeof price !== 'number' || !(price > 0)) {
@@ -150,7 +170,9 @@ export function computeWorth(
     cents += Math.round(price * 100);
     pricedCount++;
   }
-  return { total: cents / 100, currency: region.currency, pricedCount, ownedCount: ownedIds.length, unpricedIds };
+  let ownedCount = ownedIds.length;
+  for (const id of customIds) if (addOwn(id)) ownedCount++;
+  return { total: cents / 100, currency: region.currency, pricedCount, ownedCount, ownPricedCount, unpricedIds };
 }
 
 // ---------------------------------------------------------------------------

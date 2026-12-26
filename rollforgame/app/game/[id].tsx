@@ -21,6 +21,10 @@ import { GameDetailsSkeleton } from '@/components/Skeleton';
 import { ExpansionList } from '@/components/ExpansionList';
 import { PlayHistory } from '@/components/PlayHistory';
 import { DealsSection } from '@/components/DealsSection';
+import { OwnPriceSheet } from '@/components/OwnPriceSheet';
+import { useOwnPricesStore } from '@/stores/ownPricesStore';
+import { ownPriceOf, ownPriceText } from '@/services/ownPrices';
+import { deviceLocale, deviceRegion } from '@/services/prices';
 import { ShareGameButton } from '@/components/ShareGameButton';
 import { InfoChip } from '@/components/InfoChip';
 import { PlayerCountCard } from '@/components/PlayerCountCard';
@@ -52,7 +56,7 @@ const DESCRIPTION_LINES = 8;
 export default function GameScreen() {
   const theme = useAppTheme();
   const router = useRouter();
-  const params = useLocalSearchParams<{ id: string; name?: string; year?: string }>();
+  const params = useLocalSearchParams<{ id: string; name?: string; year?: string; from?: string }>();
   const id = String(params.id ?? '');
   const bgg = isBggId(id);
 
@@ -319,6 +323,13 @@ export default function GameScreen() {
             />
           )}
 
+          <OwnPriceRow
+            key={`own-price-${id}`}
+            gameId={id}
+            name={name}
+            offer={owned?.source === 'own' || owned?.source === 'custom' || params.from === 'wishlist'}
+          />
+
           {bgg && <DealsSection bggId={id} />}
 
           {description ? (
@@ -415,6 +426,39 @@ export default function GameScreen() {
         />
       )}
     </SafeAreaView>
+  );
+}
+
+/**
+ * The user's own price, one quiet line above Deals. A game with none gets the
+ * "Add your price" link only when `offer` (owned, or opened from the wishlist).
+ */
+function OwnPriceRow({ gameId, name, offer }: { gameId: string; name: string; offer: boolean }) {
+  const price = useOwnPricesStore((s) => ownPriceOf(s.prices, gameId));
+  const [open, setOpen] = useState(false);
+  if (!price && !offer && !open) return null;
+  // A price typed in another currency is shown, but nothing counts it here.
+  const currency = deviceRegion().currency;
+  const text = price && `Your price: ${ownPriceText(price.amount, price.currency, deviceLocale())}`;
+  return (
+    <View className="flex-row items-center mb-3" style={{ gap: 12 }}>
+      {price && (
+        <Text className="text-textSecondary text-sm flex-shrink">
+          {text}
+          {price.currency !== currency && <Text className="text-textMuted"> · not counted in {currency}</Text>}
+        </Text>
+      )}
+      <TouchableOpacity
+        onPress={() => setOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel={price ? `Edit your price for ${name}` : `Add your price for ${name}`}
+        hitSlop={{ left: 8, right: 8 }}
+        style={{ minHeight: 44, justifyContent: 'center' }}
+      >
+        <Text className="text-link text-sm font-semibold">{price ? 'Edit' : 'Add your price'}</Text>
+      </TouchableOpacity>
+      <OwnPriceSheet visible={open} gameId={gameId} title={name} onClose={() => setOpen(false)} />
+    </View>
   );
 }
 
