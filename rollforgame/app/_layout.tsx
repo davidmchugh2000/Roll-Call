@@ -126,12 +126,10 @@ export default function RootLayout() {
     <ThemeRoot>
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen
-          name="game/[id]"
-          options={{ presentation: 'modal', headerShown: false }}
-        />
-        <Stack.Screen name="friend/[name]" options={{ presentation: 'modal', headerShown: false }} />
-        <Stack.Screen name="wishlist" options={{ headerShown: false }} />
+        {/* Pushed screens, not modals: iOS only offers swipe-from-the-edge-to-go-back on a pushed screen. */}
+        <Stack.Screen name="game/[id]" />
+        <Stack.Screen name="friend/[name]" />
+        <Stack.Screen name="wishlist" />
       </Stack>
     </ThemeRoot>
   );

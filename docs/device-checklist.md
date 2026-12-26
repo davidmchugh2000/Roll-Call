@@ -9,6 +9,12 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] "Search all of BGG" returns extra results online
 - [ ] "Search all of BGG" in airplane mode fails within about 8 s with "Couldn't reach BGG" and a working Retry
 
+## Swipe to go back (iPhone)
+- [ ] Swiping right from the left edge goes back from the game page (opened from Search, Collection, a roll result, Friends and the wishlist), the wishlist, and an "Add friend" link
+- [ ] From a game opened on top of another game, one swipe goes back one page
+- [ ] The game page's picture starts below the status bar, and the clock stays readable in every theme
+- [ ] Dragging down closes the preferences, Mechanism, Add custom game and "without a price" sheets
+
 ## Game page (one page for every game)
 - [ ] A searched game shows image, the Players card, Time and Complexity chips, Deals, description, designers, mechanics
 - [ ] A game in your collection (from the Collection tab, a roll result, or Search) opens the same page with the same Deals, plus one "Your preferences" row and an "Include in rolls" switch
