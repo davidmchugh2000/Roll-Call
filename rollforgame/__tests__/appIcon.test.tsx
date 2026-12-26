@@ -15,12 +15,14 @@ const mockPhone = {
   icon: null as string | null,
   changes: [] as (string | null)[],
   fail: false,
+  failAfterChange: false,
   getAppIconName: () => mockPhone.icon,
   setAlternateAppIcon: async (name: string | null) => {
     if (mockPhone.fail) throw new Error('no');
     await Promise.resolve();
     mockPhone.icon = name;
     mockPhone.changes.push(name);
+    if (mockPhone.failAfterChange) throw new Error('no');
     return name;
   },
 };
@@ -52,7 +54,7 @@ const SWITCH = 'Match app icon to theme';
 
 beforeEach(async () => {
   await AsyncStorage.clear();
-  Object.assign(mockPhone, { supportsAlternateIcons: true, icon: null, changes: [], fail: false });
+  Object.assign(mockPhone, { supportsAlternateIcons: true, icon: null, changes: [], fail: false, failAfterChange: false });
   useSettingsStore.setState({ matchAppIcon: false });
   useThemeStore.setState({ choice: 'midnight' });
   await act(async () => {
@@ -72,30 +74,51 @@ describe('Match app icon to theme', () => {
   });
 
   it('switching on applies the current theme, then follows each pick', async () => {
+    await press('Tabletop theme');
     await press(SWITCH);
     await press('Dungeon theme');
-    expect(mockPhone.changes).toEqual(['Midnight', 'Dungeon']);
+    expect(mockPhone.changes).toEqual(['Tabletop', 'Dungeon']);
+  });
+
+  it('keeps the regular icon for Midnight, the default theme', async () => {
+    await press(SWITCH);
+    expect(mockPhone.changes).toEqual([]);
+    await press('Dungeon theme');
+    await press('Midnight theme');
+    expect(mockPhone.changes).toEqual(['Dungeon', null]);
   });
 
   it('switching off, or picking Match system, restores the regular icon with null', async () => {
+    await press('Daylight theme');
     await press(SWITCH);
     await press('Match system theme');
     expect(mockPhone.icon).toBeNull();
     await press('Meeple Pop theme');
     expect(mockPhone.icon).toBe('Pop');
     await press(SWITCH);
-    expect(mockPhone.changes).toEqual(['Midnight', null, 'Pop', null]);
+    expect(mockPhone.changes).toEqual(['Daylight', null, 'Pop', null]);
   });
 
   it('does not set an icon that is already showing', async () => {
+    await press('Dungeon theme');
     await press(SWITCH);
-    await press('Midnight theme');
-    expect(mockPhone.changes).toEqual(['Midnight']);
+    await press('Dungeon theme');
+    expect(mockPhone.changes).toEqual(['Dungeon']);
+  });
+
+  it('stays on when iOS reports an error but the icon did change', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await press('Dungeon theme');
+    mockPhone.failAfterChange = true;
+    await press(SWITCH);
+    expect(useSettingsStore.getState().matchAppIcon).toBe(true);
+    expect(alert).not.toHaveBeenCalled();
   });
 
   it('switches back off and says so when iOS refuses', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await press('Dungeon theme');
     mockPhone.fail = true;
     await press(SWITCH);
     expect(useSettingsStore.getState().matchAppIcon).toBe(false);
@@ -122,7 +145,9 @@ describe('Match app icon to theme', () => {
   });
 
   it('Delete all my data restores the regular icon and the default', async () => {
+    await press('Dungeon theme');
     await press(SWITCH);
+    expect(mockPhone.icon).toBe('Dungeon');
     await act(async () => {
       await deleteAllMyData();
       await applyAppIcon(null);
@@ -140,7 +165,7 @@ describe('Match app icon to theme', () => {
 
 describe('applyAppIcon', () => {
   it('ends on the last of several quick requests', async () => {
-    await Promise.all([applyAppIcon('Midnight'), applyAppIcon('Pop'), applyAppIcon('Dungeon')]);
+    await Promise.all([applyAppIcon('Tabletop'), applyAppIcon('Pop'), applyAppIcon('Dungeon')]);
     expect(mockPhone.changes).toEqual(['Dungeon']);
   });
 
@@ -155,9 +180,10 @@ describe('applyAppIcon', () => {
 });
 
 describe('icon files', () => {
-  it('has an image, and a name in the build plugin, for every theme', () => {
+  it('has an image, and a name in the build plugin, for every theme but Midnight', () => {
     const { THEME_ICONS } = require('../plugins/withThemeIcons');
-    const names = THEME_IDS.map((id) => themeIcon(id));
+    expect(themeIcon('midnight')).toBeNull();
+    const names = THEME_IDS.map((id) => themeIcon(id)).filter((name) => name !== null);
     expect([...names].sort()).toEqual([...THEME_ICONS].sort());
     for (const name of names) expect(existsSync(join(__dirname, `../assets/theme-icons/${name}.png`))).toBe(true);
   });

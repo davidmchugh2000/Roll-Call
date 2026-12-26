@@ -1,7 +1,7 @@
 const withAlternateAppIcons = require('expo-alternate-app-icons/app.plugin');
 
-/** One icon per theme. services/appIcon.ts uses the same names. */
-const THEME_ICONS = ['Midnight', 'Daylight', 'Tabletop', 'Pop', 'Dungeon'];
+/** One icon per theme except Midnight, whose icon is the app's regular one. services/appIcon.ts uses the same names. */
+const THEME_ICONS = ['Daylight', 'Tabletop', 'Pop', 'Dungeon'];
 
 /**
  * Adds the theme icons to the iOS project. The same image is given for light

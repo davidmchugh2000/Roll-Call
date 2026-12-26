@@ -1,7 +1,10 @@
 import React from 'react';
-import { StartupView } from '@/components/StartupView';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import appConfig from '../app.json';
+import { LOADING_ART, StartupView } from '@/components/StartupView';
 import { useThemeStore } from '@/stores/themeStore';
-import { THEMES } from '@/theme/themes';
+import { DEFAULT_THEME_CHOICE, THEME_IDS, THEMES } from '@/theme/themes';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -25,24 +28,26 @@ async function render(el: React.ReactElement) {
   });
   return tree;
 }
-const texts = (tree: ReactTestRenderer) =>
-  tree.root.findAll((n) => n.type === 'Text').flatMap((n) => n.children).join('');
 const view = (tree: ReactTestRenderer) => tree.root.findAll((n) => n.props.testID === 'startup-view' && n.type === 'View')[0];
+const art = (tree: ReactTestRenderer) => tree.root.findAll((n) => n.type === 'Image')[0].props.source;
+const spinners = (tree: ReactTestRenderer) => tree.root.findAll((n) => n.type === 'ActivityIndicator');
 
 describe('StartupView', () => {
-  it('shows the app name and a spinner in the saved theme', async () => {
-    useThemeStore.setState({ choice: 'daylight' });
+  it.each(THEME_IDS)('shows the %s logo, background and spinner', async (id) => {
+    await act(() => useThemeStore.setState({ choice: id }));
     const tree = await render(<StartupView themeReady />);
-    expect(texts(tree)).toBe('Roll For Game');
-    expect(tree.root.findAll((n) => n.type === 'ActivityIndicator').length).toBe(1);
-    expect(view(tree).props.style.backgroundColor).toBe(THEMES.daylight.colors.background);
+    expect(art(tree)).toBe(LOADING_ART[id]);
+    expect(view(tree).props.style.backgroundColor).toBe(THEMES[id].colors.background);
+    expect(spinners(tree)[0].props.color).toBe(THEMES[id].colors.primary);
     expect(view(tree).props.accessibilityLabel).toBe('Roll For Game is loading');
   });
 
-  it('is only the background until the theme is known', async () => {
-    useThemeStore.setState({ choice: 'midnight' });
+  it('matches the native splash, without a spinner, until the theme is known', async () => {
+    await act(() => useThemeStore.setState({ choice: DEFAULT_THEME_CHOICE }));
     const tree = await render(<StartupView themeReady={false} />);
-    expect(texts(tree)).toBe('');
-    expect(view(tree).props.style.backgroundColor).toBe(THEMES.midnight.colors.background);
+    expect(spinners(tree)).toHaveLength(0);
+    expect(view(tree).props.style.backgroundColor).toBe(appConfig.expo.splash.backgroundColor);
+    const file = (path: string) => readFileSync(join(__dirname, '..', path));
+    expect(file('assets/loading/Midnight.png').equals(file(appConfig.expo.splash.image))).toBe(true);
   });
 });

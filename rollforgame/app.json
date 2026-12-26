@@ -10,24 +10,24 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#1F62DC"
+      "backgroundColor": "#0E1116"
     },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.rollforgame.app",
       "icon": {
         "light": "./assets/icon.png",
-        "dark": "./assets/icon-dark.png"
+        "dark": "./assets/icon.png"
       }
     },
     "android": {
       "splash": {
         "image": "./assets/splash-icon-android.png",
         "resizeMode": "contain",
-        "backgroundColor": "#1F62DC"
+        "backgroundColor": "#0E1116"
       },
       "adaptiveIcon": {
-        "backgroundColor": "#1F62DC",
+        "backgroundColor": "#0E1116",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
