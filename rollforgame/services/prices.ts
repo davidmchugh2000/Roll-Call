@@ -328,14 +328,14 @@ export function itemLanguages(versions: unknown): string[] {
 /**
  * The edition label in an item's `versions`: ["Deluxe"] or { version:
  * ["Collector's Edition"] }. Undefined for an ordinary item; two capital
- * letters are a language code, not an edition.
+ * letters are a language code, not an edition (but for KS, Kickstarter, and CE, Collector's).
  */
 export function itemEdition(versions: unknown): string | undefined {
   const list = Array.isArray(versions) ? versions : isRecord(versions) ? versions.version : undefined;
   const labels = (Array.isArray(list) ? list : [list])
     .filter((v): v is string => typeof v === 'string')
     .map((v) => v.replace(/\s+/g, ' ').trim())
-    .filter((v) => v && !/^[A-Z]{2}$/.test(v));
+    .filter((v) => v && (/^(KS|CE)$/.test(v) || !/^[A-Z]{2}$/.test(v)));
   return labels.length ? labels.join(' ').slice(0, 60) : undefined;
 }
 

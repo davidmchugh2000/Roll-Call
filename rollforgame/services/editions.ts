@@ -288,15 +288,18 @@ export function editionOptions(
     const top = (local: boolean) =>
       bestDeals(from, region.languages, 1, region.destination, mode, local, region.country, isDefault ? title : undefined)[0];
     const deal = top(localOnly);
-    const soldOut = deal?.stock === 'out_of_stock';
+    // Sold out here (or not sold here), but a store abroad may have it.
+    const anywhere = localOnly && (!deal || deal.stock === 'out_of_stock') ? top(false) : undefined;
+    const abroadOnly = !!anywhere && anywhere.stock !== 'out_of_stock';
+    const soldOut = !abroadOnly && (deal ?? anywhere)?.stock === 'out_of_stock';
     return {
       ...edition,
       isDefault,
       otherGame,
       info: from,
-      price: deal && !soldOut ? dealPrice(deal, mode) : null,
+      price: deal && deal.stock !== 'out_of_stock' ? dealPrice(deal, mode) : null,
       soldOut,
-      abroadOnly: !deal && localOnly && !!top(false),
+      abroadOnly,
     };
   };
 

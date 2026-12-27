@@ -569,3 +569,33 @@ describe('findEditions', () => {
     expect(parseEditionSearch({ items: null }, 'x')).toEqual([]);
   });
 });
+
+describe('short, foreign and abroad labels', () => {
+  it.each([
+    ['KS', 'Kickstarter'],
+    ['CE', "Collector's"],
+    ['XL', 'XL'],
+  ])('reads "%s" as an edition', (label, shown) => {
+    expect(editionFromLabel(label).label).toBe(shown);
+  });
+
+  it.each(['en', 'GB', 'Englisch', 'Deutsche Ausgabe', 'North American', 'Reissue'])('reads "%s" as the standard edition', (label) => {
+    expect(editionFromLabel(label).key).toBe('');
+  });
+
+  it('looks past a language version named after the edition', () => {
+    expect(splitEdition('Foo: Deluxe Edition (English Version)')).toEqual({ core: 'Foo', label: 'Deluxe' });
+  });
+
+  it('says abroad, not sold out, when only a store abroad has the edition in stock', () => {
+    const info = parsePriceResponse(
+      response([
+        item(1, 'Foo', { lang: ['GB'] }, '5', [offer(40)]),
+        item(2, 'Foo', ['KS'], '5', [offer(90, { stock: 'N' }), offer(99, { country: 'DE' })]),
+      ]),
+      '5'
+    );
+    const [, ks] = editionOptions(info, [], 'Foo', regionForCountry('US'), 'withShipping', true);
+    expect(ks).toMatchObject({ label: 'Kickstarter', price: null, soldOut: false, abroadOnly: true });
+  });
+});

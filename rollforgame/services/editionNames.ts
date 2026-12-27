@@ -37,6 +37,9 @@ const NAMING_WORDS: Record<string, string> = {
   kickstarter: 'Kickstarter',
 };
 
+/** Shorthand in the API's labels. In a name they are left alone. */
+const SHORT_LABELS: Record<string, string> = { ks: 'kickstarter', ce: 'collectors' };
+
 /** Only names an edition next to the word "edition" ("Hive Royal" is a name). */
 const EDITION_WORDS: Record<string, string> = { royal: 'Royal' };
 
@@ -75,7 +78,12 @@ const PRINTING_WORDS = new Set(
     'usa uk eu eng ger deu fra fre esp spa ita ned nld pol por rus jpn chn kor ' +
     'america europe england britain germany france spain italy netherlands holland belgium austria switzerland poland portugal ' +
     'denmark sweden norway finland iceland czechia slovakia hungary romania bulgaria greece turkey russia ukraine canada ' +
-    'australia brazil mexico japan china taiwan korea'
+    'australia brazil mexico japan china taiwan korea ' +
+    'north south latin mexican swiss belgian reissue updated ' +
+    'englisch deutsche deutscher ausgabe auflage anglais francaise engelsk tysk utgava udgave utgave ' +
+    // Codes, as languages or countries
+    'en gb us ca au de at ch fr be es mx it nl pl pt br da dk sv se no nb fi is cs cz sk hu ro bg el gr tr ru ua ja jp zh cn ' +
+    'tw ko kr th vi he ar lv lt et ee sl si hr sr ie nz'
   ).split(' ')
 );
 /** Countries of two words, read as one. */
@@ -164,9 +172,9 @@ function withoutPrinting(tokens: Token[]): Token[] {
     const { word, text, separated } = tokens[end - 1];
     const before = tokens[end - 2]?.word ?? '';
     // Two letters are a language only as a code in brackets, "(EN)".
-    const isPrint = (w: string) => PRINTING_WORDS.has(w) || isOrdinal(w) || /^\d{4}$/.test(w);
-    if (PRINTING_PAIRS.has(`${before} ${word}`) || (isEditionWord(word) && isPrint(before))) end -= 2;
-    else if (isPrint(word) || (separated && /^[A-Z]{2}$/.test(text))) end -= 1;
+    const isPrint = (w: string) => (w.length > 2 && PRINTING_WORDS.has(w)) || isOrdinal(w) || /^\d{4}$/.test(w);
+    if (PRINTING_PAIRS.has(`${before} ${word}`) || ((isEditionWord(word) || word === 'version') && isPrint(before))) end -= 2;
+    else if (isPrint(word) || (separated && /^[A-Z]{2}$/.test(text) && PRINTING_WORDS.has(word))) end -= 1;
     else break;
   }
   if (end === tokens.length || end === 0) return tokens;
@@ -202,7 +210,9 @@ export function splitEdition(title: string): { core: string; label: string | nul
  * "English/German") is the standard edition.
  */
 export function editionFromLabel(label: string): Edition {
-  const parts = tokenize(label).filter(({ word }) => word && word !== 'the' && word !== 'version' && !isEditionWord(word));
+  const parts = tokenize(label)
+    .map((t) => (has(SHORT_LABELS, t.word) ? { ...t, word: SHORT_LABELS[t.word] } : t))
+    .filter(({ word }) => word && word !== 'the' && word !== 'version' && !isEditionWord(word));
   const words = parts.map((p) => p.word);
   const naming = new Set<number>();
   for (let end = words.length; end > 0; ) {
@@ -214,8 +224,6 @@ export function editionFromLabel(label: string): Edition {
     PRINTING_WORDS.has(w) ||
     isOrdinal(w) ||
     /^\d{1,4}$/.test(w) ||
-    // A language or country code
-    /^[a-z]{2}$/.test(w) ||
     PRINTING_PAIRS.has(`${w} ${words[i + 1]}`) ||
     PRINTING_PAIRS.has(`${words[i - 1]} ${w}`);
   // Every word understood: leave the printing out ("English Deluxe" is the
