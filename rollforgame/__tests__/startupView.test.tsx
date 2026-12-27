@@ -34,7 +34,9 @@ const spinners = (tree: ReactTestRenderer) => tree.root.findAll((n) => n.type ==
 
 describe('StartupView', () => {
   it.each(THEME_IDS)('shows the %s logo, background and spinner', async (id) => {
-    await act(() => useThemeStore.setState({ choice: id }));
+    await act(() => {
+      useThemeStore.setState({ choice: id });
+    });
     const tree = await render(<StartupView themeReady />);
     expect(art(tree)).toBe(LOADING_ART[id]);
     expect(view(tree).props.style.backgroundColor).toBe(THEMES[id].colors.background);
@@ -43,7 +45,9 @@ describe('StartupView', () => {
   });
 
   it('matches the native splash, without a spinner, until the theme is known', async () => {
-    await act(() => useThemeStore.setState({ choice: DEFAULT_THEME_CHOICE }));
+    await act(() => {
+      useThemeStore.setState({ choice: DEFAULT_THEME_CHOICE });
+    });
     const tree = await render(<StartupView themeReady={false} />);
     expect(spinners(tree)).toHaveLength(0);
     expect(view(tree).props.style.backgroundColor).toBe(appConfig.expo.splash.backgroundColor);
