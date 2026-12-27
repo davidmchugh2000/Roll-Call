@@ -225,16 +225,16 @@ describe('edition chips', () => {
     expect(chips()).toEqual(['Standard · $63*', 'Deluxe · $107']);
   });
 
-  it('says "abroad" for an edition only foreign stores have, and the empty list is about the edition', async () => {
+  it('shows the price abroad for an edition only foreign stores have, and the empty list is about the edition', async () => {
     const items = brassItems();
     items[2].prices = [offer(120, { country: 'GB' })];
     shelves['224517'] = items;
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
     await mount(brass);
     await flush();
-    expect(chips()).toEqual(['Standard · $63*', 'Deluxe · abroad']);
+    expect(chips()).toEqual(['Standard · $63*', 'Deluxe · $120 abroad']);
     expect(text()).not.toContain('Show 1 store abroad');
-    await press('Deluxe · abroad');
+    await press('Deluxe · $120 abroad');
     expect(text()).toContain('No stores in the US have this edition.');
     await press('See all prices');
     expect(open).toHaveBeenLastCalledWith('https://boardgameprices.com/item/show/26623/x');
@@ -415,12 +415,12 @@ describe('"Use $176 as your price"', () => {
     shelves['224517'] = items;
     await mount(owned);
     await flush();
-    await press('Deluxe · abroad');
+    await press('Deluxe · $120 abroad');
     expect(text()).not.toContain('as your price');
     await act(async () => tree.unmount());
     await mount(brass);
     await flush();
-    await press('Deluxe · abroad');
+    await press('Deluxe · $120 abroad');
     await press('Show 1 store abroad');
     expect(chips()).toContain('Deluxe · $120*');
     expect(text()).not.toContain('as your price');

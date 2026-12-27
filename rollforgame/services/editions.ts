@@ -258,6 +258,8 @@ export type EditionOption = Edition & {
   soldOut: boolean;
   /** True when only stores abroad (which are being left out) have it. */
   abroadOnly: boolean;
+  /** Then, the best price abroad; else null. */
+  abroadPrice: number | null;
   /** True for the standard game on the page of an edition: another BGG game, not a copy of this one. */
   otherGame: boolean;
 };
@@ -300,6 +302,7 @@ export function editionOptions(
       price: deal && deal.stock !== 'out_of_stock' ? dealPrice(deal, mode) : null,
       soldOut,
       abroadOnly,
+      abroadPrice: anywhere && abroadOnly ? dealPrice(anywhere, mode) : null,
     };
   };
 

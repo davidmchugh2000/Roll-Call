@@ -375,13 +375,13 @@ function EditionChips({
     // The row gap leaves room for each chip's touch area (CHIP_HIT_SLOP).
     <View className="flex-row flex-wrap items-center mb-3 mt-1" style={{ columnGap: 8, rowGap: 16 }} accessibilityRole="radiogroup">
       {(all ? options : options.slice(0, MAX_EDITION_CHIPS)).map((o) => {
-        const price = o.price !== null ? shortPrice(o.price, currency, locale) : o.soldOut ? 'sold out' : o.abroadOnly ? 'abroad' : '';
+        const price = o.price !== null ? shortPrice(o.price, currency, locale) : o.soldOut ? 'sold out' : o.abroadPrice !== null ? `${shortPrice(o.abroadPrice, currency, locale)} abroad` : '';
         return (
           <Chip
             key={o.key}
             role="radio"
             label={price ? `${o.label} · ${price}` : o.label}
-            accessibilityLabel={`${o.label}, ${o.abroadOnly ? 'only in stores abroad' : price || 'no price'}`}
+            accessibilityLabel={`${o.label}, ${o.abroadPrice !== null ? `${shortPrice(o.abroadPrice, currency, locale)}, only in stores abroad` : price || 'no price'}`}
             selected={o.key === selected}
             onPress={() => onSelect(o.key)}
             style={{ minHeight: 32 }}
