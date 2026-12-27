@@ -50,8 +50,9 @@ export function parseCollection(xml: string): BGGCollectionItem[] {
     yearpublished: String(item.yearpublished ?? '0'),
     thumbnail: String(item.thumbnail ?? ''),
     image: String(item.image ?? ''),
-    minplayers: String(item.stats?._minplayers ?? item.minplayers ?? '1'),
-    maxplayers: String(item.stats?._maxplayers ?? item.maxplayers ?? '1'),
+    // Left blank when BGG doesn't say, so callers can tell that from 1 player.
+    minplayers: String(item.stats?._minplayers ?? item.minplayers ?? ''),
+    maxplayers: String(item.stats?._maxplayers ?? item.maxplayers ?? ''),
     minplaytime: String(item.stats?._minplaytime ?? item.minplaytime ?? '0'),
     maxplaytime: String(item.stats?._maxplaytime ?? item.maxplaytime ?? '0'),
     averageweight: String(
@@ -65,8 +66,16 @@ export function parseCollection(xml: string): BGGCollectionItem[] {
     rating: String(item.stats?.rating?._value ?? 'N/A'),
     average: String(item.stats?.rating?.average?._value ?? ''),
     usersrated: String(item.stats?.rating?.usersrated?._value ?? ''),
+    rank: boardGameRank(item.stats?.rating?.ranks?.rank),
     };
   });
+}
+
+/** The overall "Board Game Rank" among BGG's rank rows (one or several); undefined for "Not Ranked". */
+function boardGameRank(ranks: any): number | undefined {
+  const row = [ranks].flat().find((r: any) => r?._name === 'boardgame');
+  const n = Number(row?._value);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
 /** A BGG rating string ("7.5", "N/A", "0") as a number from 1 to 10, or undefined. */

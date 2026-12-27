@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_DEAL_PRICE_MODE, toDealPriceMode, type DealPriceMode } from '@/services/prices';
 import { DEFAULT_ROLL_STYLE, toRollStyle, type RollStyle } from '@/services/rollStyle';
+import { DEFAULT_WISHLIST_SORT, toWishlistSort, type WishlistSort } from '@/services/wishlistView';
 import { isPlainObject, logFailure, readSaved } from '@/services/safeStorage';
 import { dataEpoch, isCurrentEpoch } from '@/services/dataEpoch';
 
@@ -14,8 +15,10 @@ type SettingsState = {
   dealsLocalOnly: boolean;
   /** Show an estimated total for the user's own collection on the Collection tab (see services/collectionWorth.ts). Off by default. */
   showCollectionWorth: boolean;
-  /** Show a heart button on the Collection tab that opens the BGG wishlist (see services/wishlist.ts). Off by default. */
+  /** Show a gift button on the Collection tab that opens the BGG wishlist (see services/wishlist.ts). Off by default. */
   showWishlist: boolean;
+  /** The wishlist's order (see services/wishlistView.ts); its filters aren't kept. */
+  wishlistSort: WishlistSort;
   /** The iPhone app icon follows the theme picked in Appearance (see services/appIcon.ts). Off by default. */
   matchAppIcon: boolean;
   /** How the Roll button leans (see services/rollStyle.ts). */
@@ -26,6 +29,7 @@ type SettingsState = {
   setDealsLocalOnly: (localOnly: boolean) => Promise<void>;
   setShowCollectionWorth: (show: boolean) => Promise<void>;
   setShowWishlist: (show: boolean) => Promise<void>;
+  setWishlistSort: (sort: WishlistSort) => Promise<void>;
   setMatchAppIcon: (match: boolean) => Promise<void>;
   setRollStyle: (style: RollStyle) => Promise<void>;
   loadSettings: () => Promise<void>;
@@ -40,6 +44,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   dealsLocalOnly: true,
   showCollectionWorth: false,
   showWishlist: false,
+  wishlistSort: DEFAULT_WISHLIST_SORT,
   matchAppIcon: false,
   rollStyle: DEFAULT_ROLL_STYLE,
 
@@ -73,6 +78,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     await persistSettings({ ...get(), showWishlist: show });
   },
 
+  setWishlistSort: async (sort) => {
+    set({ wishlistSort: sort });
+    await persistSettings({ ...get(), wishlistSort: sort });
+  },
+
   setMatchAppIcon: async (match) => {
     set({ matchAppIcon: match });
     await persistSettings({ ...get(), matchAppIcon: match });
@@ -102,6 +112,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       // Off unless the saved value is exactly true.
       showCollectionWorth: saved.showCollectionWorth === true,
       showWishlist: saved.showWishlist === true,
+      wishlistSort: toWishlistSort(saved.wishlistSort),
       matchAppIcon: saved.matchAppIcon === true,
       // Older settings have no roll style: Pure random.
       rollStyle: toRollStyle(saved.rollStyle),
@@ -118,6 +129,7 @@ function persistSettings(state: Partial<SettingsState>): Promise<void> {
     dealsLocalOnly,
     showCollectionWorth,
     showWishlist,
+    wishlistSort,
     matchAppIcon,
     rollStyle,
   } = state as SettingsState;
@@ -131,6 +143,7 @@ function persistSettings(state: Partial<SettingsState>): Promise<void> {
         dealsLocalOnly,
         showCollectionWorth,
         showWishlist,
+        wishlistSort,
         matchAppIcon,
         rollStyle,
       })

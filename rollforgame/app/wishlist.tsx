@@ -1,9 +1,21 @@
 import { useMemo, useState } from 'react';
-import { Image, Linking, RefreshControl, SectionList, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Keyboard, Linking, RefreshControl, SectionList, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useWishlist, useTopPrices } from '@/hooks/useWishlist';
+import { useWishlistWeights } from '@/hooks/useWishlistWeights';
+import { buildGameIndex, searchGames } from '@/services/search';
+import {
+  NO_FILTERS,
+  WISHLIST_SORTS,
+  activeFilterCount,
+  filterWishlist,
+  filtersByComplexity,
+  sortNote,
+  sortWishlist,
+} from '@/services/wishlistView';
 import { groupByPriority, type WishlistItem } from '@/services/wishlist';
 import { thumbUri } from '@/services/expansionThumbs';
 import { formatAge } from '@/services/deviceCache';
@@ -12,6 +24,8 @@ import { shortPrice } from '@/services/priceMemory';
 import { ownPriceText } from '@/services/ownPrices';
 import { BOARDGAMEPRICES_URL } from '@/components/CollectionWorthLine';
 import { EmptyState } from '@/components/EmptyState';
+import { IconButton, TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
+import { WishlistFilterSheet } from '@/components/WishlistFilterSheet';
 import { UnpricedSheet } from '@/components/UnpricedSheet';
 import { Heading, controlShape } from '@/components/Themed';
 import { useAppTheme } from '@/theme/useAppTheme';
@@ -21,16 +35,18 @@ import { useAppTheme } from '@/theme/useAppTheme';
  * Opened from the gift button on the Collection tab (Settings > Show wishlist).
  * Each row opens the game page, which has the full Deals list; the price on
  * a row is today's cheapest offer, as Collection worth counts it, or the
- * user's own price when they set one.
+ * user's own price when they set one. Search is by name; sorting and filters
+ * sit behind one button (WishlistFilterSheet). Sorted by anything but
+ * priority, the list is one group.
  */
 export default function WishlistScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const username = useSettingsStore((s) => s.bggUsername);
   const { load, refresh } = useWishlist(username);
-  const items = load.status === 'ready' ? load.items : [];
+  const items = useMemo(() => (load.status === 'ready' ? load.items : []), [load]);
   const ids = useMemo(() => items.map((i) => i.bggId), [items]);
-  const { prices, own, checked, currency, pricing } = useTopPrices(ids);
+  const { prices, own, checked, currency, pricing } = useTopPrices(ids, load.status === 'ready' ? load.savedAt : 0);
   // Credit BoardGamePrices only when a price shown is theirs.
   const hasStorePrices = items.some((i) => prices.has(i.bggId) && !own.has(i.bggId));
   const [listOpen, setListOpen] = useState(false);
@@ -39,8 +55,53 @@ export default function WishlistScreen() {
     () => (pricing ? [] : items.filter((i) => checked.has(i.bggId) && !prices.has(i.bggId)).sort((a, b) => a.title.localeCompare(b.title))),
     [pricing, items, prices, checked]
   );
-  const sections = useMemo(() => groupByPriority(items).map((s) => ({ ...s, data: s.items })), [items]);
   const locale = useMemo(() => deviceLocale(), []);
+
+  const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const sort = useSettingsStore((s) => s.wishlistSort);
+  const setSort = useSettingsStore((s) => s.setWishlistSort);
+  const usesComplexity = sort === 'complexity' || filtersByComplexity(filters);
+  const { weights, status: weightsStatus } = useWishlistWeights(
+    username,
+    ids,
+    load.status === 'ready' ? load.savedAt : 0,
+    filtersOpen || usesComplexity
+  );
+  const index = useMemo(() => buildGameIndex(items), [items]);
+  const shown = useMemo(() => {
+    const facts = { prices, own, checked, currency, weights };
+    return sortWishlist(filterWishlist(searchGames(items, search, index), filters, facts), sort, facts);
+  }, [items, search, index, filters, sort, prices, own, checked, currency, weights]);
+  const sections = useMemo(() => {
+    if (sort === 'priority') return groupByPriority(shown).map((s) => ({ title: s.title, data: s.items }));
+    return shown.length > 0 ? [{ title: WISHLIST_SORTS.find((s) => s.key === sort)!.heading, data: shown }] : [];
+  }, [shown, sort]);
+  const filterCount = activeFilterCount(filters);
+  const narrowed = filterCount > 0 || search.trim().length > 0;
+  // Said only while the sort or a filter depends on it.
+  const usesPrice = sort === 'price' || filters.priceBands.length > 0;
+  const priceNote = !usesPrice
+    ? null
+    : pricing
+    ? 'Checking prices…'
+    : items.some((i) => !checked.has(i.bggId) && !prices.has(i.bggId))
+    ? "Couldn't check the price of every game. Pull down on the wishlist to try again."
+    : null;
+  const complexityNote = !usesComplexity
+    ? null
+    : weightsStatus === 'loading'
+    ? 'Loading complexity from BGG…'
+    : weightsStatus === 'failed'
+    ? "Couldn't load complexity for every game. Pull down on the wishlist to try again."
+    : null;
+  const statusNote = [priceNote, complexityNote].filter(Boolean).join(' ');
+  const loadingFacts = (usesPrice && pricing) || (usesComplexity && weightsStatus === 'loading');
+  const clear = () => {
+    setSearch('');
+    setFilters(NO_FILTERS);
+  };
 
   const [pulling, setPulling] = useState(false);
   const onRefresh = async () => {
@@ -57,7 +118,7 @@ export default function WishlistScreen() {
   let subtitle = '';
   if (load.status === 'ready') {
     const n = load.items.length;
-    subtitle = `${n} ${n === 1 ? 'game' : 'games'} · updated ${formatAge(load.savedAt)}${load.stale ? ' · offline copy' : ''}`;
+    subtitle = `${narrowed ? `${shown.length} of ` : ''}${n} ${n === 1 ? 'game' : 'games'} · updated ${formatAge(load.savedAt)}${load.stale ? ' · offline copy' : ''}`;
   } else if (load.status === 'loading') subtitle = 'Loading from BGG…';
 
   return (
@@ -75,7 +136,16 @@ export default function WishlistScreen() {
         <Heading className="text-textPrimary text-2xl mb-1" accessibilityRole="header">
           Wishlist
         </Heading>
-        {!!subtitle && <Text className="text-textMuted text-xs">{subtitle}</Text>}
+        {!!subtitle && (
+          <View className="flex-row items-center" style={{ gap: 10 }}>
+            <Text className="text-textMuted text-xs" style={{ flexShrink: 1 }}>{subtitle}</Text>
+            {filterCount > 0 && (
+              <TouchableOpacity onPress={clear} hitSlop={TEXT_LINK_HIT_SLOP} accessibilityRole="button" accessibilityLabel="Clear search and filters">
+                <Text className="text-link text-xs font-semibold">Clear</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
         {(hasStorePrices || unpriced.length > 0) && (
           <Text className="text-textMuted text-xs mt-1">
             {hasStorePrices && (
@@ -106,6 +176,60 @@ export default function WishlistScreen() {
             )}
           </Text>
         )}
+        {!!statusNote && <Text className="text-textMuted text-xs mt-1">{statusNote}</Text>}
+        {items.length > 0 && (
+          <View className="flex-row items-center mt-3" style={{ gap: 12 }}>
+            <TextInput
+              className="flex-1 bg-surface text-textPrimary px-4 py-3 border-border"
+              style={controlShape(theme)}
+              placeholder="Search wishlist…"
+              placeholderTextColor={theme.colors.textMuted}
+              accessibilityLabel="Search wishlist"
+              value={search}
+              onChangeText={setSearch}
+              autoCorrect={false}
+              spellCheck={false}
+              autoComplete="off"
+              autoCapitalize="none"
+              clearButtonMode="while-editing"
+            />
+            <IconButton
+              accessibilityLabel={`Sort and filter${filterCount > 0 ? `, ${filterCount} ${filterCount === 1 ? 'filter' : 'filters'} on` : ''}`}
+              onPress={() => {
+                Keyboard.dismiss();
+                setFiltersOpen(true);
+              }}
+              size={36}
+            >
+              <Ionicons name="options-outline" size={24} color={theme.colors.primary} />
+              {filterCount > 0 && (
+                <View
+                  style={{
+                    position: 'absolute', top: 0, right: 0, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4,
+                    backgroundColor: theme.colors.primary, alignItems: 'center', justifyContent: 'center',
+                  }}
+                >
+                  <Text style={{ color: theme.colors.onPrimary, fontSize: 11, fontWeight: '700' }}>{filterCount}</Text>
+                </View>
+              )}
+            </IconButton>
+          </View>
+        )}
+        <WishlistFilterSheet
+          visible={filtersOpen}
+          onClose={() => setFiltersOpen(false)}
+          sort={sort}
+          onSort={setSort}
+          filters={filters}
+          onFilters={setFilters}
+          shown={shown.length}
+          currency={currency}
+          formatAmount={(n) => shortPrice(n, currency, locale)}
+          hasOwnPrices={own.size > 0}
+          priceNote={priceNote}
+          complexityNote={complexityNote}
+          loading={loadingFacts}
+        />
         <UnpricedSheet
           visible={listOpen}
           games={unpriced}
@@ -119,6 +243,8 @@ export default function WishlistScreen() {
         sections={sections}
         keyExtractor={(item) => item.bggId}
         stickySectionHeadersEnabled={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, flexGrow: 1 }}
         refreshControl={
           username ? (
@@ -149,6 +275,7 @@ export default function WishlistScreen() {
                 : null
             }
             isOwn={own.has(item.bggId)}
+            note={sortNote(item, sort, weights)}
             onPress={() => router.push({ pathname: '/game/[id]', params: { id: item.bggId, name: item.title, from: 'wishlist' } })}
           />
         )}
@@ -165,6 +292,20 @@ export default function WishlistScreen() {
               message="Couldn't load your wishlist from BGG."
               action={{ label: 'Try again', onPress: onRefresh, accessibilityLabel: 'Try loading your wishlist again' }}
             />
+          ) : items.length > 0 ? (
+            <EmptyState
+              icon="search-outline"
+              message={
+                loadingFacts
+                  ? 'No matches yet. Still loading…'
+                  : filterCount === 0
+                  ? `No games match “${search.trim()}”.`
+                  : search.trim()
+                  ? 'No games match your search and filters.'
+                  : 'No games match your filters.'
+              }
+              action={{ label: filterCount === 0 ? 'Clear search' : search.trim() ? 'Clear all' : 'Clear filters', onPress: clear }}
+            />
           ) : (
             <EmptyState icon="gift-outline" message="Your BGG wishlist is empty. Games you wishlist on BGG show up here." />
           )
@@ -178,22 +319,27 @@ function WishlistRow({
   item,
   price,
   isOwn,
+  note,
   onPress,
 }: {
   item: WishlistItem;
   price: string | null;
   /** The price is the user's own, not a store's. */
   isOwn: boolean;
+  /** What the list is sorted by, when the row doesn't show it anyway. */
+  note: string | null;
   onPress: () => void;
 }) {
   const theme = useAppTheme();
   const uri = thumbUri(item.thumbnail);
+  const year = item.year === 0 ? null : item.year < 0 ? `${-item.year} BC` : String(item.year);
+  const details = [year, note].filter(Boolean).join(' · ');
   return (
     <TouchableOpacity
       onPress={onPress}
       activeOpacity={0.7}
       accessibilityRole="button"
-      accessibilityLabel={`${item.title}${item.year ? `, ${item.year}` : ''}${price ? `, ${isOwn ? 'your price' : 'from'} ${price}` : ''}`}
+      accessibilityLabel={`${item.title}${item.year ? `, ${item.year}` : ''}${note ? `, ${note}` : ''}${price ? `, ${isOwn ? 'your price' : 'from'} ${price}` : ''}`}
       accessibilityHint="Opens the game page"
       style={{
         backgroundColor: theme.colors.surface,
@@ -216,9 +362,9 @@ function WishlistRow({
         <Text className="text-textPrimary font-semibold" numberOfLines={1}>
           {item.title}
         </Text>
-        {item.year !== 0 && (
+        {!!details && (
           <Text className="text-textMuted text-xs" style={{ marginTop: 2 }}>
-            {item.year < 0 ? `${-item.year} BC` : item.year}
+            {details}
           </Text>
         )}
       </View>

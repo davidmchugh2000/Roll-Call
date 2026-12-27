@@ -184,12 +184,12 @@ export async function fetchExpansions(username: string, options: CollectionFetch
 }
 
 /**
- * The user's BGG wishlist: base games and expansions, any priority. No
- * stats (the list shows title, year and picture; the game page fetches the
- * rest). The wishlist check below is a guard, as own is above.
+ * The user's BGG wishlist: base games and expansions, any priority. Stats
+ * bring players, play time, rating and rank for sorting and filtering (BGG
+ * leaves complexity out: see wishlistWeights.ts). The wishlist check below is a guard, as own is above.
  */
 export async function fetchWishlistItems(username: string, options: CollectionFetchOptions = {}): Promise<BGGCollectionItem[]> {
-  const url = `${BASE_URL}/collection?username=${encodeURIComponent(username)}&wishlist=1`;
+  const url = `${BASE_URL}/collection?username=${encodeURIComponent(username)}&wishlist=1&stats=1`;
   const xml = await fetchWithRetry(url, { onQueued: options.onQueued });
   return parseCollection(xml).filter((item) => item.wishlist);
 }
@@ -257,6 +257,11 @@ export function hasAllDetails(
   return ids.every((id) => got.has(id) || existingEntries?.has(id));
 }
 
+/** The first value that is a count above 0. */
+function firstCount(...values: (string | undefined)[]): number | undefined {
+  return values.map((v) => parseInt(v ?? '', 10)).find((n) => n > 0);
+}
+
 export function mergeCollectionWithDetails(
   collectionItems: BGGCollectionItem[],
   thingItems: BGGThingItem[],
@@ -288,8 +293,9 @@ export function mergeCollectionWithDetails(
       };
     }
 
-    const minPlayers = parseInt(col.minplayers || thing?.minplayers || '1', 10);
-    const maxPlayers = parseInt(col.maxplayers || thing?.maxplayers || '1', 10);
+    // BGG leaves these out, or sends 0, when it doesn't know: then the other answer, else 1.
+    const minPlayers = firstCount(col.minplayers, thing?.minplayers) ?? 1;
+    const maxPlayers = Math.max(minPlayers, firstCount(col.maxplayers, thing?.maxplayers) ?? 1);
     const minPlaytime = parseInt(col.minplaytime || thing?.minplaytime || '0', 10);
     const maxPlaytime = parseInt(col.maxplaytime || thing?.maxplaytime || '0', 10);
     const avgWeight = parseFloat(
@@ -308,8 +314,8 @@ export function mergeCollectionWithDetails(
       title: col.name || String(thing?.name ?? ''),
       thumbnail: col.thumbnail || thing?.thumbnail || '',
       image: col.image || thing?.image || '',
-      minPlayers: isNaN(minPlayers) ? 1 : minPlayers,
-      maxPlayers: isNaN(maxPlayers) ? 1 : maxPlayers,
+      minPlayers,
+      maxPlayers,
       minPlaytime: isNaN(minPlaytime) ? 0 : minPlaytime,
       maxPlaytime: isNaN(maxPlaytime) ? 0 : maxPlaytime,
       averageWeight: isNaN(avgWeight) ? 0 : avgWeight,

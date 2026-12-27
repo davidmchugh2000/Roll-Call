@@ -65,6 +65,8 @@ export type BGGCollectionItem = {
   rating?: string;
   /** BGG average rating (collection stats=1). */
   average?: string;
+  /** BGG's overall board game rank (collection stats=1); missing when unranked. */
+  rank?: number;
   /** How many people rated it on BGG (collection stats=1). */
   usersrated?: string;
 };

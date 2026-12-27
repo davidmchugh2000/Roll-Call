@@ -1,16 +1,8 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { reportHydrationErrors, safeAsyncStorage } from '@/services/safeStorage';
-import { MAX_TIME_ANY, OLD_MAX_TIME_ANY, TIME_STEPS } from '@/services/rollFilter';
+import { ALL_COMPLEXITY, MAX_TIME_ANY, OLD_MAX_TIME_ANY, TIME_STEPS, toggleLabel } from '@/services/rollFilter';
 import type { ComplexityLabel } from '@/types/bgg';
-
-const ALL_COMPLEXITY: ComplexityLabel[] = [
-  'Light',
-  'Medium Light',
-  'Medium',
-  'Medium Heavy',
-  'Heavy',
-];
 
 type FilterStore = {
   playerCount: number | null;
@@ -145,16 +137,7 @@ export const useFilterStore = create<FilterStore>()(
       },
 
       toggleComplexityLabel: (label) => {
-        const current = get().complexityLabels;
-        // If all selected, tap one → select ONLY that one
-        if (current.length === ALL_COMPLEXITY.length) {
-          set({ complexityLabels: [label] });
-          return;
-        }
-        const next = current.includes(label)
-          ? current.filter((l) => l !== label)
-          : [...current, label];
-        set({ complexityLabels: next.length > 0 ? next : [...ALL_COMPLEXITY] });
+        set({ complexityLabels: toggleLabel(get().complexityLabels, label) });
       },
 
       setAllComplexity: () => set({ complexityLabels: [...ALL_COMPLEXITY] }),

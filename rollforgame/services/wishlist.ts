@@ -13,6 +13,7 @@
  * setting, fetched gently in batches.
  */
 import { fetchWishlistItems } from '@/services/bggApi';
+import { parseRating } from '@/services/xmlParser';
 import { cachedFetch, createDeviceCache, type Fetched } from '@/services/deviceCache';
 import { normalizeUsername } from '@/services/cache';
 import type { BGGCollectionItem } from '@/types/bgg';
@@ -25,6 +26,18 @@ export type WishlistItem = {
   year: number;
   thumbnail: string;
   priority: WishlistPriority;
+  /**
+   * For sorting and filtering; 0 when BGG doesn't say. All four are missing
+   * on lists saved before the wishlist could be sorted (see lacksStats).
+   */
+  minPlayers?: number;
+  maxPlayers?: number;
+  minPlaytime?: number;
+  maxPlaytime?: number;
+  /** BGG's average rating, 1 to 10; missing when it has none. */
+  rating?: number;
+  /** BGG's overall rank; missing when unranked (expansions always are). */
+  rank?: number;
 };
 
 /** BGG's own names for the five wishlist priorities. */
@@ -46,6 +59,9 @@ export function toPriority(v: unknown): WishlistPriority {
   return n >= 1 && n <= 5 && Number.isInteger(n) ? (n as WishlistPriority) : 3;
 }
 
+/** A count or minutes from BGG; 0 when missing. */
+const count = (v: string) => Math.max(0, Number.parseInt(v, 10) || 0);
+
 /** BGG collection rows to wishlist items: real ids only, each game once (its first row). */
 export function toWishlistItems(rows: readonly BGGCollectionItem[]): WishlistItem[] {
   const seen = new Set<string>();
@@ -60,6 +76,12 @@ export function toWishlistItems(rows: readonly BGGCollectionItem[]): WishlistIte
       year: Number.isFinite(year) ? year : 0,
       thumbnail: r.thumbnail || '',
       priority: toPriority(r.wishlistpriority),
+      minPlayers: count(r.minplayers),
+      maxPlayers: count(r.maxplayers) || count(r.minplayers),
+      minPlaytime: count(r.minplaytime),
+      maxPlaytime: count(r.maxplaytime) || count(r.minplaytime),
+      rating: parseRating(r.average),
+      rank: r.rank,
     });
   }
   return out;
@@ -108,6 +130,9 @@ const wishlistCache = createDeviceCache<WishlistItem[]>('wishlist', {
 });
 
 export type WishlistDeps = { fetchRows: (username: string) => Promise<BGGCollectionItem[]> };
+
+/** A list saved before it held players, time, rating and rank; worth fetching again (useWishlist does). */
+export const lacksStats = (items: readonly WishlistItem[]) => items.some((it) => it.minPlayers === undefined);
 
 /**
  * The wishlist for `username`: cached while fresh, else from BGG. `force`

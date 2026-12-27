@@ -4,6 +4,19 @@ import { complexityLabel } from './xmlParser';
 /** Number of complexity labels; selecting all of them means "Any". */
 export const COMPLEXITY_LABEL_COUNT = 5;
 
+/** Every complexity label, lightest first. */
+export const ALL_COMPLEXITY: ComplexityLabel[] = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
+
+/**
+ * The labels after tapping one: from "Any" (all of them) only that one is
+ * kept; after that taps add and remove, and removing the last means "Any".
+ */
+export function toggleLabel(current: ComplexityLabel[], label: ComplexityLabel): ComplexityLabel[] {
+  if (current.length === ALL_COMPLEXITY.length) return [label];
+  const next = current.includes(label) ? current.filter((l) => l !== label) : [...current, label];
+  return next.length > 0 ? next : [...ALL_COMPLEXITY];
+}
+
 /**
  * Slider ceiling for play time. A max of this value means "Any" (no limit);
  * the stop below it is 6 hours. Builds before 1.1 used 240 for Any.

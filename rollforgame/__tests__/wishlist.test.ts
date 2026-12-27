@@ -46,7 +46,7 @@ describe('fetchWishlistItems', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
     const rows = await fetchWishlistItems('Al ice');
     const url = String((fetchMock.mock.calls[0] as unknown[])[0]);
-    expect(url).toContain('/collection?username=Al%20ice&wishlist=1');
+    expect(url).toContain('/collection?username=Al%20ice&wishlist=1&stats=1');
     expect(url).not.toContain('own=1');
     expect(rows.map((r) => r.objectid)).toEqual(['174430', '266192']);
   });
@@ -67,13 +67,52 @@ describe('toWishlistItems', () => {
       colItem('custom-1'),
       colItem('', { name: 'No id' }),
     ]);
+    const noStats = { minPlayers: 0, maxPlayers: 0, minPlaytime: 0, maxPlaytime: 0, rating: undefined, rank: undefined };
     expect(items).toEqual([
-      { bggId: '174430', title: 'Gloomhaven', year: 2017, thumbnail: 'https://cf.geekdo-images.com/g.jpg', priority: 1 },
-      { bggId: '266192', title: 'Wingspan & Friends', year: 0, thumbnail: '', priority: 4 },
+      { bggId: '174430', title: 'Gloomhaven', year: 2017, thumbnail: 'https://cf.geekdo-images.com/g.jpg', priority: 1, ...noStats },
+      { bggId: '266192', title: 'Wingspan & Friends', year: 0, thumbnail: '', priority: 4, ...noStats },
     ]);
   });
   it('gives an untitled game a name', () => {
     expect(toWishlistItems([colItem('5', { name: '' })])[0].title).toBe('Game 5');
+  });
+});
+
+describe('wishlist stats (stats=1)', () => {
+  const rankRow = (name: string, value: string) => `<rank type="x" id="1" name="${name}" value="${value}"/>`;
+  const statsItem = (id: string, attrs: string, average: string, ranks: string) =>
+    `<item objecttype="thing" objectid="${id}" subtype="boardgame"><name sortindex="1">G${id}</name>` +
+    `<stats ${attrs}><rating value="N/A"><usersrated value="10"/><average value="${average}"/><ranks>${ranks}</ranks></rating></stats>` +
+    `<status own="0" wishlist="1" wishlistpriority="2"/></item>`;
+  const parse = (...rows: string[]) => toWishlistItems(parseCollection(`<items totalitems="${rows.length}">${rows.join('')}</items>`));
+  const ALL = 'minplayers="1" maxplayers="4" minplaytime="60" maxplaytime="120"';
+
+  it('reads players, play time, rating and the overall rank among several rank rows', () => {
+    const [it0] = parse(statsItem('1', ALL, '8.61', rankRow('strategygames', '3') + rankRow('boardgame', '42') + rankRow('thematic', '1')));
+    expect(it0).toMatchObject({ minPlayers: 1, maxPlayers: 4, minPlaytime: 60, maxPlaytime: 120, rating: 8.61, rank: 42 });
+  });
+
+  it('reads the rank from a single rank row', () => {
+    expect(parse(statsItem('1', ALL, '7', rankRow('boardgame', '7')))[0].rank).toBe(7);
+  });
+
+  it('has no rank when "Not Ranked" or only in a sub list, and no rating for 0', () => {
+    const items = parse(
+      statsItem('1', ALL, '0', rankRow('boardgame', 'Not Ranked')),
+      statsItem('2', ALL, '7', rankRow('familygames', '5'))
+    );
+    expect(items.map((i) => i.rank)).toEqual([undefined, undefined]);
+    expect(items[0].rating).toBeUndefined();
+  });
+
+  it('gives 0, not 1, for players BGG leaves out', () => {
+    const [it0] = parse(statsItem('1', 'maxplaytime="90"', '7', ''));
+    expect(it0).toMatchObject({ minPlayers: 0, maxPlayers: 0, minPlaytime: 0, maxPlaytime: 90 });
+  });
+
+  it('uses the minimum when a maximum is missing', () => {
+    const [it0] = parse(statsItem('1', 'minplayers="2" minplaytime="30"', '7', ''));
+    expect(it0).toMatchObject({ minPlayers: 2, maxPlayers: 2, minPlaytime: 30, maxPlaytime: 30 });
   });
 });
 
@@ -139,6 +178,18 @@ describe('getWishlist', () => {
     const got = await getWishlist('alice', { force: true }, { fetchRows: async () => Promise.reject(new Error('down')) });
     expect(got.stale).toBe(true);
     expect(got.value).toHaveLength(2);
+  });
+
+  const saveFresh = (value: unknown[]) =>
+    AsyncStorage.setItem('@rfg/cache/wishlist/alice', JSON.stringify({ savedAt: Date.now(), value }));
+  const withStats: WishlistItem = { ...it_('1', 'Old', 2), minPlayers: 0, maxPlayers: 0, minPlaytime: 0, maxPlaytime: 0 };
+
+  it('does not refetch a fresh list that has stats, even all unknown ones', async () => {
+    await saveFresh([withStats]);
+    const fetchRows = jest.fn(async () => rows());
+    const got = await getWishlist('alice', {}, { fetchRows });
+    expect(fetchRows).not.toHaveBeenCalled();
+    expect(got.value.map((i) => i.title)).toEqual(['Old']);
   });
 
   it('throws with nothing saved', async () => {

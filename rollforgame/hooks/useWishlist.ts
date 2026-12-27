@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getWishlist, type WishlistItem } from '@/services/wishlist';
+import { getWishlist, lacksStats, type WishlistItem } from '@/services/wishlist';
 import { effectiveLocalOnly, priceCollection, variantKey, type WorthEntries } from '@/services/collectionWorth';
 import { deviceRegion } from '@/services/prices';
 import { ownPriceIn, ownPriceOf } from '@/services/ownPrices';
@@ -30,7 +30,12 @@ export function useWishlist(username: string): { load: WishlistLoad; refresh: ()
         return;
       }
       try {
-        const got = await getWishlist(username, { force });
+        let got = await getWishlist(username, { force });
+        if (mine !== run.current || !isCurrentEpoch(epoch)) return;
+        setLoad({ status: 'ready', items: got.value, savedAt: got.savedAt, stale: got.stale });
+        if (force || got.stale || !lacksStats(got.value)) return;
+        // Saved by an older version: shown as it is while BGG sends the rest.
+        got = await getWishlist(username, { force: true });
         if (mine !== run.current || !isCurrentEpoch(epoch)) return;
         setLoad({ status: 'ready', items: got.value, savedAt: got.savedAt, stale: got.stale });
       } catch {
@@ -62,9 +67,13 @@ export function useWishlist(username: string): { load: WishlistLoad; refresh: ()
 /**
  * Today's top-deal price for each id, as Collection worth counts it (same
  * cache, same Deals settings). The user's own price replaces it. Missing ids
- * are not priced (yet, or at all).
+ * are not priced (yet, or at all). A new `reloadKey` looks up again any
+ * without a saved answer.
  */
-export function useTopPrices(ids: readonly string[]): {
+export function useTopPrices(
+  ids: readonly string[],
+  reloadKey = 0
+): {
   prices: Map<string, number>;
   /** Ids whose price in `prices` is the user's own. */
   own: Set<string>;
@@ -110,7 +119,7 @@ export function useTopPrices(ids: readonly string[]): {
       cancelled = true;
       unsubscribe();
     };
-  }, [idsKey, region]);
+  }, [idsKey, region, reloadKey]);
 
   const ownPrices = useOwnPricesStore((s) => s.prices);
   const { prices, own } = useMemo(() => {

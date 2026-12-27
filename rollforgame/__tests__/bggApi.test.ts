@@ -128,6 +128,20 @@ describe('mergeCollectionWithDetails', () => {
     const [merged] = mergeCollectionWithDetails([colItem('1')], [thingItem('1')], 'own', undefined, existing);
     expect(merged.averageWeight).toBe(2.7);
   });
+
+  it.each([
+    [['', ''], ['2', '4'], [2, 4]],
+    [['', ''], ['0', '0'], [1, 1]],
+    [['2', ''], ['0', '0'], [2, 2]],
+    [['3', '5'], ['1', '9'], [3, 5]],
+  ])('players %j in the collection and %j in /thing give %j', ([min, max], [tMin, tMax], expected) => {
+    const [merged] = mergeCollectionWithDetails(
+      [colItem('1', { minplayers: min, maxplayers: max })],
+      [thingItem('1', { minplayers: tMin, maxplayers: tMax })],
+      'own'
+    );
+    expect([merged.minPlayers, merged.maxPlayers]).toEqual(expected);
+  });
 });
 
 describe('hasAllDetails', () => {
