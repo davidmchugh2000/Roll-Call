@@ -41,7 +41,8 @@
     },
     "plugins": [
       "expo-router",
-      "./plugins/withThemeIcons"
+      "./plugins/withThemeIcons",
+      "./plugins/withMidnightSplash"
     ]
   }
 }

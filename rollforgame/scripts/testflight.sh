@@ -10,8 +10,8 @@
 # (this script doesn't): npm install, copy the icon sets into
 # ios/RollCall/Images.xcassets and list the theme icons in
 # ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES (plugins/withThemeIcons.js has the
-# names), then pod install. Without the pod the "Match app icon to theme" switch
-# is hidden.
+# names), make the splash edits in plugins/withMidnightSplash.js, then pod install.
+# Without the pod the "Match app icon to theme" switch is hidden.
 #
 # The API key keeps uploads working when Xcode's Apple ID sign-in expires
 # ("Failed to Use Accounts ... missing Xcode-Token"). It lives outside the repo:
