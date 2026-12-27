@@ -55,6 +55,9 @@
   "private": true,
   "jest": {
     "preset": "jest-expo",
+    "setupFiles": [
+      "<rootDir>/__tests__/helpers/noNetwork.ts"
+    ],
     "moduleNameMapper": {
       "^@/secrets$": "<rootDir>/__tests__/helpers/secrets.stub.ts",
       "^@/(.*)$": "<rootDir>/$1"

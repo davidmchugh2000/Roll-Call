@@ -27,6 +27,19 @@ Everything in the search and deals feature has been tested in Jest (Node, mocked
 
 So each deal row says "Store in <country>" with the flag, and the footer says "BoardGamePrices.com names the store when you tap a price". If they add a name field, `parseOffer` already reads `store`, `storename`, `store_name`, `shop`, `shopname`, `shop_name` or `seller` (a string, or an object with `name`) and shows it instead, cached with the prices. **Owner decision:** ask BoardGamePrices (contact form at boardgameprices.com/about/contact) to add store names to `/api/info`, or accept the country label.
 
+## Editions in Deals (services/editions.ts, services/editionNames.ts)
+
+The item names, labels and BGG ids in the tests are from live answers (Dec 2026); the app's own requests were only run against mocked ones.
+
+| Item | Status | What to look for |
+| --- | --- | --- |
+| Edition words (deluxe, collector's, special, limited, 20th anniversary, essential, big box, complete collection, 2nd edition...) | Guess, from names seen on BoardGamePrices. After the game's name only such words, or BoardGamePrices' own label, may follow, so add-ons ("Upgrade Pack", organizers) are refused in tests with real names. Editions named otherwise, or only in another language, are missed. | Chips on Brass: Birmingham (Deluxe), Everdell (Essential, Collector's, Complete Collection), The Castles of Burgundy (Special, Limited). Any chip that opens an add-on or another game? A deluxe edition you know of that has no chip? |
+| Searching "<game> edition" (`/api/search`) and only its first page (20 results) | Guess: it put the real editions on page 1 for the games tried. The game's **title** is sent for this; before, only BGG ids were. The privacy policy has to mention it. | A game with very many add-ons may miss an edition. HTTP 429 or slower prices after browsing many games: this adds up to two requests per game (matches kept 24 h, prices 3 h). |
+| Standard first, then by price; the page of an edition starts on that edition | Guess. An unlabelled item counts as standard. With several labelled editions and no standard one, the first chip is "All". | Is the first chip the one you would expect? A reprint labelled by year ("2019 edition") gets its own chip: useful or noise? |
+| A deluxe copy no longer counts in the normal deals, collection worth and the wishlist while the standard game has any offer, even one that is out of stock or abroad | Fact in Jest. Worth and wishlist prices saved before the update stay up to 24 h. | A game whose standard edition is sold out now shows those offers first, with the deluxe behind its chip. |
+| The chips come after the deals and push them down once | Fact: the same rows stay. Guess that the small jump is fine (none from cache in practice). | Open a game for the first time and watch Deals. Chips wrap, the picked one is clear in every theme, and each is easy to tap. |
+| "Use $176 as your price" (rounded as on the chip) | Fact in Jest: nothing is saved before Save. | The dialog opens with the amount selected. |
+
 ## One game page (app/game/[id].tsx)
 
 | Item | Status | What to look for |

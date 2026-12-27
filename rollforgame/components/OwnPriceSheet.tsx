@@ -11,18 +11,21 @@ const SYMBOLS: Record<string, string> = { USD: '$', GBP: '£', EUR: '€', DKK: 
 /**
  * A small dialog to set, change or remove the user's own price for one game,
  * in the phone's region currency. Nothing changes until Save or Remove. To
- * show it over another Modal, render it inside that Modal (iOS). Colors
+ * show it over another Modal, render it inside that Modal (iOS). `suggested`
+ * (in the region's currency) fills the field in place of the saved price. Colors
  * are inline: on web, theme classes don't reach inside a Modal.
  */
 export function OwnPriceSheet({
   visible,
   gameId,
   title,
+  suggested,
   onClose,
 }: {
   visible: boolean;
   gameId: string;
   title: string;
+  suggested?: number;
   onClose: () => void;
 }) {
   const theme = useAppTheme();
@@ -43,12 +46,12 @@ export function OwnPriceSheet({
   }, [visible, gameId]);
   useEffect(() => {
     if (!visible || typed.current) return;
-    const amount = ownPriceIn(saved, currency);
+    const amount = suggested ?? ownPriceIn(saved, currency);
     setText(amount === null ? '' : priceInputText(amount, locale));
-  }, [visible, gameId, saved]);
+  }, [visible, gameId, saved, suggested]);
 
   const amount = parsePriceInput(text);
-  const other = saved && saved.currency !== currency ? ownPriceText(saved.amount, saved.currency, locale) : null;
+  const other = saved && (saved.currency !== currency || suggested !== undefined) ? ownPriceText(saved.amount, saved.currency, locale) : null;
 
   const save = () => {
     if (amount === null) return;

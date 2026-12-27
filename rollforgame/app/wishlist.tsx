@@ -47,7 +47,11 @@ export default function WishlistScreen() {
   const { load, refresh } = useWishlist(username);
   const items = useMemo(() => (load.status === 'ready' ? load.items : []), [load]);
   const ids = useMemo(() => items.map((i) => i.bggId), [items]);
-  const { prices, own, checked, currency, pricing } = useTopPrices(ids, load.status === 'ready' ? load.savedAt : 0);
+  const { prices, own, checked, currency, pricing } = useTopPrices(
+    ids,
+    load.status === 'ready' ? load.savedAt : 0,
+    (id) => items.find((i) => i.bggId === id)?.title
+  );
   // Credit BoardGamePrices only when a price shown is theirs.
   const hasStorePrices = items.some((i) => prices.has(i.bggId) && !own.has(i.bggId));
   const [listOpen, setListOpen] = useState(false);

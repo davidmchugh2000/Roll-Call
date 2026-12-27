@@ -5,7 +5,8 @@
  *
  * For each owned game the price counted is the top deal's price: the same
  * bestDeals ranking, price mode (with or without shipping) and "only stores
- * in my country" rule the Deals section uses. Nothing here re-ranks offers.
+ * in my country" rule the Deals section uses, for the same edition: a deluxe
+ * copy isn't counted for the standard game. Nothing here re-ranks offers.
  * A price the user set (services/ownPrices.ts) counts instead of it.
  *
  * Fetching is gentle: games with a fresh price (this cache, or the game
@@ -102,17 +103,20 @@ export function ownedBggIds(games: readonly GameEntry[]): string[] {
 }
 
 /** The top deal's price for a game in one mode / store filter, or null with no offers. */
-export function topDealPrice(info: PriceInfo, region: Region, mode: DealPriceMode, localOnly: boolean): number | null {
-  const top = bestDeals(info, region.languages, 1, region.destination, mode, effectiveLocalOnly(localOnly, region), region.country)[0];
+export function topDealPrice(info: PriceInfo, region: Region, mode: DealPriceMode, localOnly: boolean, title?: string): number | null {
+  const top = bestDeals(info, region.languages, 1, region.destination, mode, effectiveLocalOnly(localOnly, region), region.country, title)[0];
   return top ? dealPrice(top, mode) : null;
 }
 
-/** What to remember about a game: its top price under all four setting combinations. */
-export function entryFromInfo(info: PriceInfo, region: Region, now: number): WorthEntry {
+/**
+ * What to remember about a game: its top price under all four setting
+ * combinations. `title` tells which edition the game is, as on its page.
+ */
+export function entryFromInfo(info: PriceInfo, region: Region, now: number, title?: string): WorthEntry {
   const p: Record<string, number | null> = {};
   for (const mode of MODES) {
     for (const local of [true, false]) {
-      const price = topDealPrice(info, region, mode, local);
+      const price = topDealPrice(info, region, mode, local, title);
       p[variantKey(mode, local)] = price !== null && price > 0 ? price : null;
     }
   }
@@ -284,14 +288,17 @@ export type WorthProgress = { entries: WorthEntries; done: number; total: number
  * cache, then BoardGamePrices in batches. Calls `onProgress` as it goes and
  * returns the entries (old ones included). Never throws: the first failed
  * request ends the run with what there is. `isCancelled` is checked between
- * steps (the screen went away, or the ids changed).
+ * steps (the screen went away, or the ids changed). `titleOf` gives a game's
+ * name when known, so that a game which is itself an edition ("...: Special
+ * Edition") is priced as that edition, as on its page.
  */
 export async function priceCollection(
   ids: readonly string[],
   region: Region,
   onProgress: (p: WorthProgress) => void,
   isCancelled: () => boolean = () => false,
-  deps: Partial<WorthDeps> = {}
+  deps: Partial<WorthDeps> = {},
+  titleOf: (id: string) => string | undefined = () => undefined
 ): Promise<WorthEntries> {
   const d = { ...defaultDeps, ...deps };
   const gen = generation;
@@ -322,7 +329,7 @@ export async function priceCollection(
     }
     if (stop()) return entries;
     if (info) {
-      entries[id] = entryFromInfo(info, region, d.now());
+      entries[id] = entryFromInfo(info, region, d.now(), titleOf(id));
       done++;
       changed = true;
     } else stillPending.push(id);
@@ -347,7 +354,7 @@ export async function priceCollection(
     for (const id of batch) {
       const info = got.get(id);
       // A game missing from the answer stays unpriced and is asked again next time.
-      if (info) entries[id] = entryFromInfo(info, region, at);
+      if (info) entries[id] = entryFromInfo(info, region, at, titleOf(id));
     }
     done += batch.length;
     await saveEntries(region, entries, gen, epoch);

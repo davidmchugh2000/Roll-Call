@@ -124,7 +124,8 @@ export default function GameScreen() {
   useEffect(() => fetchDetails(), [fetchDetails]);
 
   // BGG details when we have them, else what the collection saved.
-  const name = details?.name || local?.title || indexed?.name || params.name || 'Game';
+  const knownName = details?.name || local?.title || indexed?.name || params.name;
+  const name = knownName || 'Game';
   const year = details?.year || local?.yearPublished || indexed?.year || parseInt(params.year ?? '', 10) || 0;
   const image = details?.image || local?.image || '';
   // BGG's average rating: the synced copy's, else the fetched details'.
@@ -219,6 +220,7 @@ export default function GameScreen() {
 
   const summary = prefSummary(pref);
   const isCustom = owned?.source === 'custom';
+  const offerOwnPrice = owned?.source === 'own' || isCustom || params.from === 'wishlist';
   // Custom games have no BGG data: use the preferred play time if one is set,
   // and leave out facts we don't know instead of showing "Unknown".
   const timeText =
@@ -328,10 +330,10 @@ export default function GameScreen() {
             key={`own-price-${id}`}
             gameId={id}
             name={name}
-            offer={owned?.source === 'own' || owned?.source === 'custom' || params.from === 'wishlist'}
+            offer={offerOwnPrice}
           />
 
-          {bgg && <DealsSection bggId={id} />}
+          {bgg && <DealsSection bggId={id} name={knownName} offerOwnPrice={offerOwnPrice} />}
 
           {description ? (
             <View className="mb-5">

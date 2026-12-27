@@ -68,11 +68,13 @@ export function useWishlist(username: string): { load: WishlistLoad; refresh: ()
  * Today's top-deal price for each id, as Collection worth counts it (same
  * cache, same Deals settings). The user's own price replaces it. Missing ids
  * are not priced (yet, or at all). A new `reloadKey` looks up again any
- * without a saved answer.
+ * without a saved answer. `titleOf` names a game, so that one which is itself
+ * an edition is priced as that edition.
  */
 export function useTopPrices(
   ids: readonly string[],
-  reloadKey = 0
+  reloadKey = 0,
+  titleOf?: (id: string) => string | undefined
 ): {
   prices: Map<string, number>;
   /** Ids whose price in `prices` is the user's own. */
@@ -87,6 +89,8 @@ export function useTopPrices(
   const region = useMemo(() => deviceRegion(), []);
   const idsKey = useMemo(() => [...ids].sort().join(','), [ids]);
   const [entries, setEntries] = useState<WorthEntries>({});
+  const titles = useRef(titleOf);
+  titles.current = titleOf;
   // The ids whose pricing run has ended; pricing is "on" until it matches,
   // so the first render after new ids doesn't count them all as unpriced.
   const [doneKey, setDoneKey] = useState('');
@@ -101,7 +105,9 @@ export function useTopPrices(
       (p) => {
         if (!cancelled) setEntries(p.entries);
       },
-      () => cancelled
+      () => cancelled,
+      undefined,
+      (id) => titles.current?.(id)
     )
       .then((e) => {
         if (!cancelled) setEntries(e);

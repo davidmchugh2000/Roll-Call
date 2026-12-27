@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { computeWorth, ownedBggIds, priceCollection, type WorthEntries, type Worth } from '@/services/collectionWorth';
 import { deviceRegion } from '@/services/prices';
 import { subscribeDataEpoch } from '@/services/dataEpoch';
@@ -31,6 +31,9 @@ export function useCollectionWorth(): CollectionWorthState {
   const customIds = useMemo(() => games.filter((g) => g.source === 'custom').map((g) => g.bggId), [games]);
   const idsKey = useMemo(() => (enabled ? ownedBggIds(games).sort().join(',') : ''), [enabled, games]);
   const ids = useMemo(() => (idsKey ? idsKey.split(',') : []), [idsKey]);
+  // Read when a price comes in; a new name alone doesn't restart pricing.
+  const titles = useRef<Map<string, string>>(new Map());
+  titles.current = useMemo(() => new Map(games.filter((g) => g.source === 'own').map((g) => [g.bggId, g.title])), [games]);
   const [run, setRun] = useState<{ entries: WorthEntries; done: number; total: number; finished: boolean }>({
     entries: {},
     done: 0,
@@ -55,7 +58,9 @@ export function useCollectionWorth(): CollectionWorthState {
       (p) => {
         if (!cancelled) setRun({ entries: p.entries, done: p.done, total: p.total, finished: false });
       },
-      () => cancelled
+      () => cancelled,
+      undefined,
+      (id) => titles.current.get(id)
     )
       .then((entries) => {
         if (!cancelled) setRun((r) => ({ ...r, entries, done: r.total, finished: true }));

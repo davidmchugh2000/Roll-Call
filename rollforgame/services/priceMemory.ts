@@ -164,10 +164,15 @@ export function sinceLabel(then: number, now: number): string {
   return `${MONTHS[a.getMonth()]} ${a.getFullYear()}`;
 }
 
-/** A price drop as short as it can be: "$5", "$12", "$1.50". */
+/** The amount shortPrice shows: whole units from 10 up, else to the cent. */
+export function shortAmount(amount: number): number {
+  return amount >= 10 || Math.abs(amount - Math.round(amount)) < 0.005 ? Math.round(amount) : round2(amount);
+}
+
+/** A price as short as it can be: "$5", "$12", "$1.50". */
 export function shortPrice(amount: number, currency: string, locale?: string): string {
-  const whole = amount >= 10 || Math.abs(amount - Math.round(amount)) < 0.005;
-  const n = whole ? Math.round(amount) : amount;
+  const n = shortAmount(amount);
+  const whole = Number.isInteger(n);
   try {
     return new Intl.NumberFormat(locale, {
       style: 'currency',

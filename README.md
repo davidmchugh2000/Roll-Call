@@ -18,7 +18,7 @@ A React Native app (iOS-first) that pulls your BoardGameGeek collection and rand
 - **Expansion handling**: expansions are grouped under their base game and never rolled on their own
 - **Manual game add**: search BGG and add any game that is not in your owned collection
 - **Game search**: as-you-type, typo-tolerant search over the top 20,000 ranked BGG games, bundled in the app (works offline)
-- **Deals**: each searched game's page shows the best current offers from [BoardGamePrices.com](https://boardgameprices.com) for your region
+- **Deals**: each searched game's page shows the best current offers from [BoardGamePrices.com](https://boardgameprices.com) for your region, with a chip for each other edition (deluxe, anniversary...) that is sold
 
 ---
 
@@ -166,7 +166,7 @@ GET https://boardgameprices.com/api/info?sitename=Roll%20For%20Game&eid=<BGG id>
 ```
 
 - **Region** comes from the device locale: GB → GBP/GB, DK → DKK/DK, SE → SEK/SE, euro countries → EUR/DE, everything else → USD/US.
-- **Which offers**: one BGG id returns several items (editions and languages). Offers for editions in the user's languages (English, plus German/Danish/Swedish where local) are kept when there are any; then in stock first, cheapest total (price incl. shipping and fees) first. Offers don't name the store, only its country.
+- **Which offers**: one BGG id returns several items (editions and languages). Offers for editions in the user's languages (English, plus German/Danish/Swedish where local) are kept when there are any; then in stock first, cheapest total (price incl. shipping and fees) first. A deluxe or other special edition is kept apart from the standard game and gets its own chip; editions with another BGG id are found by a title search (`/api/search`, matches cached 24 hours). Offers don't name the store, only its country.
 - **Their terms**: cache at least an hour (the app caches 3 hours per game and region, up to 60 games), link back wherever prices are shown, send people through each offer's `link`, and show their `logo` and `sitename`.
 - **Offline**: the last cached prices are shown with their age; with nothing cached there is a Retry button.
 

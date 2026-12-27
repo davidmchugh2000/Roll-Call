@@ -16,14 +16,21 @@ import {
   type Deal,
   type DealPriceMode,
   type PriceInfo,
+  type PriceItem,
   type StockStatus,
 } from '@/services/prices';
+import { editionOf, editionPhrase, splitEdition } from '@/services/editionNames';
+import { editionOptions, findEditions, unexpectedEdition, type EditionOption, type FoundEditions } from '@/services/editions';
+import { ownPriceIn, ownPriceOf } from '@/services/ownPrices';
 import { formatAge } from '@/services/deviceCache';
-import { memoryPrice, priceMemoryText, rememberPrice, type PriceMemoryLine } from '@/services/priceMemory';
+import { memoryPrice, priceMemoryText, rememberPrice, shortAmount, shortPrice, type PriceMemoryLine } from '@/services/priceMemory';
+import { useOwnPricesStore } from '@/stores/ownPricesStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import type { ThemeColors } from '@/theme/themes';
 import { cardShape } from '@/components/Themed';
+import { Chip } from '@/components/Chip';
+import { OwnPriceSheet } from '@/components/OwnPriceSheet';
 import { EmptyState } from '@/components/EmptyState';
 import { DealsSkeleton } from '@/components/Skeleton';
 
@@ -34,10 +41,15 @@ const STOCK_LABEL: Record<StockStatus, { text: string; color: (c: ThemeColors) =
   out_of_stock: { text: 'Out of stock', color: (c) => c.danger },
 };
 
+/** Edition chips shown before "+N more". */
+export const MAX_EDITION_CHIPS = 4;
+
 type State =
   | { status: 'loading' }
   | { status: 'error'; message: string }
   | { status: 'ready'; info: PriceInfo; savedAt: number; stale: boolean };
+const LOADING: State = { status: 'loading' };
+const NO_ITEMS: PriceItem[] = [];
 
 function errorMessage(err: unknown): string {
   switch (err instanceof PricesError ? err.kind : 'network') {
@@ -55,11 +67,22 @@ function open(url: string) {
   Linking.openURL(url).catch(() => undefined);
 }
 
-/** Cheapest offers for a game from BoardGamePrices.com, with their attribution. */
-export function DealsSection({ bggId }: { bggId: string }) {
+/**
+ * Cheapest offers for a game from BoardGamePrices.com, with their attribution.
+ * With the game's `name`, its other editions (deluxe, anniversary...) show as
+ * a row of chips; picking one lists that edition's deals. `offerOwnPrice`
+ * (the page offers "Add your price") adds a link to use an edition's price
+ * as the user's own.
+ */
+export function DealsSection({ bggId, name, offerOwnPrice = false }: { bggId: string; name?: string; offerOwnPrice?: boolean }) {
   const region = useMemo(() => deviceRegion(), []);
   const locale = useMemo(() => deviceLocale(), []);
-  const [state, setState] = useState<State>({ status: 'loading' });
+  // What is loaded and picked is kept with the game it is for, so another
+  // game never shows it, not even for one render.
+  const [loaded, setLoaded] = useState<{ bggId: string; state: State }>({ bggId, state: LOADING });
+  const state = loaded.bggId === bggId ? loaded.state : LOADING;
+  const [found, setFound] = useState<{ bggId: string; editions: FoundEditions | null } | null>(null);
+  const [picked, setPicked] = useState<{ bggId: string; key: string } | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
   const mode = useSettingsStore((s) => s.dealPriceMode);
   const theme = useAppTheme();
@@ -69,7 +92,8 @@ export function DealsSection({ bggId }: { bggId: string }) {
 
   const load = useCallback(() => {
     let cancelled = false;
-    setState({ status: 'loading' });
+    const setState = (next: State) => setLoaded({ bggId, state: next });
+    setState(LOADING);
     getPrices(bggId, region)
       .then((res) => {
         if (!cancelled) setState({ status: 'ready', info: res.value, savedAt: res.savedAt, stale: res.stale });
@@ -83,21 +107,58 @@ export function DealsSection({ bggId }: { bggId: string }) {
   }, [bggId, region]);
 
   useEffect(() => load(), [load]);
-  useEffect(() => setShowAbroad(false), [bggId]);
+  useEffect(() => {
+    setShowAbroad(false);
+    setPicked(null);
+  }, [bggId]);
 
   // Where BoardGamePrices doesn't cover the shopper's country these are US
   // prices, and "only my country" would keep only US stores (M13): show all.
   const filtering = localOnly && !showAbroad && !region.fallback;
-  const deals = useMemo(
+
+  // The other editions come after the deals, which don't wait for them.
+  const info = state.status === 'ready' ? state.info : null;
+  useEffect(() => {
+    if (!info || !name) return;
+    let cancelled = false;
+    findEditions(bggId, name, region, info.items.map((it) => it.id)).then((editions) => {
+      if (!cancelled) setFound({ bggId, editions });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bggId, name, region, info]);
+  const extra = found?.bggId === bggId ? found.editions : null;
+  const options = useMemo(
     () =>
-      state.status === 'ready'
-        ? bestDeals(state.info, region.languages, 5, region.destination, mode, filtering, region.country)
+      info
+        ? editionOptions(info, extra?.currency === info.currency ? extra.items : NO_ITEMS, name, region, mode, filtering)
         : [],
-    [state, region, mode, filtering]
+    [info, extra, name, region, mode, filtering]
+  );
+  // The edition picked by hand; null for the page's own, which needs no chips.
+  const edition = options.find((o) => !o.isDefault && picked?.bggId === bggId && o.key === picked.key) ?? null;
+  const shown = edition?.info ?? info;
+  const shownTitle = edition ? undefined : name;
+
+  const deals = useMemo(
+    () => (shown ? bestDeals(shown, region.languages, 5, region.destination, mode, filtering, region.country, shownTitle) : []),
+    [shown, shownTitle, region, mode, filtering]
+  );
+  // With only stores abroad, "See all prices" still goes to this edition.
+  const allPricesUrl = useMemo(
+    () =>
+      shown
+        ? mainItemUrl(
+            shown,
+            deals.length ? deals : bestDeals(shown, region.languages, 1, region.destination, mode, false, region.country, shownTitle)
+          )
+        : '',
+    [shown, shownTitle, deals, region, mode]
   );
   const abroad = useMemo(
-    () => (state.status === 'ready' && filtering ? abroadCount(state.info, region.languages, region.destination, region.country) : 0),
-    [state, region, filtering]
+    () => (shown && filtering ? abroadCount(shown, region.languages, region.destination, region.country, shownTitle) : 0),
+    [shown, shownTitle, region, filtering]
   );
   // Price memory (I12): note the top deal's price, like with like (mode, store
   // filter, region), and get back a "↓ $5 since Tue" / "Lowest we've seen" line.
@@ -110,7 +171,9 @@ export function DealsSection({ bggId }: { bggId: string }) {
   // to a cheaper edition doesn't read as a price drop.
   const topItem = top?.itemId;
   const currency = state.status === 'ready' ? state.info.currency : '';
-  const seenAt = state.status === 'ready' ? state.savedAt : 0;
+  // The other editions' prices were looked up on their own.
+  const extraSeenAt = top && extra?.items.some((it) => it.id === top.itemId) ? extra.savedAt : null;
+  const seenAt = extraSeenAt !== null ? extraSeenAt : state.status === 'ready' ? state.savedAt : 0;
   useEffect(() => {
     setMemoryLine(null);
     if (topPrice === null || !currency) return;
@@ -133,6 +196,10 @@ export function DealsSection({ bggId }: { bggId: string }) {
         </Text>
       </TouchableOpacity>
     ) : null;
+
+  // Without chips to say so: the prices are for another edition than the title.
+  const unexpected = info && options.length === 0 && deals.length > 0 ? unexpectedEdition(info, name, region) : null;
+  const which = options.length > 0 ? 'this edition' : 'this game';
 
   return (
     <View className="mb-6">
@@ -182,6 +249,19 @@ export function DealsSection({ bggId }: { bggId: string }) {
 
       {state.status === 'ready' && (
         <>
+          {options.length > 0 && (
+            <EditionChips
+              key={bggId}
+              options={options}
+              selected={edition?.key ?? options[0].key}
+              currency={state.info.currency}
+              locale={locale}
+              onSelect={(key) => setPicked({ bggId, key })}
+            />
+          )}
+          {unexpected && (
+            <Text className="text-textMuted text-xs mb-2">These prices are for the {editionPhrase(unexpected.label)}.</Text>
+          )}
           {state.stale && (
             <TouchableOpacity onPress={load} className="mb-2" accessibilityRole="button" accessibilityLabel="Prices are out of date. Retry">
               <Text className="text-xs" style={{ color: theme.colors.warning }}>
@@ -195,7 +275,11 @@ export function DealsSection({ bggId }: { bggId: string }) {
               <EmptyState
                 compact
                 icon="pricetag-outline"
-                message={abroad > 0 ? `No stores in ${regionLabel(region)} have this game.` : `No deals found in ${regionLabel(region)}.`}
+                message={
+                  abroad > 0
+                    ? `No stores in ${regionLabel(region)} have ${which}.`
+                    : `No deals found ${options.length > 0 ? `for ${which} ` : ''}in ${regionLabel(region)}.`
+                }
                 action={
                   abroad > 0
                     ? { label: `Show ${abroad} ${abroad === 1 ? 'store' : 'stores'} abroad`, onPress: () => setShowAbroad(true) }
@@ -222,9 +306,12 @@ export function DealsSection({ bggId }: { bggId: string }) {
             ))
           )}
           {deals.length > 0 && abroadLink}
+          {name && offerOwnPrice && state.info.currency === region.currency && (
+            <UsePriceLink key={`use-price-${bggId}`} gameId={bggId} name={name} edition={edition} currency={region.currency} locale={locale} />
+          )}
 
           <TouchableOpacity
-            onPress={() => open(mainItemUrl(state.info, deals))}
+            onPress={() => open(allPricesUrl)}
             accessibilityRole="link"
             className="py-2"
           >
@@ -242,6 +329,101 @@ export function DealsSection({ bggId }: { bggId: string }) {
         </>
       )}
     </View>
+  );
+}
+
+/** "Brass: Birmingham (Deluxe)": the item's name, with its edition when the name doesn't say it. */
+function dealItemName(deal: Deal): string {
+  if (!deal.edition || splitEdition(deal.itemName).label) return deal.itemName;
+  const { key, label } = editionOf(deal);
+  return key ? `${deal.itemName} (${label})` : deal.itemName;
+}
+
+/** One chip per edition with its price here, the page's own first. */
+function EditionChips({
+  options,
+  selected,
+  currency,
+  locale,
+  onSelect,
+}: {
+  options: EditionOption[];
+  selected: string;
+  currency: string;
+  locale: string;
+  onSelect: (key: string) => void;
+}) {
+  const theme = useAppTheme();
+  const [expanded, setExpanded] = useState(false);
+  // A picked edition is never hidden (prices can reorder them).
+  const all = expanded || options.length <= MAX_EDITION_CHIPS || options.findIndex((o) => o.key === selected) >= MAX_EDITION_CHIPS;
+  const hidden = all ? 0 : options.length - MAX_EDITION_CHIPS;
+  return (
+    // The row gap leaves room for each chip's touch area (CHIP_HIT_SLOP).
+    <View className="flex-row flex-wrap items-center mb-3 mt-1" style={{ columnGap: 8, rowGap: 16 }} accessibilityRole="radiogroup">
+      {(all ? options : options.slice(0, MAX_EDITION_CHIPS)).map((o) => {
+        const price = o.price !== null ? shortPrice(o.price, currency, locale) : o.abroadOnly ? 'abroad' : '';
+        return (
+          <Chip
+            key={o.key}
+            role="radio"
+            label={price ? `${o.label} · ${price}` : o.label}
+            accessibilityLabel={o.price !== null ? `${o.label}, ${price}` : o.abroadOnly ? `${o.label}, only in stores abroad` : `${o.label}, no price`}
+            selected={o.key === selected}
+            onPress={() => onSelect(o.key)}
+            style={{ minHeight: 32 }}
+          />
+        );
+      })}
+      {hidden > 0 && (
+        <TouchableOpacity
+          onPress={() => setExpanded(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Show ${hidden} more ${hidden === 1 ? 'edition' : 'editions'}`}
+          hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+          style={{ minHeight: 32, minWidth: 44, justifyContent: 'center' }}
+        >
+          <Text style={{ color: theme.colors.link, fontSize: 13, fontWeight: '600' }}>+{hidden} more</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+}
+
+/**
+ * "Use $176 as your price": for someone who has the picked edition. Opens the
+ * price dialog with that amount; Save there sets it. Not shown once it is
+ * their price.
+ */
+function UsePriceLink({
+  gameId,
+  name,
+  edition,
+  currency,
+  locale,
+}: {
+  gameId: string;
+  name: string;
+  edition: EditionOption | null;
+  currency: string;
+  locale: string;
+}) {
+  const saved = useOwnPricesStore((s) => ownPriceIn(ownPriceOf(s.prices, gameId), currency));
+  const [open, setOpen] = useState(false);
+  const amount = edition?.price != null ? shortAmount(edition.price) : null;
+  return (
+    <>
+      {amount !== null && amount !== saved && (
+        <TouchableOpacity
+          onPress={() => setOpen(true)}
+          accessibilityRole="button"
+          style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}
+        >
+          <Text className="text-link text-sm font-semibold">Use {shortPrice(amount, currency, locale)} as your price</Text>
+        </TouchableOpacity>
+      )}
+      <OwnPriceSheet visible={open} gameId={gameId} title={name} suggested={amount ?? undefined} onClose={() => setOpen(false)} />
+    </>
   );
 }
 
@@ -279,7 +461,7 @@ function DealRow({
         <Text className="text-textMuted text-xs mt-0.5">{detail}</Text>
         {showEdition && (
           <Text className="text-textMuted text-xs mt-0.5" numberOfLines={1}>
-            {deal.itemName}
+            {dealItemName(deal)}
           </Text>
         )}
       </View>

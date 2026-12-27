@@ -98,7 +98,14 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] Off: stores abroad are listed (after the ones in your country) and there is no link
 - [ ] The switch keeps its position after force-quitting and reopening the app
 - [ ] Euro phone: stores in other euro countries count as yours (a guess)
-- [ ] The Deals section still looks uncluttered: no extra buttons or chips besides the one grey link
+- [ ] The Deals section still looks uncluttered: no extra buttons besides the one grey link, and edition chips only for a game that has other editions
+
+## Deals: editions
+- [ ] Brass: Birmingham shows "Standard · $…" (picked) and "Deluxe · $…" under the Deals header; tapping Deluxe lists only its deals, and "See all prices" opens that edition
+- [ ] The Castles of Burgundy also shows its Special and Limited editions, a moment after the deals
+- [ ] A game with one edition shows no chips
+- [ ] An edition only sold abroad says "abroad"; "Show N stores abroad" gives it a price
+- [ ] On a game you own, picking Deluxe shows "Use $… as your price"; it opens the price dialog filled in, and nothing changes until Save
 
 ## Offline and cache
 - [ ] Airplane mode: a game you viewed before still opens with cached details
