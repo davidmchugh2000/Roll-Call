@@ -37,21 +37,37 @@ describe('splitEdition', () => {
     ['Viticulture Essential Edition', 'Viticulture', 'Essential'],
     ['Brass: Birmingham Deluxe', 'Brass: Birmingham', 'Deluxe'],
     ['Brass: Birmingham (Deluxe Edition)', 'Brass: Birmingham', 'Deluxe'],
-    ['Gloomhaven (1st edition)', 'Gloomhaven', '1st edition'],
-    ['Twilight Imperium: Fourth Edition', 'Twilight Imperium', '4th edition'],
-    ['Axis & Allies 1942: Second Edition', 'Axis & Allies 1942', '2nd edition'],
+    ['Foo: Tenth Anniversary', 'Foo', '10th Anniversary'],
+    ['Friedrich: Anniversary Edition', 'Friedrich', 'Anniversary'],
+    ['Foo Deluxe Edition (2nd Edition)', 'Foo', 'Deluxe'],
+    ['Foo: Deluxe Edition (English)', 'Foo', 'Deluxe'],
+    ['Foo: Deluxe Edition (EN)', 'Foo', 'Deluxe'],
+    ['Foo: Deluxe Edition 2019', 'Foo', 'Deluxe'],
+    ['Foo: Second Edition Deluxe', 'Foo: Second Edition', 'Deluxe'],
+    ['La Granja: Deluxe Master Set', 'La Granja', 'Deluxe Master Set'],
     ['Carcassonne Big Box', 'Carcassonne', 'Big Box'],
     ['Small World 10 Year Anniversary Edition', 'Small World', '10 Year Anniversary'],
     ['Rising Sun (Kickstarter)', 'Rising Sun', 'Kickstarter'],
     ['Ultimate Werewolf: Ultimate Edition', 'Ultimate Werewolf', 'Ultimate'],
     ['Ultimate: Deluxe Edition', 'Ultimate', 'Deluxe'],
     ['Splendor: Royal Edition', 'Splendor', 'Royal'],
-    ['Betrayal at House on the Hill 3rd Ed.', 'Betrayal at House on the Hill', '3rd edition'],
   ])('%s', (title, core, label) => expect(splitEdition(title)).toEqual({ core, label }));
 
   it.each([
     'Everdell',
     'Brass: Birmingham',
+    'Gloomhaven (1st edition)',
+    'Twilight Imperium: Fourth Edition',
+    'War of the Ring: Second Edition',
+    'Axis & Allies 1942: Second Edition',
+    'Betrayal at House on the Hill 3rd Ed.',
+    'Talisman: Revised 4th Edition',
+    'Agricola (Revised Edition)',
+    'Foo (Retail Edition)',
+    'Foo: Standard Edition',
+    'Foo (English)',
+    '20th Century Limited: Second Edition',
+    'Monopoly Deluxe America',
     '20th Century Limited',
     'Star Wars: Unlimited',
     'One Night Ultimate Werewolf',
@@ -73,19 +89,48 @@ describe('splitEdition', () => {
 
 describe('edition labels', () => {
   it('shortens and groups them', () => {
-    expect(editionFromLabel('2019')).toEqual({ key: '2019', label: '2019 edition' });
     expect(editionFromLabel("Collector's Edition").label).toBe("Collector's");
     expect(editionFromLabel('collector’s edition').key).toBe(editionFromLabel('Collectors').key);
     expect(editionFromLabel('Essentials').key).toBe(editionFromLabel('The Essential Edition').key);
     expect(editionFromLabel('20 Year Anniversary').key).toBe(editionFromLabel('20th Anniversary Edition').key);
-    expect(editionFromLabel('Second Edition').key).toBe(editionFromLabel('2nd').key);
     expect(editionFromLabel('Deluxe Kickstarter').key).toBe(editionFromLabel('Kickstarter Deluxe').key);
-    expect(editionFromLabel('Standard Edition')).toEqual({ key: '', label: 'Standard' });
+    expect(editionFromLabel('English Deluxe Edition 2019')).toEqual({ key: 'deluxe', label: 'Deluxe' });
+    // Not understood in full: kept as it is.
+    expect(editionFromLabel('New York Edition').label).toBe('New York');
     expect(editionFromLabel('An extraordinarily long name for an edition').label.length).toBeLessThanOrEqual(28);
   });
 
-  it("goes by the API's label before the name", () => {
-    expect(editionOf({ name: 'Foo: Special Edition', edition: 'Deluxe' }).label).toBe('Deluxe');
+  const PRINTINGS = [
+    '2019', '2nd edition', '(1st edition)', 'Second Edition', 'Revised', 'Revised Edition', 'Retail', 'Retail Edition', 'Standard',
+    'Regular Edition', 'English', 'English Edition', 'English/German', 'Multilingual', 'USA', 'US', 'en', 'gb', 'United Kingdom',
+    'Germany', '3rd printing', 'English second edition 2020', 'Edition',
+  ];
+  it.each(PRINTINGS)('takes "%s" for a printing of the standard edition', (label) => {
+    expect(editionFromLabel(label)).toEqual({ key: '', label: 'Standard' });
+    // As before editions were told apart: every item in one list, no chips, no note.
+    const labelled = [
+      item(1, 'Foo', [], '9', [offer(50), offer(30, { stock: 'N' })]),
+      item(2, 'Foo', [label], '9', [offer(40)]),
+      item(3, `Foo (${label})`, { version: [label], lang: ['GB'] }, '9', [offer(45), offer(20, { country: 'DE' })]),
+    ];
+    for (const items of [labelled, labelled.slice(1), labelled.slice(1, 2)]) {
+      const info = parsePriceResponse(response(items), '9');
+      const plain = parsePriceResponse(response(items.map((i) => ({ ...i, name: 'Foo', versions: [] }))), '9');
+      const totals = (i: typeof info) => bestDeals(i, ['GB'], 10, 'US', 'withShipping', false, 'US', 'Foo').map((d) => d.total);
+      expect(totals(info)).toEqual(totals(plain));
+      expect(entryFromInfo(info, US, 1)).toEqual(entryFromInfo(plain, US, 1));
+      expect(entryFromInfo(info, US, 1, 'Foo')).toEqual(entryFromInfo(plain, US, 1, 'Foo'));
+      expect(editionOptions(info, [], 'Foo', US, 'withShipping', true)).toEqual([]);
+      expect(unexpectedEdition(info, 'Foo', US)).toBeNull();
+    }
+  });
+
+  it('goes by the name when the label is only a printing, or another edition', () => {
+    expect(editionOf({ name: 'Foo: Special Edition', edition: '2019' }).label).toBe('Special');
+    expect(editionOf({ name: 'Foo: Special Edition', edition: 'Deluxe' }).label).toBe('Special');
+    expect(editionOf({ name: 'Foo: 10th Anniversary Edition', edition: '10 Year Anniversary' }).label).toBe('10 Year Anniversary');
+    expect(editionOf({ name: 'Foo (2nd edition)', edition: 'Deluxe' }).label).toBe('Deluxe');
+    expect(matchEdition({ name: 'Foo: Deluxe Edition', edition: 'English' }, 'Foo')?.label).toBe('Deluxe');
     expect(editionOf({ name: 'Foo: Special Edition' }).label).toBe('Special');
     expect(editionOf({ name: 'Foo' }).key).toBe('');
     // A damaged cache entry
@@ -254,9 +299,8 @@ describe('editionOptions', () => {
       ['Essential', 32, false, false],
     ]);
     const c = castlesItems();
-    expect(options([c[0]], '84876', 'The Castles of Burgundy', [c[3], c[2], c[1], c[4]])).toEqual([
+    expect(options([c[0]], '84876', 'The Castles of Burgundy', [c[3], c[2], c[4]])).toEqual([
       ['Standard', 40, true, false],
-      ['2019 edition', 45, false, false],
       ['Special', 150, false, false],
       ['Limited', 210, false, false],
     ]);
@@ -303,10 +347,26 @@ describe('editionOptions', () => {
       ['Special', 150, false, false],
       ['Limited', 210, false, false],
     ]);
-    // Just one: it is the page's own.
+    // A year is no edition: it is the page's own.
     expect(options([c[1]], '271320', 'The Castles of Burgundy', [c[2]])).toEqual([
-      ['2019 edition', 45, true, false],
+      ['Standard', 45, true, false],
       ['Special', 150, false, false],
+    ]);
+  });
+
+  it('marks a sold-out edition, after the priced ones and before those abroad', () => {
+    const items = [
+      brassItems()[0],
+      item(2, 'Brass: Birmingham', ['Special'], '224517', [offer(10, { country: 'GB' })]),
+      item(3, 'Brass: Birmingham', ['Limited'], '224517', [offer(20, { stock: 'N' })]),
+      brassItems()[2],
+    ];
+    const got = editionOptions(parsePriceResponse(response(items), '224517'), [], 'Brass: Birmingham', US, 'withShipping', true);
+    expect(got.map((o) => [o.label, o.price, o.soldOut, o.abroadOnly])).toEqual([
+      ['Standard', 63.2, false, false],
+      ['Deluxe', 176.44, false, false],
+      ['Limited', null, true, false],
+      ['Special', null, false, true],
     ]);
   });
 
@@ -349,28 +409,59 @@ describe('findEditions', () => {
 
   it('searches once by name, then asks for the matches in one request', async () => {
     const res = await find();
-    expect(res?.items.map((i) => i.id)).toEqual([41782, 44358, 52613, 136119]);
+    expect(res?.items.map((i) => i.id)).toEqual([44358, 52613, 136119]);
     expect(res).toMatchObject({ currency: 'USD', savedAt: now });
     expect(urls()).toHaveLength(2);
     expect(urls()[0]).toBe(
       'https://boardgameprices.com/api/search?sitename=Roll%20For%20Game&search=The%20Castles%20of%20Burgundy%20edition&currency=USD&destination=US'
     );
-    // Not its own item, the add-ons, or the Dutch copy.
-    expect(new URL(urls()[1]).searchParams.get('id')).toBe('41782,44358,52613,136119');
+    // Not its own item, the add-ons, the Dutch copy, or the other game of that name.
+    expect(new URL(urls()[1]).searchParams.get('id')).toBe('44358,52613,136119');
   });
 
-  it('on the page of an edition, also finds the standard game', async () => {
-    const res = await find(SPECIAL, '363622', [44358, 52613]);
+  it('on the page of an edition, finds the standard game when it is one BGG game', async () => {
+    const standards = async (id619: string | null, id41782: string | null) => {
+      await AsyncStorage.clear();
+      onInfo = () =>
+        response(castlesItems().map((i) => (i.id === 619 ? { ...i, external_id: id619 } : i.id === 41782 ? { ...i, external_id: id41782 } : i)));
+      const res = await find(SPECIAL, '363622', [44358, 52613]);
+      return res?.items.map((i) => i.id);
+    };
+    expect(await standards('84876', '84876')).toEqual([619, 41782, 136119]);
     expect(urls()[0]).toContain('search=The%20Castles%20of%20Burgundy%20edition');
-    expect(res?.items.map((i) => i.id)).toEqual([619, 41782, 136119]);
+    // The 1st and the 2019 game: no telling which is "the" standard one.
+    expect(await standards('84876', '271320')).toEqual([136119]);
+    expect(await standards('84876', null)).toEqual([136119]);
+    expect(await standards(null, null)).toEqual([136119]);
+    // The page's own game isn't another one's standard.
+    expect(await standards('84876', '363622')).toEqual([619, 136119]);
   });
 
-  it('does not take a standard item with the page’s own BGG id, or with none', async () => {
-    onInfo = () => response(castlesItems().map((i) => (i.id === 619 ? { ...i, external_id: null } : i)));
-    expect((await find(SPECIAL, '363622', [44358, 52613]))?.items.map((i) => i.id)).toEqual([41782, 136119]);
-    await AsyncStorage.clear();
-    onInfo = () => response(castlesItems().map((i) => (i.id === 619 ? { ...i, external_id: '363622' } : i)));
-    expect((await find(SPECIAL, '363622', [44358, 52613]))?.items.map((i) => i.id)).toEqual([41782, 136119]);
+  it('a numbered edition never gets the older game as its standard', async () => {
+    onSearch = () => search([hit(77, 'War of the Ring'), hit(78, 'War of the Ring', ['2004']), hit(79, 'War of the Ring: Second Edition')]);
+    expect(await find('War of the Ring: Second Edition', '115746', [79])).toBeNull();
+    expect(new URL(urls()[0]).searchParams.get('search')).toBe('War of the Ring: Second Edition');
+    onSearch = () => search([hit(80, 'Dune', { version: ['2019'], lang: ['GB'] }), hit(81, 'Dune (2nd edition)')]);
+    expect(await find('Dune', '121', [1])).toBeNull();
+    expect(urls()).toHaveLength(2);
+  });
+
+  it('shares requests that are already on their way', async () => {
+    const both = await Promise.all([find(), find('Castles of Burgundy')]);
+    expect(both[0]?.items).toHaveLength(3);
+    expect(both[1]).toEqual(both[0]);
+    expect(urls()).toHaveLength(2);
+  });
+
+  it('a failed shared request can be tried again', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Network request failed'));
+    expect(await Promise.all([find(), find()])).toEqual([null, null]);
+    expect((await find())?.items).toHaveLength(3);
+  });
+
+  it('does not ask for prices once cancelled', async () => {
+    expect(await findEditions('84876', 'The Castles of Burgundy', US, [619], () => true)).toBeNull();
+    expect(urls()).toHaveLength(1);
   });
 
   it('makes no second request when nothing matched, and remembers that', async () => {
@@ -423,7 +514,7 @@ describe('findEditions', () => {
     for (const k of await AsyncStorage.getAllKeys()) {
       if (!k.endsWith('/index')) await AsyncStorage.setItem(k, JSON.stringify({ savedAt: now, value: [{ id: 'x' }] }));
     }
-    expect((await find())?.items).toHaveLength(4);
+    expect((await find())?.items).toHaveLength(3);
     expect(urls()).toHaveLength(4);
   });
 

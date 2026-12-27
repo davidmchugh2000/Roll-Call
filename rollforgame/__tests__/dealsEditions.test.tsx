@@ -182,7 +182,7 @@ describe('edition chips', () => {
     const row = tree.root.findAll((n) => String(n.props.accessibilityLabel).startsWith('Store in the US, $40.00'))[0];
     await act(async () => release());
     await flush();
-    expect(chips()).toEqual(['Standard · $40*', '2019 edition · $45', 'Special · $150', 'Limited · $210']);
+    expect(chips()).toEqual(['Standard · $40*', 'Special · $150', 'Limited · $210']);
     expect(deals()).toEqual(['$40.00']);
     // The same row, not a new one.
     expect(tree.root.findAll((n) => String(n.props.accessibilityLabel).startsWith('Store in the US, $40.00'))[0]).toBe(row);
@@ -192,7 +192,8 @@ describe('edition chips', () => {
   it('on the page of an edition, starts on that edition', async () => {
     await mount(<DealsSection bggId="363622" name="The Castles of Burgundy: Special Edition" />);
     await flush();
-    expect(chips()).toEqual(['Special · $150*', 'Standard · $40', '2019 edition · $45', 'Limited · $210']);
+    // Two BGG games are called The Castles of Burgundy, so neither is "Standard".
+    expect(chips()).toEqual(['Special · $150*', 'Limited · $210']);
     expect(deals()).toEqual(['$150.00']);
   });
 
@@ -201,17 +202,19 @@ describe('edition chips', () => {
       ...castlesSearch().items,
       hit(60001, 'The Castles of Burgundy: Deluxe Edition'),
       hit(60002, "The Castles of Burgundy: Collector's Edition"),
+      hit(60003, 'The Castles of Burgundy: Premium Edition'),
     ]);
     byItem = [
       ...castlesItems(),
       item(60001, 'The Castles of Burgundy: Deluxe Edition', { lang: ['GB'] }, null, [offer(300)]),
       item(60002, "The Castles of Burgundy: Collector's Edition", { lang: ['GB'] }, null, [offer(400)]),
+      item(60003, 'The Castles of Burgundy: Premium Edition', { lang: ['GB'] }, null, [offer(500)]),
     ];
     await mount(castles);
     await flush();
     expect(chips()).toHaveLength(4);
     await press('+2 more');
-    expect(chips().slice(4)).toEqual(['Deluxe · $300', "Collector's · $400"]);
+    expect(chips().slice(4)).toEqual(["Collector's · $400", 'Premium · $500']);
     expect(text()).not.toContain('more');
   });
 
@@ -259,11 +262,88 @@ describe('edition chips', () => {
     await press('Standard · $63');
     await flush();
     expect(text()).not.toContain('↓');
-    const saved = JSON.parse((await AsyncStorage.getItem(PRICE_MEMORY_KEY))!).games['224517'].variants;
-    expect(Object.fromEntries(Object.entries<{ low: number }>(saved).map(([k, v]) => [k.split('|').pop(), v.low]))).toEqual({
-      '25329': 63.2,
-      '26623': 176.44,
+    // The picked one under a key of its own, so it can't push out the usual price.
+    const { games } = JSON.parse((await AsyncStorage.getItem(PRICE_MEMORY_KEY))!);
+    const lows = (id: string) => Object.values<{ low: number }>(games[id].variants).map((v) => v.low);
+    expect(lows('224517')).toEqual([63.2]);
+    expect(lows('224517/deluxe')).toEqual([176.44]);
+  });
+
+  it('says "sold out" instead of a price nobody can pay', async () => {
+    const items = brassItems();
+    items[2].prices = [offer(90, { stock: 'N' })];
+    shelves['224517'] = items;
+    await mount(<DealsSection bggId="224517" name="Brass: Birmingham" offerOwnPrice />);
+    await flush();
+    expect(chips()).toEqual(['Standard · $63*', 'Deluxe · sold out']);
+    expect(chipNodes().some((n) => n.props.accessibilityLabel === 'Deluxe, sold out')).toBe(true);
+    await press('Deluxe · sold out');
+    expect(deals()).toEqual(['$90.00']);
+    expect(text()).not.toContain('as your price');
+  });
+
+  it('looks up editions once when the name only changes its spelling', async () => {
+    let release!: () => void;
+    gates['The Castles of Burgundy edition'] = new Promise((r) => (release = r));
+    await mount(castles);
+    await flush();
+    await act(async () => tree.update(<DealsSection bggId="84876" name="Castles of Burgundy" />));
+    await act(async () => release());
+    await flush();
+    expect(chips()).toHaveLength(3);
+    expect(fetchMock).toHaveBeenCalledTimes(3); // its prices, the search, the editions' prices
+  });
+
+  it('asks for nothing more after leaving the page', async () => {
+    let release!: () => void;
+    gates['The Castles of Burgundy edition'] = new Promise((r) => (release = r));
+    await mount(castles);
+    await flush();
+    await act(async () => tree.unmount());
+    await act(async () => release());
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await mount(brass);
+  });
+
+  it('a Retry on one game that answers late leaves the next game alone', async () => {
+    const real = fetchMock.getMockImplementation()!;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let tries = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (new URL(url).searchParams.get('eid') === '84876') {
+        if (++tries === 1) throw new TypeError('Network request failed');
+        await gate;
+      }
+      return real(url);
     });
+    try {
+      await mount(castles);
+      await flush();
+      await press('Retry');
+      await act(async () => tree.update(brass));
+      await flush();
+      expect(deals()).toEqual(['$63.20', '$71.50']);
+      await act(async () => release());
+      await flush();
+      expect(deals()).toEqual(['$63.20', '$71.50']);
+    } finally {
+      fetchMock.mockImplementation(real);
+    }
+  });
+
+  it('reads out the edition when a row shows it', async () => {
+    shelves['224517'] = [
+      item(1, 'Brass: Birmingham', ['Deluxe'], '224517', [offer(90)]),
+      item(2, 'Brass: Birmingham', ['Special'], '224517', [offer(95)]),
+    ];
+    await mount(brass);
+    await flush();
+    const label = (l: string) => tree.root.findAll((n) => n.props.accessibilityLabel === l).length > 0;
+    expect(label('Store in the US, $90.00, Free shipping, In stock, Brass: Birmingham (Deluxe)')).toBe(true);
+    await press('Special · $95');
+    expect(label('Store in the US, $95.00, Free shipping, In stock')).toBe(true);
   });
 
   it('says so when only another edition is sold', async () => {
@@ -344,6 +424,17 @@ describe('"Use $176 as your price"', () => {
     await press('Show 1 store abroad');
     expect(chips()).toContain('Deluxe · $120*');
     expect(text()).not.toContain('as your price');
+  });
+
+  it('is not offered for the standard game on the page of an edition', async () => {
+    searches['The Castles of Burgundy edition'] = search([hit(619, 'The Castles of Burgundy')]);
+    await mount(<DealsSection bggId="363622" name="The Castles of Burgundy: Special Edition" offerOwnPrice />);
+    await flush();
+    await press('Standard · $40');
+    expect(deals()).toEqual(['$40.00']);
+    expect(text()).not.toContain('as your price');
+    await press('Limited · $210');
+    expect(text()).toContain('Use $210 as your price');
   });
 
   it('is on the game page for a game you own, not for others', async () => {

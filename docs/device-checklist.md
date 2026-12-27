@@ -104,7 +104,8 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] Brass: Birmingham shows "Standard · $…" (picked) and "Deluxe · $…" under the Deals header; tapping Deluxe lists only its deals, and "See all prices" opens that edition
 - [ ] The Castles of Burgundy also shows its Special and Limited editions, a moment after the deals
 - [ ] A game with one edition shows no chips
-- [ ] An edition only sold abroad says "abroad"; "Show N stores abroad" gives it a price
+- [ ] Twilight Imperium: Fourth Edition shows no chips for the third edition, and no chip anywhere is just a year or a language
+- [ ] A sold-out edition says "sold out", and one only sold abroad says "abroad"; "Show N stores abroad" gives it a price
 - [ ] On a game you own, picking Deluxe shows "Use $… as your price"; it opens the price dialog filled in, and nothing changes until Save
 
 ## Offline and cache

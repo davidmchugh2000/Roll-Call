@@ -17,7 +17,7 @@
  * the normal deals are untouched.
  */
 import { dataEpoch, isCurrentEpoch } from './dataEpoch';
-import { cachedFetch, createDeviceCache } from './deviceCache';
+import { cachedFetch, createDeviceCache, type DeviceCache, type Fetched } from './deviceCache';
 import {
   editionFromLabel,
   editionOf,
@@ -69,7 +69,7 @@ const MAX_CACHED_PRICES_HARD = 300;
 export type EditionMatch = {
   id: number;
   languages: string[];
-  /** Exactly the game's name, with no edition label. */
+  /** Exactly the game's name, with no edition label (or only a printing's, like "2019"). */
   standard: boolean;
 };
 
@@ -81,7 +81,8 @@ export function editionSearchUrl(core: string, region: Region): string {
   const params = [
     `sitename=${encodeURIComponent(SITENAME)}`,
     // By code point, so an emoji isn't cut in half (encodeURIComponent throws on that).
-    `search=${encodeURIComponent(`${[...core].slice(0, MAX_QUERY_CHARS).join('')} edition`)}`,
+    // "War of the Ring: Second Edition" says it already.
+    `search=${encodeURIComponent([...core].slice(0, MAX_QUERY_CHARS).join('') + (/\bedition$/i.test(core) ? '' : ' edition'))}`,
     `currency=${region.currency}`,
     `destination=${region.destination}`,
   ];
@@ -130,6 +131,34 @@ const editionPriceCache = createDeviceCache<PriceInfo>('editionPrices/v1', {
   hardMaxEntries: MAX_CACHED_PRICES_HARD,
 });
 
+// Lookups on their way, so two for the same thing share one request.
+const inFlight = new Map<string, Promise<Fetched<unknown>>>();
+
+/** cachedFetch, joining a lookup of the same key that is already running (but not one from before a delete). */
+function sharedFetch<T>(
+  cache: DeviceCache<T>,
+  name: string,
+  key: string,
+  fetcher: () => Promise<T>,
+  opts?: Parameters<typeof cachedFetch<T>>[3]
+): Promise<Fetched<T>> {
+  const id = `${dataEpoch()}|${name}|${key}`;
+  const running = inFlight.get(id) as Promise<Fetched<T>> | undefined;
+  if (running) return running;
+  const started = cachedFetch(cache, key, fetcher, opts).finally(() => inFlight.delete(id));
+  inFlight.set(id, started);
+  return started;
+}
+
+/**
+ * What a title is looked up by: titles that differ only in case, punctuation
+ * or a leading "The" need no second lookup.
+ */
+export function editionLookupKey(title: string): string {
+  const { core, label } = splitEdition(title);
+  return `${normalizeTitle(core)}|${label ? editionFromLabel(label).key : ''}`;
+}
+
 /** Editions of a game besides the items under its own BGG id. */
 export type FoundEditions = {
   items: PriceItem[];
@@ -143,15 +172,19 @@ export type FoundEditions = {
  * items of its own PriceInfo), in the user's languages, with their offers; or
  * null when there are none or they can't be had just now. Never throws.
  *
- * An item with exactly the game's name and no label is another game's
- * standard edition: wanted on the page of an edition, else dropped, as it may
- * be an unrelated game of the same name.
+ * An item with exactly the game's name, and at most a printing label, under
+ * another BGG id may be an unrelated game of the same name. It is dropped,
+ * except on the page of an edition, where it is the standard game; but only
+ * when all such items are one BGG game, or there is no telling which is.
+ *
+ * `isCancelled` is checked between the two requests (the page was left).
  */
 export async function findEditions(
   bggId: string,
   title: string,
   region: Region,
-  ownItemIds: readonly number[] = []
+  ownItemIds: readonly number[] = [],
+  isCancelled: () => boolean = () => false
 ): Promise<FoundEditions | null> {
   const epoch = dataEpoch();
   try {
@@ -161,11 +194,11 @@ export async function findEditions(
     const isEdition = !!label && editionFromLabel(label).key !== STANDARD_EDITION.key;
 
     // "game:" keeps a game called "Index" off the cache's own index entry.
-    const matches = await cachedFetch(matchCache, `game:${name}/${region.destination}`, async () =>
+    const matches = await sharedFetch(matchCache, 'search', `game:${name}/${region.destination}`, async () =>
       parseEditionSearch(await getJson(editionSearchUrl(core, region), TIMEOUT_MS), core)
     );
     // Deleted while searching: the next step would start in the new epoch and save.
-    if (!isCurrentEpoch(epoch)) return null;
+    if (!isCurrentEpoch(epoch) || isCancelled()) return null;
     const ids = matches.value
       .filter((m) => !ownItemIds.includes(m.id) && isInLanguage(m, region.languages) && (isEdition || !m.standard))
       .map((m) => m.id)
@@ -174,17 +207,32 @@ export async function findEditions(
     if (ids.length === 0) return null;
 
     const wanted = new Set(ids);
-    const accept = (raw: Record<string, unknown>) => {
-      if (typeof raw.id !== 'number' || !wanted.has(raw.id) || typeof raw.name !== 'string') return false;
-      const edition = matchEdition({ name: raw.name, edition: itemEdition(raw.versions) }, core);
-      if (!edition || !isInLanguage({ languages: itemLanguages(raw.versions) }, region.languages)) return false;
-      // The standard edition of an edition is another BGG game.
-      return edition.key !== STANDARD_EDITION.key || (isEdition && raw.external_id != null && String(raw.external_id) !== bggId);
+    /** The edition a raw item is, or null when it isn't one we asked for. */
+    const editionIn = (raw: unknown): Edition | null => {
+      if (!isRecord(raw) || typeof raw.id !== 'number' || !wanted.has(raw.id) || typeof raw.name !== 'string') return null;
+      if (!isInLanguage({ languages: itemLanguages(raw.versions) }, region.languages)) return null;
+      return matchEdition({ name: raw.name, edition: itemEdition(raw.versions) }, core);
     };
-    const prices = await cachedFetch(
+    const parse = (raw: unknown): PriceInfo => {
+      const rawItems = isRecord(raw) && Array.isArray(raw.items) ? raw.items : [];
+      const standardIds = new Set(
+        rawItems
+          .filter((it) => editionIn(it)?.key === STANDARD_EDITION.key && String(it.external_id) !== bggId)
+          .map((it) => (it.external_id == null ? null : String(it.external_id)))
+      );
+      const oneStandard = isEdition && standardIds.size === 1 && !standardIds.has(null);
+      const accept = (it: Record<string, unknown>) => {
+        const edition = editionIn(it);
+        if (!edition) return false;
+        return edition.key !== STANDARD_EDITION.key || (oneStandard && String(it.external_id) !== bggId);
+      };
+      return parsePriceItems(raw, bggId, accept, region.currency);
+    };
+    const prices = await sharedFetch(
       editionPriceCache,
+      'prices',
       `${bggId}:${ids.join(',')}/${region.currency}/${region.destination}`,
-      async () => parsePriceItems(await getJson(infoUrl('id', ids.map(String), region), BATCH_TIMEOUT_MS), bggId, accept, region.currency),
+      async () => parse(await getJson(infoUrl('id', ids.map(String), region), BATCH_TIMEOUT_MS)),
       { ttlFor: (info) => (offerCount(info) === 0 ? PRICES_EMPTY_TTL_MS : undefined) }
     );
     // Old prices are only shown with their age, which a chip has no room for.
@@ -204,10 +252,14 @@ export type EditionOption = Edition & {
   isDefault: boolean;
   /** What the Deals list shows for it: bestDeals(info, ..., title) (no title for the others). */
   info: PriceInfo;
-  /** Price of its top deal, or null when it has none here. */
+  /** Price of its top deal, or null when it has none here or it is sold out. */
   price: number | null;
+  /** True when its top deal is out of stock (so all of them are). */
+  soldOut: boolean;
   /** True when only stores abroad (which are being left out) have it. */
   abroadOnly: boolean;
+  /** True for the standard game on the page of an edition: another BGG game, not a copy of this one. */
+  otherGame: boolean;
 };
 
 /** For a page whose own items are several editions, none of them the page's own. */
@@ -215,7 +267,7 @@ const ALL_EDITIONS: Edition = { key: '*', label: 'All' };
 
 /**
  * The editions to choose from: the page's own first, then by price, then
- * those only sold abroad. Empty when there is nothing to choose. The first
+ * those sold out, then those only sold abroad. Empty when there is nothing to choose. The first
  * one never depends on `found`, so it stays put when that loads. `localOnly`
  * and `mode` are as for bestDeals.
  */
@@ -232,15 +284,18 @@ export function editionOptions(
   const titleEdition = titleLabel ? editionFromLabel(titleLabel) : STANDARD_EDITION;
   const defaultKey = own.length ? defaultEditionKey(own, title) : titleEdition.key;
 
-  const option = (edition: Edition, from: PriceInfo, isDefault: boolean): EditionOption => {
+  const option = (edition: Edition, from: PriceInfo, isDefault: boolean, otherGame = false): EditionOption => {
     const top = (local: boolean) =>
       bestDeals(from, region.languages, 1, region.destination, mode, local, region.country, isDefault ? title : undefined)[0];
     const deal = top(localOnly);
+    const soldOut = deal?.stock === 'out_of_stock';
     return {
       ...edition,
       isDefault,
+      otherGame,
       info: from,
-      price: deal ? dealPrice(deal, mode) : null,
+      price: deal && !soldOut ? dealPrice(deal, mode) : null,
+      soldOut,
       abroadOnly: !deal && localOnly && !!top(false),
     };
   };
@@ -267,9 +322,12 @@ export function editionOptions(
   }
   found.filter((it) => it.offers.length > 0 && !ownIds.has(it.id) && isInLanguage(it, region.languages)).forEach(add);
 
+  const rank = (o: EditionOption) => (o.price !== null ? 0 : o.soldOut ? 1 : 2);
   const others = [...groups.values()]
-    .map(({ edition, items }) => option(edition, { ...info, items }, false))
-    .sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity) || 0);
+    .map(({ edition, items }) =>
+      option(edition, { ...info, items }, false, edition.key === STANDARD_EDITION.key && items.some((it) => !ownIds.has(it.id)))
+    )
+    .sort((a, b) => rank(a) - rank(b) || (a.price ?? 0) - (b.price ?? 0));
   return others.length ? [option(first, info, true), ...others] : [];
 }
 

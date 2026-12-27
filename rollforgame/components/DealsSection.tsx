@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Linking, Text, TouchableOpacity, View } from 'react-native';
 import {
   abroadCount,
@@ -20,7 +20,7 @@ import {
   type StockStatus,
 } from '@/services/prices';
 import { editionOf, editionPhrase, splitEdition } from '@/services/editionNames';
-import { editionOptions, findEditions, unexpectedEdition, type EditionOption, type FoundEditions } from '@/services/editions';
+import { editionLookupKey, editionOptions, findEditions, unexpectedEdition, type EditionOption, type FoundEditions } from '@/services/editions';
 import { ownPriceIn, ownPriceOf } from '@/services/ownPrices';
 import { formatAge } from '@/services/deviceCache';
 import { memoryPrice, priceMemoryText, rememberPrice, shortAmount, shortPrice, type PriceMemoryLine } from '@/services/priceMemory';
@@ -90,19 +90,24 @@ export function DealsSection({ bggId, name, offerOwnPrice = false }: { bggId: st
   // "Show stores abroad" widens this view only; the setting is not touched.
   const [showAbroad, setShowAbroad] = useState(false);
 
+  // Only the latest load counts: a Retry has no cleanup of its own, and its
+  // answer must not land on another game.
+  const latest = useRef(0);
   const load = useCallback(() => {
-    let cancelled = false;
-    const setState = (next: State) => setLoaded({ bggId, state: next });
+    const mine = ++latest.current;
+    const setState = (next: State) => {
+      if (mine === latest.current) setLoaded({ bggId, state: next });
+    };
     setState(LOADING);
     getPrices(bggId, region)
       .then((res) => {
-        if (!cancelled) setState({ status: 'ready', info: res.value, savedAt: res.savedAt, stale: res.stale });
+        setState({ status: 'ready', info: res.value, savedAt: res.savedAt, stale: res.stale });
       })
       .catch((err) => {
-        if (!cancelled) setState({ status: 'error', message: errorMessage(err) });
+        setState({ status: 'error', message: errorMessage(err) });
       });
     return () => {
-      cancelled = true;
+      latest.current++;
     };
   }, [bggId, region]);
 
@@ -118,16 +123,21 @@ export function DealsSection({ bggId, name, offerOwnPrice = false }: { bggId: st
 
   // The other editions come after the deals, which don't wait for them.
   const info = state.status === 'ready' ? state.info : null;
+  // BGG's own name can come in later, spelled a little differently.
+  const lookupKey = useMemo(() => (name ? editionLookupKey(name) : ''), [name]);
+  const lookupName = useRef(name);
+  lookupName.current = name;
   useEffect(() => {
-    if (!info || !name) return;
+    const title = lookupName.current;
+    if (!info || !lookupKey || !title) return;
     let cancelled = false;
-    findEditions(bggId, name, region, info.items.map((it) => it.id)).then((editions) => {
+    findEditions(bggId, title, region, info.items.map((it) => it.id), () => cancelled).then((editions) => {
       if (!cancelled) setFound({ bggId, editions });
     });
     return () => {
       cancelled = true;
     };
-  }, [bggId, name, region, info]);
+  }, [bggId, lookupKey, region, info]);
   const extra = found?.bggId === bggId ? found.editions : null;
   const options = useMemo(
     () =>
@@ -174,11 +184,14 @@ export function DealsSection({ bggId, name, offerOwnPrice = false }: { bggId: st
   // The other editions' prices were looked up on their own.
   const extraSeenAt = top && extra?.items.some((it) => it.id === top.itemId) ? extra.savedAt : null;
   const seenAt = extraSeenAt !== null ? extraSeenAt : state.status === 'ready' ? state.savedAt : 0;
+  // A picked edition has its own memory: a game remembers only a few prices,
+  // and looking through its editions must not push out the usual one.
+  const memoryId = edition ? `${bggId}/${edition.key || 'standard'}` : bggId;
   useEffect(() => {
     setMemoryLine(null);
     if (topPrice === null || !currency) return;
     let cancelled = false;
-    rememberPrice(bggId, { currency, destination: region.destination, mode, localOnly: filtering, item: topItem }, topPrice, seenAt)
+    rememberPrice(memoryId, { currency, destination: region.destination, mode, localOnly: filtering, item: topItem }, topPrice, seenAt)
       .then((line) => {
         if (!cancelled) setMemoryLine(line);
       })
@@ -186,7 +199,7 @@ export function DealsSection({ bggId, name, offerOwnPrice = false }: { bggId: st
     return () => {
       cancelled = true;
     };
-  }, [bggId, currency, region, mode, filtering, topPrice, topItem, seenAt]);
+  }, [memoryId, currency, region, mode, filtering, topPrice, topItem, seenAt]);
 
   const abroadLink =
     abroad > 0 ? (
@@ -362,13 +375,13 @@ function EditionChips({
     // The row gap leaves room for each chip's touch area (CHIP_HIT_SLOP).
     <View className="flex-row flex-wrap items-center mb-3 mt-1" style={{ columnGap: 8, rowGap: 16 }} accessibilityRole="radiogroup">
       {(all ? options : options.slice(0, MAX_EDITION_CHIPS)).map((o) => {
-        const price = o.price !== null ? shortPrice(o.price, currency, locale) : o.abroadOnly ? 'abroad' : '';
+        const price = o.price !== null ? shortPrice(o.price, currency, locale) : o.soldOut ? 'sold out' : o.abroadOnly ? 'abroad' : '';
         return (
           <Chip
             key={o.key}
             role="radio"
             label={price ? `${o.label} · ${price}` : o.label}
-            accessibilityLabel={o.price !== null ? `${o.label}, ${price}` : o.abroadOnly ? `${o.label}, only in stores abroad` : `${o.label}, no price`}
+            accessibilityLabel={`${o.label}, ${o.abroadOnly ? 'only in stores abroad' : price || 'no price'}`}
             selected={o.key === selected}
             onPress={() => onSelect(o.key)}
             style={{ minHeight: 32 }}
@@ -393,7 +406,8 @@ function EditionChips({
 /**
  * "Use $176 as your price": for someone who has the picked edition. Opens the
  * price dialog with that amount; Save there sets it. Not shown once it is
- * their price.
+ * their price, for a sold-out edition, or for the standard game on the page
+ * of an edition, whose price says nothing about this copy.
  */
 function UsePriceLink({
   gameId,
@@ -410,7 +424,7 @@ function UsePriceLink({
 }) {
   const saved = useOwnPricesStore((s) => ownPriceIn(ownPriceOf(s.prices, gameId), currency));
   const [open, setOpen] = useState(false);
-  const amount = edition?.price != null ? shortAmount(edition.price) : null;
+  const amount = edition?.price != null && !edition.otherGame ? shortAmount(edition.price) : null;
   return (
     <>
       {amount !== null && amount !== saved && (
@@ -450,7 +464,7 @@ function DealRow({
     <TouchableOpacity
       onPress={() => open(deal.link)}
       accessibilityRole="link"
-      accessibilityLabel={`${store}, ${main}, ${detail}, ${stock.text}`}
+      accessibilityLabel={[store, main, detail, stock.text, ...(showEdition ? [dealItemName(deal)] : [])].join(', ')}
       className="flex-row items-center bg-surface px-4 py-3 mb-2 border-border" style={cardShape(theme)}
     >
       <View className="flex-1 pr-3">
