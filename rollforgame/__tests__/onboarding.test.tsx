@@ -137,7 +137,7 @@ describe('inline onboarding on Roll (I4)', () => {
     const text = textOf(tree!);
     expect(text).toContain('Catan');
     expect(text).toContain('Tap for details');
-    expect(text).toContain('Roll again 🎲 · 1 game');
+    expect(text).toContain('Roll again · 1 game');
   });
 
   it('does not roll by itself on a normal sync', async () => {

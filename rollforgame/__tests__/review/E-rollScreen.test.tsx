@@ -109,7 +109,7 @@ describe('E: Roll screen review', () => {
       const { Animated } = jest.requireActual('react-native');
       const timing = jest.spyOn(Animated, 'timing');
       await render();
-      const roll = pressable(tree!, (l) => l.startsWith('Roll 🎲'));
+      const roll = pressable(tree!, (l) => l.startsWith('Roll · '));
       const onPress = roll.props.onPress; // same closure for both taps, as before a re-render
       const before = timing.mock.calls.length;
       await act(() => {
@@ -156,7 +156,7 @@ describe('E: Roll screen review', () => {
     await render();
     await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === '8 or more players' && n.props.onPress)[0].props.onPress());
     expect(useFilterStore.getState().playerCount).toBe(8);
-    expect(textOf(tree!)).toContain('Roll 🎲 · 1 game');
+    expect(textOf(tree!)).toContain('Roll · 1 game');
   });
 
   // Review L24, fixed: the "8+" chip, picked by hand, means 8 or more
@@ -165,7 +165,7 @@ describe('E: Roll screen review', () => {
     useCollectionStore.setState({ games: [game('1', { minPlayers: 10, maxPlayers: 20 }), game('2', { minPlayers: 2, maxPlayers: 4 })] });
     await render();
     await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === '8 or more players' && n.props.onPress)[0].props.onPress());
-    expect(textOf(tree!)).toContain('Roll 🎲 · 1 game');
+    expect(textOf(tree!)).toContain('Roll · 1 game');
   });
 
   it('Expansions toggle changes the live count', async () => {
@@ -173,8 +173,8 @@ describe('E: Roll screen review', () => {
       games: [game('1', { expansionIds: ['5'] }), game('2'), game('5', { isExpansion: true, parentGameId: '1' })],
     });
     await render();
-    expect(textOf(tree!)).toContain('Roll 🎲 · 2 games');
+    expect(textOf(tree!)).toContain('Roll · 2 games');
     await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Include expansions' && n.props.onPress)[0].props.onPress());
-    expect(textOf(tree!)).toContain('Roll 🎲 · 3 games');
+    expect(textOf(tree!)).toContain('Roll · 3 games');
   });
 });

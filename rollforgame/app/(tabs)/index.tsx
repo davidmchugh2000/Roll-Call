@@ -45,6 +45,7 @@ import { usePlaysStore } from '@/stores/playsStore';
 import { daysSincePlayed } from '@/services/plays';
 import { ratingsOf, rollStyleCaption, rollWeight } from '@/services/rollStyle';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
+import { DiceIcon } from '@/components/DiceIcon';
 
 const ALL_COMPLEXITY_LABELS: ComplexityLabel[] = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
@@ -586,9 +587,12 @@ export default function RollScreen() {
             accessibilityState={{ disabled: rolling || pool.length === 0, busy: rolling }}
           >
             {pool.length > 0 ? (
-              <Text className="text-onPrimary text-xl font-bold">
-                {`${result ? 'Roll again' : 'Roll'} 🎲 · ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12 }}>
+                <DiceIcon size={24} color={c.onPrimary} />
+                <Text className="text-onPrimary text-xl font-bold" style={{ flexShrink: 1 }}>
+                  {`${result ? 'Roll again' : 'Roll'} · ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`}
+                </Text>
+              </View>
             ) : (
               <Text className="text-textSecondary text-base font-semibold">
                 {hasAnyGames ? 'No matches. Loosen filters' : 'No games to roll yet'}
@@ -645,17 +649,16 @@ export default function RollScreen() {
           {/* Dice tumble while rolling (skipped with Reduce Motion) */}
           {rolling && (
             <View style={{ height: 120, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="Rolling">
-              <Animated.Text
+              <Animated.View
                 style={{
-                  fontSize: 48,
                   transform: [
                     { rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '720deg'] }) },
                     { scale: spin.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.8, 1.2, 1] }) },
                   ],
                 }}
               >
-                🎲
-              </Animated.Text>
+                <DiceIcon size={56} color={c.primary} />
+              </Animated.View>
             </View>
           )}
 

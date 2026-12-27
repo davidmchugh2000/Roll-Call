@@ -33,6 +33,7 @@ import { Chip } from '@/components/Chip';
 import { IconButton } from '@/components/IconButton';
 import { Toggle } from '@/components/Toggle';
 import { CollectionWorthLine } from '@/components/CollectionWorthLine';
+import { DiceIcon } from '@/components/DiceIcon';
 
 const COMPLEXITY_ORDER = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 
@@ -579,7 +580,7 @@ function GameRow({
           <Image source={{ uri }} style={{ width: 64, height: 64 }} resizeMode="cover" />
         ) : (
           <View style={{ width: 64, height: 64, backgroundColor: theme.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ fontSize: 24 }}>🎲</Text>
+            <DiceIcon size={28} color={theme.colors.textMuted} />
           </View>
         )}
 

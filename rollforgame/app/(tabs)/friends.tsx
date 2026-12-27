@@ -27,6 +27,7 @@ import { Toggle } from '@/components/Toggle';
 import { formatAge } from '@/services/deviceCache';
 import { searchGames } from '@/services/search';
 import { thumbUri } from '@/services/expansionThumbs';
+import { DiceIcon } from '@/components/DiceIcon';
 
 export default function FriendsScreen() {
   const theme = useAppTheme();
@@ -339,7 +340,7 @@ function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry
           <Image source={{ uri }} style={{ width: 56, height: 56 }} resizeMode="cover" />
         ) : (
           <View style={{ width: 56, height: 56, backgroundColor: theme.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ fontSize: 20 }}>🎲</Text>
+            <DiceIcon size={24} color={theme.colors.textMuted} />
           </View>
         )}
         <View style={{ flex: 1, paddingHorizontal: 12, paddingVertical: 8 }}>

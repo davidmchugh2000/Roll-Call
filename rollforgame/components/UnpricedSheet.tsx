@@ -5,6 +5,7 @@ import { thumbUri } from '@/services/expansionThumbs';
 import { controlShape } from '@/components/Themed';
 import { OwnPriceSheet } from '@/components/OwnPriceSheet';
 import { useAppTheme } from '@/theme/useAppTheme';
+import { DiceIcon } from '@/components/DiceIcon';
 
 export type UnpricedGame = { bggId: string; title: string; thumbnail: string };
 
@@ -84,7 +85,7 @@ export function UnpricedSheet({
                     <Image source={{ uri }} style={{ width: 44, height: 44 }} resizeMode="cover" />
                   ) : (
                     <View style={{ width: 44, height: 44, backgroundColor: c.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
-                      <Text style={{ fontSize: 18 }}>🎲</Text>
+                      <DiceIcon size={22} color={c.textMuted} />
                     </View>
                   )}
                   <Text style={{ color: c.textPrimary, fontWeight: '600', flex: 1, paddingHorizontal: 12 }} numberOfLines={1}>

@@ -38,6 +38,7 @@ import { SimilarRoll } from '@/components/SimilarRoll';
 import { canFindSimilar, type SimilarSource } from '@/services/similar';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape } from '@/components/Themed';
+import { DiceIcon } from '@/components/DiceIcon';
 
 type Load = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; stale: boolean; savedAt: number } | { status: 'error' };
 
@@ -233,7 +234,7 @@ export default function GameScreen() {
           <Image source={{ uri: image }} className="w-full h-56" resizeMode="cover" />
         ) : (
           <View className="w-full h-56 bg-surface items-center justify-center">
-            {load.status === 'loading' && !local ? null : <Text className="text-5xl">🎲</Text>}
+            {load.status === 'loading' && !local ? null : <DiceIcon size={56} color={theme.colors.textMuted} />}
           </View>
         )}
 

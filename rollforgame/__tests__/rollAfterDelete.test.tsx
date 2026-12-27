@@ -71,7 +71,7 @@ describe('D: Roll screen after Delete all my data', () => {
     useSettingsStore.setState({ bggUsername: 'me' });
     useCollectionStore.setState({ games: [game('1', { title: 'Old Game A' }), game('2', { title: 'Old Game B' })], fetchStatus: 'success' });
     await render();
-    await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+    await act(() => pressable(tree!, (l) => l.startsWith('Roll · ')).props.onPress());
     expect(/Old Game [AB]/.test(textOf(tree!))).toBe(true);
 
     await act(async () => {

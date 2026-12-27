@@ -19,6 +19,7 @@ import {
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
 import { IconButton, hitSlopFor } from '@/components/IconButton';
+import { DiceIcon } from '@/components/DiceIcon';
 
 type Phase =
   | { kind: 'setup' }
@@ -141,7 +142,7 @@ export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcoun
 
           {phase.kind === 'pass' && (
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
-              <Text style={{ fontSize: 40 }} accessibilityElementsHidden importantForAccessibility="no">📱</Text>
+              <Ionicons name="phone-portrait-outline" size={40} color={c.textMuted} accessibilityElementsHidden importantForAccessibility="no" />
               <Text style={{ color: c.textPrimary, fontSize: 18, fontWeight: '600', textAlign: 'center' }}>
                 Pass the phone to {names[phase.turn]}
               </Text>
@@ -308,7 +309,7 @@ function CandidateRow({
         <Image source={{ uri: game.thumbnail || game.image }} style={{ width: 72, height: 72 }} resizeMode="cover" />
       ) : (
         <View style={{ width: 72, height: 72, backgroundColor: c.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ fontSize: 24 }}>🎲</Text>
+          <DiceIcon size={28} color={c.textMuted} />
         </View>
       )}
       <View style={{ flex: 1, paddingHorizontal: 12 }}>

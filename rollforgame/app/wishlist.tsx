@@ -29,6 +29,7 @@ import { WishlistFilterSheet } from '@/components/WishlistFilterSheet';
 import { UnpricedSheet } from '@/components/UnpricedSheet';
 import { Heading, controlShape } from '@/components/Themed';
 import { useAppTheme } from '@/theme/useAppTheme';
+import { DiceIcon } from '@/components/DiceIcon';
 
 /**
  * The user's BGG wishlist, grouped by BGG's priorities (Must have first).
@@ -355,7 +356,7 @@ function WishlistRow({
         <Image source={{ uri }} style={{ width: 52, height: 52 }} resizeMode="cover" />
       ) : (
         <View style={{ width: 52, height: 52, backgroundColor: theme.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ fontSize: 20 }}>🎲</Text>
+          <DiceIcon size={24} color={theme.colors.textMuted} />
         </View>
       )}
       <View style={{ flex: 1, paddingHorizontal: 12, paddingVertical: 8 }}>

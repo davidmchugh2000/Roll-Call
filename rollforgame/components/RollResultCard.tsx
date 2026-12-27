@@ -5,6 +5,7 @@ import type { ComplexityLabel, GameEntry } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
 import { Heading, cardShape } from '@/components/Themed';
+import { DiceIcon } from '@/components/DiceIcon';
 
 function formatTime(min: number, max: number): string {
   if (min === 0 && max === 0) return 'Unknown';
@@ -49,7 +50,7 @@ export function RollResultCard({
         <Image source={{ uri: game.image }} style={{ width: 120, height: 120 }} resizeMode="cover" />
       ) : (
         <View style={{ width: 120, height: 120, backgroundColor: c.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ fontSize: 32 }}>🎲</Text>
+          <DiceIcon size={40} color={c.textMuted} />
         </View>
       )}
 

@@ -85,9 +85,9 @@ afterEach(async () => {
 describe('Roll screen', () => {
   it('shows the live pool size on the Roll button', async () => {
     await render();
-    expect(textOf(tree!)).toContain('Roll 🎲 · 2 games');
+    expect(textOf(tree!)).toContain('Roll · 2 games');
     await act(() => useFilterStore.getState().setPlayerCount(3));
-    expect(textOf(tree!)).toContain('Roll 🎲 · 1 game');
+    expect(textOf(tree!)).toContain('Roll · 1 game');
   });
 
   it('counts a game you and a friend own once', async () => {
@@ -98,11 +98,11 @@ describe('Roll screen', () => {
       }],
     });
     await render();
-    expect(textOf(tree!)).toContain('Roll 🎲 · 2 games');
+    expect(textOf(tree!)).toContain('Roll · 2 games');
     // Picking bob in Who's playing adds his games; Players stays at Any.
     await act(() => pressable(tree!, (l) => l === 'bob').props.onPress());
     expect(useFilterStore.getState().playerCount).toBeNull();
-    expect(textOf(tree!)).toContain('Roll 🎲 · 3 games'); // 1 (both own it), 2 and 9
+    expect(textOf(tree!)).toContain('Roll · 3 games'); // 1 (both own it), 2 and 9
     expect(textOf(tree!)).toContain("Who's playing");
   });
 
@@ -118,7 +118,7 @@ describe('Roll screen', () => {
     useCollectionStore.setState({ fetchStatus: 'error', errorMessage: 'BGG down' });
     await render();
     expect(textOf(tree!)).toContain("Couldn't sync with BGG");
-    expect(textOf(tree!)).toContain('Roll 🎲 · 2 games');
+    expect(textOf(tree!)).toContain('Roll · 2 games');
     await act(() => pressable(tree!, (l) => l === '✕').props.onPress());
     expect(textOf(tree!)).not.toContain("Couldn't sync with BGG");
   });
@@ -169,14 +169,14 @@ describe('Roll screen', () => {
       ],
     });
     await render();
-    await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+    await act(() => pressable(tree!, (l) => l.startsWith('Roll · ')).props.onPress());
     expect(textOf(tree!)).toContain('Add Seafarers?');
   });
 
   it('shows no suggestion without owned expansions (I17)', async () => {
     jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
     await render();
-    await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+    await act(() => pressable(tree!, (l) => l.startsWith('Roll · ')).props.onPress());
     expect(textOf(tree!)).not.toContain('Add ');
   });
 
@@ -187,7 +187,7 @@ describe('Roll screen', () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
       Haptics.impactAsync.mockClear();
       await render();
-      await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+      await act(() => pressable(tree!, (l) => l.startsWith('Roll · ')).props.onPress());
       expect(shown()).toHaveLength(1);
       const first = shown()[0];
       expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
@@ -206,7 +206,7 @@ describe('Roll screen', () => {
     it('a new pool starts a new session', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
       await render();
-      const roll = () => act(() => pressable(tree!, (l) => /Roll( again)? 🎲/.test(l)).props.onPress());
+      const roll = () => act(() => pressable(tree!, (l) => /Roll( again)? · /.test(l)).props.onPress());
       await roll();
       await roll();
       await roll();
@@ -220,7 +220,7 @@ describe('Roll screen', () => {
       try {
         jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
         await render();
-        await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+        await act(() => pressable(tree!, (l) => l.startsWith('Roll · ')).props.onPress());
         expect(shown()).toHaveLength(0);
         await act(async () => {
           jest.advanceTimersByTime(1000);
@@ -247,7 +247,7 @@ describe('Roll screen', () => {
       const spy = jest.spyOn(Math, 'random').mockReturnValue(0.3);
       try {
         await render();
-        await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+        await act(() => pressable(tree!, (l) => l.startsWith('Roll · ')).props.onPress());
       } finally {
         spy.mockRestore();
       }
@@ -263,7 +263,7 @@ describe('Roll screen', () => {
       try {
         jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
         await render();
-        await act(() => pressable(tree!, (l) => l.startsWith('Roll 🎲')).props.onPress());
+        await act(() => pressable(tree!, (l) => l.startsWith('Roll · ')).props.onPress());
         await act(() => pressable(tree!, (l) => l === 'We played this').props.onPress());
         const id = Object.keys(usePlaysStore.getState().plays)[0];
         expect(usePlaysStore.getState().plays[id].count).toBe(1);
@@ -328,7 +328,7 @@ describe('Roll screen', () => {
       const { Share } = jest.requireActual('react-native');
       const spy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
       await render();
-      await act(() => pressable(tree!, (l) => /Roll( again)? 🎲/.test(l)).props.onPress());
+      await act(() => pressable(tree!, (l) => /Roll( again)? · /.test(l)).props.onPress());
       const share = tree!.root.findAll((n) => /^Share Game [12]$/.test(n.props.accessibilityLabel ?? '') && n.props.onPress)[0];
       await act(() => share.props.onPress());
       expect(spy).toHaveBeenCalledWith({ message: expect.stringMatching(/^Tonight: Game [12]\n/) });

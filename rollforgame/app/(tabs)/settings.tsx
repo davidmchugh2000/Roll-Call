@@ -27,6 +27,7 @@ import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
 import { PRIVACY_POLICY_URL } from '@/services/links';
 import { DELETE_ALL_MESSAGE, deleteAllMyData } from '@/stores/deleteAllData';
+import { DiceIcon } from '@/components/DiceIcon';
 
 export default function SettingsScreen() {
   const theme = useAppTheme();
@@ -318,7 +319,7 @@ export default function SettingsScreen() {
                         <Image source={{ uri }} style={{ width: 40, height: 40, borderRadius: 6, marginRight: 10 }} resizeMode="cover" />
                       ) : (
                         <View style={{ width: 40, height: 40, borderRadius: 6, backgroundColor: theme.colors.surfaceAlt, marginRight: 10, alignItems: 'center', justifyContent: 'center' }}>
-                          <Text style={{ fontSize: 18 }}>🎲</Text>
+                          <DiceIcon size={22} color={theme.colors.textMuted} />
                         </View>
                       )}
                       <Text className="text-textSecondary text-sm flex-1" numberOfLines={1}>
@@ -392,7 +393,7 @@ export default function SettingsScreen() {
                         <Image source={{ uri }} style={{ width: 40, height: 40, borderRadius: 6, marginRight: 10 }} resizeMode="cover" />
                       ) : (
                         <View style={{ width: 40, height: 40, borderRadius: 6, backgroundColor: theme.colors.surfaceAlt, marginRight: 10, alignItems: 'center', justifyContent: 'center' }}>
-                          <Text style={{ fontSize: 18 }}>🎲</Text>
+                          <DiceIcon size={22} color={theme.colors.textMuted} />
                         </View>
                       )}
                       <View style={{ flex: 1 }}>

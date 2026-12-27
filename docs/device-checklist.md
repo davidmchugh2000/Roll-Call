@@ -22,6 +22,10 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] Sorting by Complexity or picking a complexity loads it from BGG within a few seconds the first time, and at once after that
 - [ ] The sort is kept after restarting the app; filters and search are not
 
+## Dice icon
+- [ ] The die on the Roll tab, the Roll button, the tumble while rolling, first-run setup and games with no picture is a drawn die in the theme's colors, never a "?" box (some iOS simulators cannot draw emoji)
+- [ ] Roll 3 and vote, "Pass the phone" shows a phone icon
+
 ## Game page (one page for every game)
 - [ ] A searched game shows image, the Players card, Time and Complexity chips, Deals, description, designers, mechanics
 - [ ] A game in your collection (from the Collection tab, a roll result, or Search) opens the same page with the same Deals, plus one "Your preferences" row and an "Include in rolls" switch
