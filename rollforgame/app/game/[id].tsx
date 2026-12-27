@@ -231,7 +231,9 @@ export default function GameScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
+      {/* The price dialogs open inside this list: without "handled", the first
+          tap on their buttons would only hide the keyboard. */}
+      <ScrollView contentContainerStyle={{ paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
         {image ? (
           <Image source={{ uri: image }} className="w-full h-56" resizeMode="cover" />
         ) : (

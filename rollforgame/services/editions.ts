@@ -268,10 +268,11 @@ export type EditionOption = Edition & {
 const ALL_EDITIONS: Edition = { key: '*', label: 'All' };
 
 /**
- * The editions to choose from: the page's own first, then by price, then
- * those sold out, then those only sold abroad. Empty when there is nothing to choose. The first
- * one never depends on `found`, so it stays put when that loads. `localOnly`
- * and `mode` are as for bestDeals.
+ * The editions to choose from: the page's own first, then the others in
+ * `info`, then those only in `found`; each part by price, then sold out, then
+ * only sold abroad. `found` loads later, so it only adds to the end: a chip
+ * never moves from under a finger. Empty when there is nothing to choose.
+ * `localOnly` and `mode` are as for bestDeals.
  */
 export function editionOptions(
   info: PriceInfo,
@@ -326,14 +327,19 @@ export function editionOptions(
     first = [...groups.values()][0].edition;
     groups.clear();
   }
+  const rank = (o: EditionOption) => (o.price !== null ? 0 : o.soldOut ? 1 : 2);
+  const toOptions = () =>
+    [...groups.values()]
+      .map(({ edition, items }) =>
+        option(edition, { ...info, items }, false, edition.key === STANDARD_EDITION.key && items.some((it) => !ownIds.has(it.id)))
+      )
+      .sort((a, b) => rank(a) - rank(b) || (a.price ?? 0) - (b.price ?? 0));
+  const before = toOptions().map((o) => o.key);
   found.filter((it) => it.offers.length > 0 && !ownIds.has(it.id) && isInLanguage(it, region.languages)).forEach(add);
 
-  const rank = (o: EditionOption) => (o.price !== null ? 0 : o.soldOut ? 1 : 2);
-  const others = [...groups.values()]
-    .map(({ edition, items }) =>
-      option(edition, { ...info, items }, false, edition.key === STANDARD_EDITION.key && items.some((it) => !ownIds.has(it.id)))
-    )
-    .sort((a, b) => rank(a) - rank(b) || (a.price ?? 0) - (b.price ?? 0));
+  const place = (o: EditionOption) => (before.includes(o.key) ? before.indexOf(o.key) : before.length);
+  // Array.sort is stable: those only in `found` keep their order by price.
+  const others = toOptions().sort((a, b) => place(a) - place(b));
   return others.length ? [option(first, info, true), ...others] : [];
 }
 

@@ -310,8 +310,9 @@ describe('editionOptions', () => {
     const c = castlesItems();
     expect(options([c[3], c[2]], '363622', SPECIAL, [c[0]])).toEqual([
       ['Special', 150, true, false],
-      ['Standard', 40, false, false],
       ['Limited', 210, false, false],
+      // Found by the later search, so last.
+      ['Standard', 40, false, false],
     ]);
     // A translated name under the edition's own id is that edition.
     const translated = item(7, 'Die Burgen von Burgund', [], '363622', [offer(120)]);
@@ -598,4 +599,25 @@ describe('short, foreign and abroad labels', () => {
     const [, ks] = editionOptions(info, [], 'Foo', regionForCountry('US'), 'withShipping', true);
     expect(ks).toMatchObject({ label: 'Kickstarter', price: null, soldOut: false, abroadOnly: true });
   });
+});
+
+it('adds editions found later to the end, leaving the chips already shown in place', () => {
+  const info = parsePriceResponse(
+    response([
+      item(23597, 'Everdell', { lang: ['GB'] }, '199792', [offer(80)]),
+      item(163840, 'Everdell: Essential Edition', { lang: ['GB'] }, '199792', [offer(68, { country: 'DE' })]),
+    ]),
+    '199792'
+  );
+  const later = parsePriceResponse(
+    response([
+      item(42617, 'Everdell: The Complete Collection', { lang: ['GB'] }, null, [offer(350)]),
+      item(117379, "Everdell: Collector's Edition", { lang: ['GB'] }, null, [offer(114)]),
+      item(5, 'Everdell: Essential Edition', { lang: ['GB'] }, null, [offer(500)]),
+    ]),
+    '199792'
+  ).items;
+  const labels = (found: typeof later) => editionOptions(info, found, 'Everdell', US, 'withShipping', true).map((o) => o.label);
+  expect(labels([])).toEqual(['Standard', 'Essential']);
+  expect(labels(later)).toEqual(['Standard', 'Essential', "Collector's", 'Complete Collection']);
 });
