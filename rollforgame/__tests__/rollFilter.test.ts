@@ -7,6 +7,7 @@ import {
   playerCountMeansAtLeast,
   suggestExpansion,
   buildRollPool,
+  countLeftOutByPoll,
   gamesOfPlayers,
   filterGames,
   gameMatchesFilters,
@@ -437,6 +438,46 @@ describe('buildRollPool', () => {
       friend({ bggId: 'g', playerPollData: [] }),
     ];
     expect(poolIds(own, friends, { playerCount: 4 })).toEqual(['g']);
+  });
+});
+
+describe('countLeftOutByPoll', () => {
+  const dislikedAt4 = [{ numPlayers: '4', best: 0, recommended: 0, notRecommended: 20 }];
+  const lovedAt4 = [{ numPlayers: '4', best: 20, recommended: 0, notRecommended: 0 }];
+  const four = { ...anyFilters, playerCount: 4 };
+  const own = [
+    game({ bggId: '1', playerPollData: dislikedAt4 }),
+    game({ bggId: '2', playerPollData: dislikedAt4, averageWeight: 4.5 }),
+    game({ bggId: '3', playerPollData: lovedAt4 }),
+    game({ bggId: '4', playerPollData: dislikedAt4, maxPlayers: 3 }),
+    game({ bggId: '5', playerPollData: dislikedAt4, enabled: false }),
+  ];
+
+  it('counts only games that nothing but the poll keeps out', () => {
+    // Not 3 (liked), 4 (can't be played with 4) or 5 (switched off).
+    expect(countLeftOutByPoll(own, [], {}, four)).toBe(2);
+    // The heavy one no longer matches anyway.
+    expect(countLeftOutByPoll(own, [], {}, { ...four, complexityLabels: ['Medium Light'] })).toBe(1);
+    // Your own preferred counts replace the poll.
+    expect(countLeftOutByPoll(own, [], { '1': { preferredPlayerCounts: [4] } as GamePref }, four)).toBe(1);
+  });
+
+  it('matches what bringing them back adds to the pool', () => {
+    const size = (threshold: number | null) => buildRollPool(own, [], {}, { ...four, notRecommendedThreshold: threshold }).length;
+    expect(size(null) - size(40)).toBe(countLeftOutByPoll(own, [], {}, four));
+  });
+
+  it("counts a friend's game once, and not when a copy without poll data is still rolled", () => {
+    const friend = (bggId: string, friendUsername: string, playerPollData = dislikedAt4) =>
+      game({ bggId, source: 'friend', friendUsername, playerPollData });
+    expect(countLeftOutByPoll(own, [friend('1', 'sam'), friend('9', 'sam'), friend('9', 'bob')], {}, four)).toBe(3);
+    expect(countLeftOutByPoll([], [friend('9', 'sam'), friend('9', 'bob', [])], {}, four)).toBe(0);
+  });
+
+  it('is 0 with Any players, with 8 or more, and once they are brought back', () => {
+    expect(countLeftOutByPoll(own, [], {}, { ...four, playerCount: null })).toBe(0);
+    expect(countLeftOutByPoll(own, [], {}, { ...four, playerCountAtLeast: true })).toBe(0);
+    expect(countLeftOutByPoll(own, [], {}, { ...four, notRecommendedThreshold: null })).toBe(0);
   });
 });
 

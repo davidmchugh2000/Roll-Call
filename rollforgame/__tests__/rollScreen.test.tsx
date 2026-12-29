@@ -207,6 +207,30 @@ describe('Roll screen', () => {
     expect(textOf(tree!)).not.toContain('playing. Only');
   });
 
+  it('says how many games the BGG poll left out, and "Bring back" includes them until Players changes', async () => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    const disliked = [{ numPlayers: '4', best: 0, recommended: 0, notRecommended: 20 }];
+    useCollectionStore.setState({ games: [game('1'), game('2', { playerPollData: disliked })] });
+    await render();
+    expect(textOf(tree!)).not.toContain('left out');
+    await act(() => useFilterStore.getState().setPlayerCount(4));
+    expect(textOf(tree!)).toContain('1 left out: not great with 4');
+    expect(textOf(tree!)).toContain('Roll · 1 game');
+
+    await act(() => pressable(tree!, (l) => l === 'Bring back').props.onPress());
+    expect(textOf(tree!)).not.toContain('left out');
+    expect(textOf(tree!)).toContain('Roll · 2 games');
+
+    await act(() => useFilterStore.getState().setPlayerCount(3));
+    expect(textOf(tree!)).not.toContain('left out');
+    await act(() => useFilterStore.getState().setPlayerCount(4));
+    expect(textOf(tree!)).toContain('1 left out: not great with 4');
+
+    // Not on the folded result.
+    await act(() => pressable(tree!, (l) => l.startsWith('Roll · ')).props.onPress());
+    expect(textOf(tree!)).not.toContain('left out');
+  });
+
   it('suggests one owned expansion on the result card (I17)', async () => {
     jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
     useCollectionStore.setState({

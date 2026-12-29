@@ -88,6 +88,7 @@ export default function RollScreen() {
   const playingFriends = useFilterStore((s) => s.playingFriends);
   const hasActiveFilters = useFilterStore((s) => s.hasActiveFilters());
   const setPlayerCount = useFilterStore((s) => s.setPlayerCount);
+  const bringBackPollLeftOut = useFilterStore((s) => s.bringBackPollLeftOut);
   const togglePlaying = useFilterStore((s) => s.togglePlaying);
   const toggleComplexityLabel = useFilterStore((s) => s.toggleComplexityLabel);
   const setAllComplexity = useFilterStore((s) => s.setAllComplexity);
@@ -193,7 +194,7 @@ export default function RollScreen() {
 
   // The games a roll picks from (who's playing, minus removed friends, and
   // the filters); also drives the count on the Roll button.
-  const { pool, hasAnyGames, who, playerGames } = useRollPool();
+  const { pool, hasAnyGames, leftOutByPoll, who, playerGames } = useRollPool();
   // Several people ticked while Players is on Any: offer to roll for that many.
   const headcount = playerCountForPeople(who) ?? 1;
   const offerHeadcount = playerCount === null && headcount > 1;
@@ -546,6 +547,24 @@ export default function RollScreen() {
                     {`${headcount} playing. Only games for ${headcount}?`}
                   </Text>
                 </TouchableOpacity>
+              )}
+
+              {/* Games the BGG poll says to skip at this count */}
+              {leftOutByPoll > 0 && (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, marginTop: -4, marginBottom: 12 }}>
+                  <Text style={{ color: c.textMuted, fontSize: 13 }}>
+                    {`${leftOutByPoll} left out: not great with ${playerCount}`}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={bringBackPollLeftOut}
+                    // Less above than below, so it doesn't cover the chips.
+                    hitSlop={{ ...TEXT_LINK_HIT_SLOP, top: 8 }}
+                    accessibilityRole="button"
+                    accessibilityHint="Rolls them too, until you change the number of players"
+                  >
+                    <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Bring back</Text>
+                  </TouchableOpacity>
+                </View>
               )}
 
               {/* Complexity */}

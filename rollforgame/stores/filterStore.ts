@@ -16,6 +16,12 @@ type FilterStore = {
   playingFriends: string[];
   /** True once Players was picked by hand. Who's playing never changes Players (David: it moved it off Any). */
   playerCountManual: boolean;
+  /**
+   * "Bring back": roll games the BGG poll leaves out at this player count too.
+   * Not saved, and off again once Players changes.
+   */
+  includePollLeftOut: boolean;
+  bringBackPollLeftOut: () => void;
   /** Sets Players by hand; null is Any. */
   setPlayerCount: (count: number | null) => void;
   /**
@@ -128,8 +134,11 @@ export const useFilterStore = create<FilterStore>()(
   persist(
     (set, get) => ({
       ...DEFAULT_STATE,
+      includePollLeftOut: false,
 
-      setPlayerCount: (count) => set({ playerCount: count, playerCountManual: count !== null }),
+      bringBackPollLeftOut: () => set({ includePollLeftOut: true }),
+
+      setPlayerCount: (count) => set({ playerCount: count, playerCountManual: count !== null, includePollLeftOut: false }),
 
       togglePlaying: (person, friendNames) => set(afterTogglePlaying(get(), person, friendNames)),
 
@@ -162,11 +171,11 @@ export const useFilterStore = create<FilterStore>()(
 
       clearMechanismFilter: () => set({ mechanismFilter: [] }),
 
-      resetFilters: () => set({ ...DEFAULT_STATE }),
+      resetFilters: () => set({ ...DEFAULT_STATE, includePollLeftOut: false }),
 
       clearFilters: () => {
         const { meIsPlaying, playingFriends } = get();
-        set({ ...DEFAULT_STATE, meIsPlaying, playingFriends });
+        set({ ...DEFAULT_STATE, includePollLeftOut: false, meIsPlaying, playingFriends });
       },
 
       hasActiveFilters: () => {
