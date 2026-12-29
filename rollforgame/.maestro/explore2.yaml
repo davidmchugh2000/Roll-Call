@@ -4,30 +4,64 @@ appId: com.rollforgame.app
 - extendedWaitUntil:
     visible: "Pick a game for tonight"
     timeout: 60000
-- takeScreenshot: 40-bigfont-roll
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 40-3button-roll
 - tapOn:
-    text: "Search"
+    text: "Reset filters"
     optional: true
-- takeScreenshot: 41-bigfont-search
+- tapOn:
+    text: "Roll, 3 games"
+    optional: true
+- tapOn:
+    text: "Roll 3 and vote"
+    optional: true
+- tapOn:
+    text: "Start voting"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 41-vote
+- back
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 42-vote-back
+- back
+- launchApp
+- tapOn:
+    text: "Settings"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 43-3button-settings
+- scroll
+- scroll
+- scroll
+- scroll
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 44-settings-end
 - tapOn:
     text: "Collection"
     optional: true
-- takeScreenshot: 42-bigfont-collection
 - tapOn:
-    text: "Roll"
-    optional: true
-- tapOn:
-    text: "Mechanism: any"
+    text: "Ticket to Ride"
     optional: true
 - waitForAnimationToEnd:
     timeout: 3000
-- takeScreenshot: 43-gesture-mechanism
-- back
-- openLink: "rollforgame://game/13"
+- scroll
+- scroll
+- scroll
 - waitForAnimationToEnd:
     timeout: 3000
-- takeScreenshot: 44-deep-link
+- takeScreenshot: 45-3button-game-end
+- tapOn:
+    text: "Edit your preferences for this game"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 46-prefs-sheet
 - back
 - waitForAnimationToEnd:
     timeout: 3000
-- takeScreenshot: 45-deep-link-back
+- takeScreenshot: 47-prefs-back

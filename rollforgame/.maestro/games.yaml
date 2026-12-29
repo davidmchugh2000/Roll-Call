@@ -16,7 +16,11 @@ appId: com.rollforgame.app
 - tapOn: "Clear mechanism search"
 - assertVisible: "Trading"
 - tapOn: "Dice Rolling"
-- tapOn: "Done"
+# Not the keyboard's own Done key
+- tapOn:
+    text: "Done"
+    above: "Search mechanisms…"
+- takeScreenshot: 14-mechanism-picked
 - assertVisible: "Roll, 1 game"
 - tapOn: "Mechanism: 1 selected"
 - assertVisible: "Search mechanisms…"
