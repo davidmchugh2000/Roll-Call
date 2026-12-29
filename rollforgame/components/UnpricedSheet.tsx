@@ -10,8 +10,8 @@ import { DiceIcon } from '@/components/DiceIcon';
 export type UnpricedGame = { bggId: string; title: string; thumbnail: string };
 
 /**
- * A sheet listing games BoardGamePrices has no price for (collection worth
- * and the wishlist). Each row opens the game page; `onOpen` gets the id after
+ * A sheet listing games BoardGamePrices has no price for, sold-out ones
+ * included (collection worth and the wishlist). Each row opens the game page; `onOpen` gets the id after
  * the sheet starts closing. "Add price" sets the user's own price over the
  * list; the game then drops out of `games`.
  */
@@ -48,7 +48,7 @@ export function UnpricedSheet({
         </View>
         {n > 0 && (
           <Text style={{ color: c.textMuted, fontSize: 12, paddingHorizontal: 16, marginBottom: 12 }}>
-            No store BoardGamePrices checks has these for sale in your region right now, often because they are out of print.
+            No store BoardGamePrices checks has these for sale in your region right now, often because they are sold out or out of print.
             Prices are checked again in a few hours.
           </Text>
         )}

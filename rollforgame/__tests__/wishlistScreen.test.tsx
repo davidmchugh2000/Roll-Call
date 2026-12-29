@@ -182,7 +182,7 @@ describe('Wishlist screen', () => {
     expect(text.indexOf('Carcassonne')).toBeLessThan(text.indexOf('Wingspan'));
     expect(text).toContain('$120');
     expect(text).toContain('$46'); // whole units, as the worth line
-    expect(text).toContain('Cheapest offer today via BoardGamePrices');
+    expect(text).toContain('Best offer found via BoardGamePrices');
     expect(bggCalls()).toHaveLength(1);
     expect(bggCalls()).toEqual(['me']);
     const priceUrl = String(fetchMock.mock.calls.find((c) => String(c[0]).includes('boardgameprices'))![0]);
@@ -248,6 +248,54 @@ describe('Wishlist screen', () => {
     await flush();
     await flush();
     expect(textOf(tree!)).toContain('Your BGG wishlist is empty.');
+  });
+});
+
+describe('Sold out games', () => {
+  const soldOut = (ext: string, price: number) => {
+    const item = offer(ext, price);
+    return { ...item, prices: item.prices.map((p) => ({ ...p, stock: 'N' })) };
+  };
+  const answer = (items: unknown[]) =>
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ currency: 'USD', sitename: 'BoardGamePrices.com', url: 'https://boardgameprices.com', logo: '', items }),
+    }));
+
+  it('says "Sold out" in place of a price, sorts them last and filters them as "No price"', async () => {
+    // Wingspan's $5 can't be paid.
+    answer([offer('174430', 120), soldOut('266192', 5)]);
+    useSettingsStore.setState({ wishlistSort: 'price' });
+    await mount(<WishlistScreen />);
+    const text = textOf(tree!);
+    expect(text).toContain('Sold out');
+    expect(text).not.toContain('$5');
+    expect(text.indexOf('Gloomhaven')).toBeLessThan(text.indexOf('Carcassonne'));
+    expect(text.indexOf('Carcassonne')).toBeLessThan(text.indexOf('Wingspan'));
+    expect(byLabel('Wingspan, 2019, sold out').length).toBeGreaterThan(0);
+    expect(text).toContain('2 without a price');
+
+    await act(() => byLabel('Sort and filter')[0].props.onPress());
+    await act(() => byLabel('No price')[0].props.onPress());
+    await act(() => byLabel('Close')[0].props.onPress());
+    expect(byLabel('Wingspan, 2019, sold out').length).toBeGreaterThan(0);
+    expect(byLabel('Gloomhaven, 2017, from $120')).toHaveLength(0);
+  });
+
+  it('still credits BoardGamePrices when all it has to say is that they are sold out', async () => {
+    answer([soldOut('174430', 120)]);
+    await mount(<WishlistScreen />);
+    expect(textOf(tree!)).toContain('Stock checked via BoardGamePrices');
+    expect(textOf(tree!)).not.toContain('Best offer found');
+  });
+
+  it('collection worth leaves it out', async () => {
+    answer([offer('174430', 120), soldOut('1', 30)]);
+    useSettingsStore.setState({ showCollectionWorth: true });
+    useCollectionStore.setState({ games: [game('1', { title: 'Azul' }), game('174430', { title: 'Gloomhaven' })] });
+    await mount(<CollectionScreen />);
+    expect(textOf(tree!)).toContain('Worth about $120 via BoardGamePrices · 1 of 2 priced');
   });
 });
 

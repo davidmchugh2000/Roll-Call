@@ -78,8 +78,9 @@ export function CollectionWorthLine() {
           suppressHighlighting
           accessibilityHint="Hides how this is worked out"
         >
-          An estimate: today's cheapest offer for each game you own, from BoardGamePrices.com, in your region's currency and
-          with your Deals settings. Games with no offer are left out, and stores may charge differently at checkout.{' '}
+          An estimate: the best offer found for each game you own, from BoardGamePrices.com, in your region's currency and
+          with your Deals settings. Games that are sold out or have no offer are left out, and stores may charge differently
+          at checkout.{' '}
           {worth.ownPricedCount > 0 &&
             (worth.pricedCount > worth.ownPricedCount
               ? `${worth.ownPricedCount} of these ${worth.ownPricedCount === 1 ? 'is a price' : 'are prices'} you set yourself, used instead of the store price. `
