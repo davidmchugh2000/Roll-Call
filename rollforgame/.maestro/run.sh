@@ -18,8 +18,13 @@ adb install -r "$APK"
 adb logcat -c
 # Whatever happens, leave the log and the screenshots where they are easy to find.
 finish() {
+  status=$?
   adb logcat -d > logcat.txt || true
   find debug -name '*.png' -exec mv {} . \; || true
+  if [ $status != 0 ]; then
+    echo "What the phone logged about the app:"
+    grep -E "AndroidRuntime|ReactNativeJS|Fatal signal|ANR in|lowmemorykiller|ActivityTaskManager.*$APP" logcat.txt | tail -60 || true
+  fi
 }
 trap finish EXIT
 
