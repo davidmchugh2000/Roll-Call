@@ -18,6 +18,9 @@
       "icon": {
         "light": "./assets/icon.png",
         "dark": "./assets/icon.png"
+      },
+      "infoPlist": {
+        "RCTAsyncStorageExcludeFromBackup": false
       }
     },
     "android": {

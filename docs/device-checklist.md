@@ -124,10 +124,17 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] "Powered by BGG" is visible on the Search tab and the game page
 - [ ] "Powered by BGG" in Settings is readable on the dark background
 
+## Backup and restore
+- [ ] Settings > Backup > Save a copy opens the share sheet with one file; Save to Files works, and "Last copy saved <date>" shows
+- [ ] On a phone with no data, "Restore from a copy" on the first screen opens the file picker, then shows what is in the copy; Cancel changes nothing, Restore brings it all back and the BGG collection loads by itself
+- [ ] A copy from an iPhone restores on Android, and the other way around
+- [ ] A photo or another app's file is refused with a plain sentence
+- [ ] The app's data comes back with the phone's own backup (iCloud Backup, Google backup)
+
 ## Settings: privacy and deleting data
 - [ ] About shows "Privacy policy (coming soon)" in grey, not tappable, until `PRIVACY_POLICY_URL` is set; once set, "Privacy policy" is a link that opens the browser
 - [ ] "Delete all my data" is the last row of Settings, in red, alone
-- [ ] Tapping it asks "Delete all my data?" with "This removes your username, saved collections, friends, play log, recent searches, preferences, your own prices, hidden games and cached prices from this phone. It can't be undone." and Cancel / Delete (red on iOS)
+- [ ] Tapping it asks "Delete all my data?" with "This removes your username, saved collections, friends, play log, recent searches, preferences, your own prices, hidden games and cached prices from this phone. It can't be undone. Copies you saved elsewhere stay where they are." and Cancel / Delete (red on iOS)
 - [ ] Cancel changes nothing
 - [ ] Delete lands on Roll's first-run username field; Collection and Friends are empty; Search shows no recent searches; the play log is empty; Settings shows no username; the theme is back to Midnight; Roll filters are reset
 - [ ] Force-quit and reopen after Delete: still first-run, nothing comes back (no old collection, friends, exclusions or preferences)

@@ -52,7 +52,7 @@ type SavedSettings = Pick<
   | 'rollStyle'
 >;
 
-const STORAGE_KEY = '@rfg/settings';
+export const STORAGE_KEY = '@rfg/settings';
 
 // The read in flight, shared by startup and changes made before it lands.
 let loading: Promise<void> | null = null;

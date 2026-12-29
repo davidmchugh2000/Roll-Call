@@ -10,7 +10,9 @@ import { resetPriceMemoryCache } from '@/services/priceMemory';
 import { resetCollectionWorthCache } from '@/services/collectionWorth';
 import { resetSyncAnswerChecks } from '@/services/collectionMerge';
 import { applyAppIcon } from '@/services/appIcon';
+import { clearSharedCopies } from '@/services/backupFile';
 import { startNewDataEpoch } from '@/services/dataEpoch';
+import { useBackupStore } from '@/stores/backup';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useThemeStore } from '@/stores/themeStore';
 
@@ -18,13 +20,13 @@ import { useThemeStore } from '@/stores/themeStore';
  * Every key the app writes starts with this: settings, theme, Roll filters,
  * friends, collections (v1 blobs and v2 chunks), enabled states, exclusions,
  * preferences, manual adds, removed games, the play log, the user's own
- * prices, roll history, price memory, collection worth prices, recent searches, and the device caches for BGG details and prices (@rfg/cache/...).
+ * prices, roll history, price memory, collection worth prices, recent searches, when a copy was last saved, and the device caches for BGG details and prices (@rfg/cache/...).
  */
 export const APP_KEY_PREFIX = '@rfg/';
 
 /** What the confirmation says before deleting. */
 export const DELETE_ALL_MESSAGE =
-  "This removes your username, saved collections, friends, play log, recent searches, preferences, your own prices, hidden games and cached prices from this phone. It can't be undone.";
+  "This removes your username, saved collections, friends, play log, recent searches, preferences, your own prices, hidden games and cached prices from this phone. It can't be undone. Copies you saved elsewhere stay where they are.";
 
 /** The app's own keys among all AsyncStorage keys. */
 export function appStorageKeys(keys: readonly string[]): string[] {
@@ -40,6 +42,7 @@ export function resetAllStores(): void {
     useFilterStore,
     useThemeStore,
     useRecentSearchesStore,
+    useBackupStore,
   ] as const) {
     // getInitialState holds the defaults and the actions, so replace is safe.
     (store.setState as (s: unknown, replace: true) => void)(store.getInitialState(), true);
@@ -74,6 +77,7 @@ export async function deleteAllMyData(): Promise<void> {
   // A theme icon goes back to the regular one. Not awaited: iOS may hold it
   // until its own "icon changed" message is closed.
   void applyAppIcon(null);
+  clearSharedCopies();
   let keys: string[] | null = null;
   try {
     keys = appStorageKeys(await AsyncStorage.getAllKeys());

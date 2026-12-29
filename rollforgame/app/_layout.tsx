@@ -139,6 +139,7 @@ export default function RootLayout() {
         <Stack.Screen name="game/[id]" />
         <Stack.Screen name="friend/[name]" />
         <Stack.Screen name="wishlist" />
+        <Stack.Screen name="restore" />
       </Stack>
     </ThemeRoot>
   );

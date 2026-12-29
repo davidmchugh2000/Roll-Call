@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -22,6 +22,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { AppearancePicker } from '@/components/AppearancePicker';
+import { BackupSection } from '@/components/BackupSection';
 import { Chip } from '@/components/Chip';
 import { StepSlider } from '@/components/StepSlider';
 import { ROLL_STYLES } from '@/services/rollStyle';
@@ -77,6 +78,10 @@ export default function SettingsScreen() {
   );
 
   const [usernameInput, setUsernameInput] = useState(bggUsername);
+  // A restored copy can bring another username while this tab stays open.
+  useEffect(() => {
+    if (bggUsername) setUsernameInput(bggUsername);
+  }, [bggUsername]);
   const [hiddenExpanded, setHiddenExpanded] = useState(false);
   const [hiddenFriendExpanded, setHiddenFriendExpanded] = useState(false);
 
@@ -319,6 +324,9 @@ export default function SettingsScreen() {
               </Text>
             </TouchableOpacity>
           </View>
+
+          <SectionHeader title="Backup" />
+          <BackupSection />
 
           {/* Hidden games section */}
           {hiddenIds.length > 0 && (
