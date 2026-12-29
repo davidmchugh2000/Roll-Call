@@ -373,7 +373,8 @@ export async function getCollectionAge(username: string): Promise<number | null>
 /**
  * Characters all saved collections (yours and friends') may take together
  * before a friend's is no longer kept offline (review M3). Android caps an
- * app's AsyncStorage at 6 MB, and an atomic save (M1) briefly needs room for
+ * app's AsyncStorage (plugins/withAndroidStorageLimit.js; 6 MB in older builds),
+ * and an atomic save (M1) briefly needs room for
  * the old and the new copy, so this leaves space for that, for your own
  * collection (which is never capped) and for everything else the app saves.
  */
