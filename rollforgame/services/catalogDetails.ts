@@ -18,6 +18,8 @@ const MAX_CACHED = 100;
  */
 const MAX_DESCRIPTION = 30000;
 const MAX_NAMES = 6;
+/** Guards the device cache; no game lists anywhere near this many mechanics. */
+const MAX_MECHANICS = 50;
 /** Guards the device cache; the busiest base games have a couple of hundred expansions. */
 const MAX_EXPANSIONS = 400;
 /** BGG's poll stops a little past the box's max; this only guards against junk. */
@@ -67,6 +69,11 @@ export type CatalogDetails = {
   designers: string[];
   categories: string[];
   mechanics: string[];
+  /**
+   * Every mechanic, for comparing games (`mechanics` is the short list the
+   * page shows). Optional: details cached before it was kept don't have it.
+   */
+  allMechanics?: string[];
   isExpansion: boolean;
   baseGame: { id: string; name: string } | null;
   /**
@@ -152,8 +159,8 @@ function ordered(a: number, b: number): [number, number] {
 export function toCatalogDetails(thing: BGGThingItem): CatalogDetails {
   const weight = Math.max(0, parseFloat(thing.averageweight) || 0);
   const links = Array.isArray(thing.links) ? thing.links.filter(Boolean) : [];
-  const linkNames = (type: string) =>
-    links.filter((l) => l.type === type && !l.inbound).slice(0, MAX_NAMES).map((l) => String(l.value ?? ''));
+  const linkNames = (type: string, max = MAX_NAMES) =>
+    links.filter((l) => l.type === type && !l.inbound).slice(0, max).map((l) => String(l.value ?? ''));
   const base = links.find((l) => l.type === 'boardgameexpansion' && l.inbound);
   const [minPlayers, maxPlayers] = ordered(count(thing.minplayers), count(thing.maxplayers));
   const [minPlaytime, maxPlaytime] = ordered(count(thing.minplaytime), count(thing.maxplaytime));
@@ -180,6 +187,7 @@ export function toCatalogDetails(thing: BGGThingItem): CatalogDetails {
     designers: linkNames('boardgamedesigner'),
     categories: linkNames('boardgamecategory'),
     mechanics: linkNames('boardgamemechanic'),
+    allMechanics: linkNames('boardgamemechanic', MAX_MECHANICS),
     isExpansion: isExpansionThing,
     expansions: isExpansionThing
       ? []
@@ -203,11 +211,21 @@ export function isCatalogDetails(v: unknown): v is CatalogDetails {
     ['year', 'minPlayers', 'maxPlayers', 'minPlaytime', 'maxPlaytime', 'weight'].every((k) => typeof d[k] === 'number') &&
     ['bestWith', 'recommendedWith', 'designers', 'categories', 'mechanics'].every((k) => Array.isArray(d[k])) &&
     typeof d.isExpansion === 'boolean' &&
+    (d.allMechanics === undefined || Array.isArray(d.allMechanics)) &&
     (d.playerPollData === undefined || Array.isArray(d.playerPollData)) &&
     (d.expansions === undefined ||
       (Array.isArray(d.expansions) &&
         d.expansions.every((e) => !!e && typeof e.id === 'string' && typeof e.name === 'string')))
   );
+}
+
+/**
+ * The fullest mechanic list known for a game, from its details or the
+ * collection entry: older cached details only have the first few.
+ */
+export function fullMechanics(details: CatalogDetails | null | undefined, local: string[] = []): string[] {
+  const known = details?.allMechanics ?? details?.mechanics ?? [];
+  return local.length > known.length ? local : known;
 }
 
 export function formatPlayers(min: number, max: number): string {
@@ -296,9 +314,11 @@ export async function getCatalogDetails(
   if (!isGameId(id)) throw new CatalogDetailsError(`Not a BGG game id: ${id}`, 'invalid');
   // Details saved before the app read expansions have none listed; a base
   // game's are fetched again rather than showing no expansions for a week.
+  // The same for a mechanic list that was cut off.
   const hit = opts.force ? null : await detailsCache.get(id).catch(() => null);
   const noExpansions = !!hit && !hit.value.isExpansion && hit.value.expansions === undefined;
+  const cutMechanics = !!hit && hit.value.allMechanics === undefined && hit.value.mechanics.length >= MAX_NAMES;
   return cachedFetch(detailsCache, id, () => fetchCatalogDetails(id, opts.timeoutMs ?? FETCH_TIMEOUT_MS), {
-    force: opts.force || noExpansions,
+    force: opts.force || noExpansions || cutMechanics,
   });
 }
