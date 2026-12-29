@@ -151,7 +151,7 @@ export default function SettingsScreen() {
     : 'Never synced';
 
   return (
-    <SafeAreaView className="flex-1 bg-background">
+    <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScrollView contentContainerStyle={{ paddingBottom: 40, ...readableColumn }}>
         <View className="px-4 pt-6">
           <Heading className="text-textPrimary text-2xl mb-6">Settings</Heading>

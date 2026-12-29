@@ -96,7 +96,7 @@ export default function FriendsScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-background">
+    <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <FlatList
         data={friends}
         keyExtractor={(item) => item.username}
