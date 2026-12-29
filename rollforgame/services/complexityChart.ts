@@ -9,8 +9,8 @@
  * with k = STEEPNESS. Steepness and band words are guesses. Pure functions; the
  * sheet is components/ComplexitySheet.tsx.
  */
-import { complexityLabel } from './xmlParser';
-import type { GameEntry, GamePref } from '@/types/bgg';
+import { COMPLEXITY_CUTOFFS, complexityLabel } from './xmlParser';
+import type { ComplexityLabel, GameEntry, GamePref } from '@/types/bgg';
 
 export const WEIGHT_MIN = 1;
 export const WEIGHT_MAX = 5;
@@ -53,14 +53,27 @@ export function rampHeight(weight: number, k = STEEPNESS): number {
 /** A ramp height as drawn: lifted off the floor by VISUAL_LIFT, still 0–1 and strictly rising. */
 export const drawnHeight = (h: number) => VISUAL_LIFT + (1 - VISUAL_LIFT) * h;
 
-export type Band = { label: 'Light' | 'Medium' | 'Heavy'; words: string; from: number; to: number };
+export type Band = { label: ComplexityLabel; short: string; words: string; from: number; to: number };
 
-/** Axis bands under the ramp, split at 2 and 3.5. Words are guesses. */
-export const BANDS: readonly Band[] = [
-  { label: 'Light', words: 'quick teach', from: 1, to: 2 },
-  { label: 'Medium', words: 'one rules read', from: 2, to: 3.5 },
-  { label: 'Heavy', words: 'an evening to learn', from: 3.5, to: 5 },
-];
+const BAND_TEXT: Record<ComplexityLabel, { short: string; words: string }> = {
+  Light: { short: 'Light', words: 'quick teach' },
+  'Medium Light': { short: 'Med L', words: 'a short teach' },
+  Medium: { short: 'Medium', words: 'one rules read' },
+  'Medium Heavy': { short: 'Med H', words: 'a long teach' },
+  Heavy: { short: 'Heavy', words: 'an evening to learn' },
+};
+
+/**
+ * Axis bands under the ramp: the same five labels and cutoffs as the Roll
+ * complexity chips (COMPLEXITY_CUTOFFS), so the chart and Roll always agree.
+ * `short` fits the narrow middle bands on the axis. Words are guesses.
+ */
+export const BANDS: readonly Band[] = COMPLEXITY_CUTOFFS.map((c, i) => ({
+  label: c.label,
+  ...BAND_TEXT[c.label],
+  from: c.from,
+  to: COMPLEXITY_CUTOFFS[i + 1]?.from ?? WEIGHT_MAX,
+}));
 
 /** The band a weight is in; a boundary weight goes to the heavier band. */
 export function bandFor(weight: number): Band {

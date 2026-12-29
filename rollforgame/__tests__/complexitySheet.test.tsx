@@ -88,7 +88,7 @@ describe('ComplexitySheet', () => {
     expect(text).toContain('Complexity|Wingspan · 2.45 of 5 · Medium Light');
     const [chart] = host(tree, (p) => p.testID === 'complexity-chart');
     expect(chart.props.accessible).toBe(true);
-    expect(chart.props.accessibilityLabel).toMatch(/^Effort to learn rises steeply with BGG complexity\. Wingspan sits at 2\.45, low on the curve: one rules read\. Your games: /);
+    expect(chart.props.accessibilityLabel).toMatch(/^Effort to learn rises steeply with BGG complexity\. Wingspan sits at 2\.45, low on the curve: a short teach\. Your games: /);
   });
 
   it('draws the ramp as a smooth vector curve over a tinted area, with the band words under it', () => {
@@ -101,7 +101,8 @@ describe('ComplexitySheet', () => {
     expect(line.props.fill).toBe('none');
     expect(area.props.d.endsWith('Z')).toBe(true);
     const text = textOf(tree);
-    for (const w of ['Light', 'quick teach', 'Medium', 'one rules read', 'Heavy', 'an evening to learn', 'EFFORT TO LEARN']) expect(text).toContain(w);
+    // The five Roll labels on the axis (short where the band is narrow), and this game's band in words.
+    for (const w of ['Light', 'Med L', 'Medium', 'Med H', 'Heavy', 'Medium Light: a short teach', 'EFFORT TO LEARN']) expect(text).toContain(w);
   });
 
   it('marks this game on the ramp in the accent color, labelled with its weight', () => {
@@ -176,7 +177,9 @@ describe('ComplexitySheet', () => {
     layout(tree, 340);
     const text = textOf(tree);
     expect(text).toContain('Wingspan 2.45');
-    expect(text).toContain('Medium: one rules read.');
+    expect(text).toContain('Medium Light: a short teach.');
+    // Said once, by the sentence, not again under the axis.
+    expect(text.split('a short teach')).toHaveLength(2);
     expect(text).not.toContain('Dots:');
     expect(ids(tree, 'shelf-dot-')).toHaveLength(0);
   });

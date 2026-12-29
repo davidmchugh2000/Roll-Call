@@ -103,7 +103,10 @@ function SheetBody({ gameId, name, weight, bggWeight, onClose }: { gameId: strin
     () => pickDots(shelf, gameId, rankOf, undefined, { box: { width, pad: PAD, top: RAMP_TOP, base: BASE }, gameWeight: weight, minGap: DOT * 1.5 }),
     [shelf, gameId, width, weight]
   );
-  const sentence = useMemo(() => comparisonSentence(weight, neighbours(weight, shelf, gameId, rankOf)), [weight, shelf, gameId]);
+  const nb = useMemo(() => neighbours(weight, shelf, gameId, rankOf), [weight, shelf, gameId]);
+  const sentence = useMemo(() => comparisonSentence(weight, nb), [weight, nb]);
+  // With nothing on the shelf to compare, the sentence already describes the band.
+  const showBandWords = !!(nb.lighter || nb.heavier);
 
   const box: RampBox = { width, pad: PAD, top: RAMP_TOP, base: BASE };
   const paths = useMemo(() => rampPaths({ width, pad: PAD, top: RAMP_TOP, base: BASE }), [width]);
@@ -166,9 +169,9 @@ function SheetBody({ gameId, name, weight, bggWeight, onClose }: { gameId: strin
       >
         {width > 0 && (
           <>
-            {/* Vector drawing: dashed band boundaries at 2 and 3.5, the ramp's tinted area and its curve, the baseline. */}
+            {/* Vector drawing: dashed band boundaries at the Roll complexity cutoffs, the ramp's tinted area and its curve, the baseline. */}
             <Svg testID="ramp" width={width} height={BASE + 1} style={{ position: 'absolute', left: 0, top: 0 }}>
-              {[2, 3.5].map((w) => (
+              {BANDS.slice(1).map((b) => b.from).map((w) => (
                 <Line key={w} x1={bandX(w) + 0.5} x2={bandX(w) + 0.5} y1={20} y2={BASE} stroke={c.border} strokeWidth={1} strokeDasharray="3 4" />
               ))}
               <Path testID="ramp-area" d={paths.area} fill={withAlpha(c.link, 0.13)} />
@@ -287,19 +290,23 @@ function SheetBody({ gameId, name, weight, bggWeight, onClose }: { gameId: strin
               );
             })}
 
-            {/* Band words under the line. */}
+            {/* Band names under the line (short ones fit the narrow middle bands); this game's band is bold. */}
             <View style={{ position: 'absolute', left: PAD, top: BASE + 6, flexDirection: 'row' }}>
               {BANDS.map((b) => (
                 <View key={b.label} style={{ width: bandX(b.to) - bandX(b.from), alignItems: 'center' }}>
-                  <Text style={{ fontSize: 12, lineHeight: 15, fontWeight: '600', color: bandFor(weight) === b ? c.textPrimary : c.textSecondary }}>
-                    {b.label}
-                  </Text>
-                  <Text style={{ fontSize: 12, lineHeight: 15, color: c.textMuted, textAlign: 'center' }}>
-                    {b.words}
+                  <Text
+                    numberOfLines={1}
+                    accessibilityLabel={b.label}
+                    style={{ fontSize: 11, lineHeight: 15, fontWeight: bandFor(weight) === b ? '700' : '500', color: bandFor(weight) === b ? c.textPrimary : c.textMuted }}
+                  >
+                    {b.short}
                   </Text>
                 </View>
               ))}
             </View>
+            {showBandWords && <Text style={{ position: 'absolute', left: PAD, right: PAD, top: BASE + 22, fontSize: 12, lineHeight: 15, color: c.textMuted, textAlign: 'center' }}>
+              {`${bandFor(weight).label}: ${bandFor(weight).words}`}
+            </Text>}
           </>
         )}
       </View>

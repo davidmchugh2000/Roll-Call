@@ -28,13 +28,24 @@ export function decodeHtml(str: string): string {
   return decodeEntityRefs(str.replace(/&amp;/g, '&'));
 }
 
+/**
+ * Where each complexity label starts (BGG weight). The Roll chips, the badges
+ * and the game page's Complexity chart all split here, so they always agree.
+ */
+export const COMPLEXITY_CUTOFFS: readonly { label: ComplexityLabel; from: number }[] = [
+  { label: 'Light', from: 1 },
+  { label: 'Medium Light', from: 2.0 },
+  { label: 'Medium', from: 2.5 },
+  { label: 'Medium Heavy', from: 3.1 },
+  { label: 'Heavy', from: 3.8 },
+];
+
 export function complexityLabel(weight: number): ComplexityLabel {
   // A missing or non-numeric weight is unknown, not Heavy (every check below fails for NaN).
-  if (!Number.isFinite(weight) || weight < 2.0) return 'Light';
-  if (weight < 2.5) return 'Medium Light';
-  if (weight < 3.1) return 'Medium';
-  if (weight < 3.8) return 'Medium Heavy';
-  return 'Heavy';
+  if (!Number.isFinite(weight)) return 'Light';
+  let label: ComplexityLabel = 'Light';
+  for (const c of COMPLEXITY_CUTOFFS) if (weight >= c.from) label = c.label;
+  return label;
 }
 
 export function parseCollection(xml: string): BGGCollectionItem[] {
