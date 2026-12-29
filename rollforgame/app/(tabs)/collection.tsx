@@ -40,7 +40,7 @@ const COMPLEXITY_ORDER = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'He
 
 type SortKey = 'name' | 'complexity' | 'players' | 'time' | 'played' | 'rated';
 const SORT_KEYS: SortKey[] = ['name', 'complexity', 'players', 'time', 'played', 'rated'];
-const SORT_LABELS: Record<SortKey, string> = { name: 'A–Z', complexity: 'Complexity', players: 'Players', time: 'Time', played: 'Not played', rated: 'My rating' };
+const SORT_LABELS: Record<SortKey, string> = { name: 'A–Z', complexity: 'Complexity', players: 'Players', time: 'Time', played: 'Not played lately', rated: 'My rating' };
 const SORT_SPOKEN: Record<SortKey, string> = {
   name: 'name',
   complexity: 'weight',
