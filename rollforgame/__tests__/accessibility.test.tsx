@@ -203,13 +203,16 @@ describe('screens', () => {
     expect(roll.props.accessibilityRole).toBe('button');
   });
 
-  it('Collection: toggles, sort chips and the + button are labelled', async () => {
+  it('Collection: toggles, the filter button, sort chips and the + button are labelled', async () => {
     const tree = await render(<CollectionScreen />);
     const catan = byLabel(tree, 'Include Catan in rolls');
     expect(catan.props.accessibilityRole).toBe('switch');
     expect(catan.props.accessibilityState).toMatchObject({ checked: true });
     expect(byLabel(tree, 'Include Azul in rolls').props.accessibilityState).toMatchObject({ checked: false });
     expect(byLabel(tree, 'Enable all games').props.accessibilityState).toMatchObject({ checked: false });
+    const filter = byLabel(tree, 'Sort and filter');
+    expect(filter.props.accessibilityRole ?? 'button').toBe('button');
+    await act(() => (filter.props.onPress ?? filter.props.onClick)());
     expect(byLabel(tree, 'Sort by name').props.accessibilityState).toMatchObject({ checked: true });
     expect(byLabel(tree, 'Sort by weight').props.accessibilityRole).toBe('radio');
     expect(byLabel(tree, 'Add a custom game').props.accessibilityRole).toBe('button');

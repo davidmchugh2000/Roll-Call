@@ -12,6 +12,7 @@ import {
   Modal,
   ScrollView,
   KeyboardAvoidingView,
+  Keyboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -32,24 +33,15 @@ import { EmptyState } from '@/components/EmptyState';
 import { Heading, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { Chip } from '@/components/Chip';
 import { ClearTextButton, CLEAR_TEXT_ROOM } from '@/components/ClearTextButton';
-import { IconButton } from '@/components/IconButton';
+import { IconButton, TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
+import { FilterButton } from '@/components/FilterButton';
+import { CollectionFilterSheet } from '@/components/CollectionFilterSheet';
+import { NO_COLLECTION_FILTERS, collectionFilterCount, filterCollection, type CollectionSort } from '@/services/collectionView';
 import { Toggle } from '@/components/Toggle';
 import { CollectionWorthLine } from '@/components/CollectionWorthLine';
 import { DiceIcon } from '@/components/DiceIcon';
 
 const UNKNOWN_WEIGHT_LAST = 99;
-
-type SortKey = 'name' | 'complexity' | 'players' | 'time' | 'played' | 'rated';
-const SORT_KEYS: SortKey[] = ['name', 'complexity', 'players', 'time', 'played', 'rated'];
-const SORT_LABELS: Record<SortKey, string> = { name: 'A–Z', complexity: 'Complexity', players: 'Players', time: 'Time', played: 'Not played lately', rated: 'My rating' };
-const SORT_SPOKEN: Record<SortKey, string> = {
-  name: 'name',
-  complexity: 'weight',
-  players: 'players',
-  time: 'play time',
-  played: 'not played lately',
-  rated: 'your rating',
-};
 
 /** "never played" / "played 12 days ago", shown on rows while sorting by "Not played lately". */
 function playedNote(plays: PlayLog, id: string, now: number): string {
@@ -75,10 +67,21 @@ export default function CollectionScreen() {
   const plays = usePlaysStore((s) => s.plays);
 
   const [search, setSearch] = useState('');
-  const [sortKey, setSortKey] = useState<SortKey>('name');
+  const [sortKey, setSortKey] = useState<CollectionSort>('name');
+  // Not saved: every app start shows the whole collection.
+  const [filters, setFilters] = useState(NO_COLLECTION_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const notRecommendedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
+  const filterCount = collectionFilterCount(filters);
   const [showAddModal, setShowAddModal] = useState(false);
 
   const searchIndex = useMemo(() => buildGameIndex(games), [games]);
+
+  // The games that pass the filters; the search narrows them further.
+  const fitting = useMemo(
+    () => new Set(filterCollection(games, gamePrefs, filters, notRecommendedThreshold).map((g) => g.bggId)),
+    [games, gamePrefs, filters, notRecommendedThreshold]
+  );
 
   const grouped = useMemo(() => {
     const matched = new Set(searchGames(games, search, searchIndex).map((g) => g.bggId));
@@ -92,7 +95,10 @@ export default function CollectionScreen() {
       if (!expansionMap.has(pid)) expansionMap.set(pid, []);
       expansionMap.get(pid)!.push(exp);
     });
-    const baseGames = games.filter((g) => !g.isExpansion && (matched.has(g.bggId) || expansionMap.has(g.bggId)));
+    // Expansions go with their base game: the filters look at the base game only.
+    const baseGames = games.filter(
+      (g) => !g.isExpansion && fitting.has(g.bggId) && (matched.has(g.bggId) || expansionMap.has(g.bggId))
+    );
 
     // In title order first; the sorts below keep it among equals.
     const sorted = [...baseGames].sort(byTitle).sort((a, b) => {
@@ -127,7 +133,7 @@ export default function CollectionScreen() {
       expansions: expansionMap.get(base.bggId) ?? [],
       foundByExpansion: !matched.has(base.bggId),
     }));
-  }, [games, search, searchIndex, sortKey, plays, gamePrefs]);
+  }, [games, search, searchIndex, fitting, sortKey, plays, gamePrefs]);
 
   // Expansions whose base game isn't in the collection, listed at the end.
   const otherExpansions = useMemo(() => {
@@ -135,9 +141,16 @@ export default function CollectionScreen() {
     const others = games.filter((g) => g.isExpansion && !baseOf.has(g.bggId));
     if (others.length === 0) return others;
     const matched = new Set(searchGames(games, search, searchIndex).map((g) => g.bggId));
-    return others.filter((g) => matched.has(g.bggId)).sort(byTitle);
-  }, [games, search, searchIndex]);
+    // No base game to go by, so these are filtered as they are.
+    return others.filter((g) => matched.has(g.bggId) && fitting.has(g.bggId)).sort(byTitle);
+  }, [games, search, searchIndex, fitting]);
   const hasRatings = useMemo(() => games.some((g) => !g.isExpansion && !!g.userRating), [games]);
+  const mechanisms = useMemo(() => {
+    const baseOf = ownedBaseIds(games);
+    // Only of games the filter looks at: base games, and expansions listed on their own.
+    const looked = games.filter((g) => !g.isExpansion || !baseOf.has(g.bggId));
+    return Array.from(new Set(looked.flatMap((g) => g.mechanisms ?? []))).sort();
+  }, [games]);
 
   // Pull to refresh: the spinner shows for a pull, not for background syncs.
   const [pulling, setPulling] = useState(false);
@@ -153,9 +166,14 @@ export default function CollectionScreen() {
 
   const ownedCount = games.filter((g) => !g.isExpansion).length;
   const enabledCount = games.filter((g) => !g.isExpansion && g.enabled).length;
-  // With a search, "Enable all" acts on the games found (and their expansions).
-  // A base game shown only because an expansion matched is left alone.
+  // With a search or filters, "Enable all" acts on the games shown (and their
+  // expansions). A base game shown only because an expansion matched is left alone.
   const searching = search.trim().length > 0;
+  const narrowed = searching || filterCount > 0;
+  const clear = () => {
+    setSearch('');
+    setFilters(NO_COLLECTION_FILTERS);
+  };
   const found = [...grouped.flatMap((g) => (g.foundByExpansion ? g.expansions : [g.base])), ...otherExpansions];
   const shownCount = found.length;
   const shownAllOn = shownCount > 0 && found.every((g) => g.enabled);
@@ -187,55 +205,70 @@ export default function CollectionScreen() {
             </IconButton>
           </View>
         </View>
-        <Text className={`text-textMuted text-xs ${showWorth ? 'mb-1' : 'mb-4'}`}>
-          {enabledCount} of {ownedCount} games active
-          {fetchStatus === 'loading' && !pulling ? ' · Syncing…' : ''}
-        </Text>
+        <View className={`flex-row items-center ${showWorth ? 'mb-1' : 'mb-4'}`} style={{ gap: 10 }}>
+          <Text className="text-textMuted text-xs" style={{ flexShrink: 1 }}>
+            {filterCount > 0
+              ? `${grouped.length} of ${ownedCount} ${ownedCount === 1 ? 'game' : 'games'}`
+              : `${enabledCount} of ${ownedCount} games active`}
+            {fetchStatus === 'loading' && !pulling ? ' · Syncing…' : ''}
+          </Text>
+          {filterCount > 0 && (
+            <TouchableOpacity onPress={clear} hitSlop={TEXT_LINK_HIT_SLOP} accessibilityRole="button" accessibilityLabel="Clear search and filters">
+              <Text className="text-link text-xs font-semibold">Clear</Text>
+            </TouchableOpacity>
+          )}
+        </View>
         {showWorth && <CollectionWorthLine />}
 
-        {/* Search bar */}
-        <View className="mb-3">
-          <TextInput
-            className="bg-surface text-textPrimary px-4 py-3 border-border"
-            style={[controlShape(theme), CLEAR_TEXT_ROOM]}
-            placeholder="Search games…"
-            placeholderTextColor={theme.colors.textMuted}
-            accessibilityLabel="Search games"
-            value={search}
-            onChangeText={setSearch}
-            autoCorrect={false}
-            spellCheck={false}
-            autoComplete="off"
-            autoCapitalize="none"
-            clearButtonMode="while-editing"
-          />
-          <ClearTextButton value={search} onClear={() => setSearch('')} label="Clear search" />
-        </View>
-
-        {/* Sort buttons */}
-        <View className="flex-row flex-wrap mb-3" style={{ gap: 6 }}>
-          {SORT_KEYS.filter((key) => key !== 'rated' || hasRatings).map((key) => (
-            <Chip
-              key={key}
-              role="radio"
-              size="sm"
-              selected={sortKey === key}
-              label={SORT_LABELS[key]}
-              accessibilityLabel={`Sort by ${SORT_SPOKEN[key]}`}
-              onPress={() => setSortKey(key)}
-              style={{ paddingVertical: 4 }}
+        {/* Search bar, with sort and filters behind one button */}
+        <View className="flex-row items-center mb-3" style={{ gap: 12 }}>
+          <View className="flex-1">
+            <TextInput
+              className="bg-surface text-textPrimary px-4 py-3 border-border"
+              style={[controlShape(theme), CLEAR_TEXT_ROOM]}
+              placeholder="Search games…"
+              placeholderTextColor={theme.colors.textMuted}
+              accessibilityLabel="Search games"
+              value={search}
+              onChangeText={setSearch}
+              autoCorrect={false}
+              spellCheck={false}
+              autoComplete="off"
+              autoCapitalize="none"
+              clearButtonMode="while-editing"
             />
-          ))}
+            <ClearTextButton value={search} onClear={() => setSearch('')} label="Clear search" />
+          </View>
+          {(games.length > 0 || filterCount > 0) && (
+            <FilterButton
+              count={filterCount}
+              onPress={() => {
+                Keyboard.dismiss();
+                setFiltersOpen(true);
+              }}
+            />
+          )}
         </View>
+        <CollectionFilterSheet
+          visible={filtersOpen}
+          onClose={() => setFiltersOpen(false)}
+          sort={sortKey}
+          onSort={setSortKey}
+          filters={filters}
+          onFilters={setFilters}
+          shown={grouped.length || otherExpansions.length}
+          hasRatings={hasRatings}
+          mechanisms={mechanisms}
+        />
 
         {/* All on/off */}
         <View className="flex-row items-center justify-between">
-          <Text className="text-textSecondary text-sm">{searching ? `Enable ${shownCount} shown` : 'Enable all'}</Text>
+          <Text className="text-textSecondary text-sm">{narrowed ? `Enable ${shownCount} shown` : 'Enable all'}</Text>
           <Toggle
-            accessibilityLabel={searching ? `Enable ${shownCount} shown games` : 'Enable all games'}
-            value={searching ? shownAllOn : enabledCount === ownedCount && ownedCount > 0}
+            accessibilityLabel={narrowed ? `Enable ${shownCount} shown games` : 'Enable all games'}
+            value={narrowed ? shownAllOn : enabledCount === ownedCount && ownedCount > 0}
             onValueChange={() =>
-              searching
+              narrowed
                 ? setEnabledForAll(
                     !shownAllOn,
                     [
@@ -269,7 +302,13 @@ export default function CollectionScreen() {
           ) : undefined
         }
         ListEmptyComponent={
-          fetchStatus === 'loading' || otherExpansions.length > 0 ? null : !bggUsername ? (
+          otherExpansions.length > 0 ? null : filterCount > 0 && ownedCount > 0 ? (
+            <EmptyState
+              icon="search-outline"
+              message={searching ? 'No games match your search and filters.' : 'No games match your filters.'}
+              action={{ label: searching ? 'Clear all' : 'Clear filters', onPress: clear }}
+            />
+          ) : fetchStatus === 'loading' ? null : !bggUsername ? (
             <EmptyState
               icon="library-outline"
               message={`${ownedCount > 0 ? `No games match “${search.trim()}”.` : 'No games yet.'} Search for the ones you own and add them, or add your BGG username in Settings to load them all.`}

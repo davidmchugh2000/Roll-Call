@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { Image, Keyboard, Linking, RefreshControl, SectionList, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useWishlist, useTopPrices } from '@/hooks/useWishlist';
 import { useWishlistWeights } from '@/hooks/useWishlistWeights';
@@ -25,7 +24,8 @@ import { ownPriceText } from '@/services/ownPrices';
 import { BOARDGAMEPRICES_URL } from '@/components/CollectionWorthLine';
 import { ClearTextButton, CLEAR_TEXT_ROOM } from '@/components/ClearTextButton';
 import { EmptyState } from '@/components/EmptyState';
-import { IconButton, TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
+import { FilterButton } from '@/components/FilterButton';
+import { TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
 import { WishlistFilterSheet } from '@/components/WishlistFilterSheet';
 import { UnpricedSheet } from '@/components/UnpricedSheet';
 import { Heading, controlShape, readableColumn } from '@/components/Themed';
@@ -203,26 +203,13 @@ export default function WishlistScreen() {
               />
               <ClearTextButton value={search} onClear={() => setSearch('')} label="Clear search" />
             </View>
-            <IconButton
-              accessibilityLabel={`Sort and filter${filterCount > 0 ? `, ${filterCount} ${filterCount === 1 ? 'filter' : 'filters'} on` : ''}`}
+            <FilterButton
+              count={filterCount}
               onPress={() => {
                 Keyboard.dismiss();
                 setFiltersOpen(true);
               }}
-              size={36}
-            >
-              <Ionicons name="options-outline" size={24} color={theme.colors.primary} />
-              {filterCount > 0 && (
-                <View
-                  style={{
-                    position: 'absolute', top: 0, right: 0, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4,
-                    backgroundColor: theme.colors.primary, alignItems: 'center', justifyContent: 'center',
-                  }}
-                >
-                  <Text style={{ color: theme.colors.onPrimary, fontSize: 11, fontWeight: '700' }}>{filterCount}</Text>
-                </View>
-              )}
-            </IconButton>
+            />
           </View>
         )}
         <WishlistFilterSheet
