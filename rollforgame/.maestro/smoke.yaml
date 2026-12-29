@@ -66,10 +66,10 @@ appId: com.rollforgame.app
 
 # Back from Roll leaves the app
 - back
-- assertVisible: "Pick a game for tonight"
+- assertVisible: "Roll again, 1 game"
 - takeScreenshot: 07-roll-pop-theme
 - back
 - extendedWaitUntil:
-    notVisible: "Pick a game for tonight"
+    notVisible: "Roll again, 1 game"
     timeout: 10000
 - takeScreenshot: 08-left-the-app
