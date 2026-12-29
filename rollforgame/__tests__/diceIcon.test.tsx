@@ -11,6 +11,9 @@ const mockScreens: Record<string, any> = {};
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
 jest.mock('expo-router', () => {
   const Tabs = ({ children }: { children: unknown }) => children;
   Tabs.Screen = ({ name, options }: { name: string; options: unknown }) => {

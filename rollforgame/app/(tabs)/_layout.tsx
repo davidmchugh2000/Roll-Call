@@ -1,4 +1,6 @@
+import { Platform } from 'react-native';
 import { Tabs } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { DiceIcon } from '@/components/DiceIcon';
@@ -16,8 +18,13 @@ function rollIcon({ focused, color, size }: { focused: boolean; color: string; s
   return <DiceIcon outline={!focused} size={size ?? 24} color={color} />;
 }
 
+// The navigator's 49 is too short for Android's taller label text under a thick
+// theme border: the bottoms of the labels end up behind a three-button bar.
+const ANDROID_TAB_HEIGHT = 54;
+
 export default function TabLayout() {
   const theme = useAppTheme();
+  const insets = useSafeAreaInsets();
   return (
     <Tabs
       // Android's Back button: from another tab to Roll, from Roll out of the app.
@@ -31,6 +38,8 @@ export default function TabLayout() {
           backgroundColor: theme.colors.tabBar,
           borderTopColor: theme.colors.border,
           borderTopWidth: theme.shape.borderWidth,
+          // A set height replaces the navigator's own, so the inset is added here.
+          ...(Platform.OS === 'android' && { height: ANDROID_TAB_HEIGHT + theme.shape.borderWidth + insets.bottom }),
         },
         tabBarActiveTintColor: theme.colors.tabActive,
         tabBarInactiveTintColor: theme.colors.textMuted,
