@@ -36,6 +36,7 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] A searched game shows image, the Players card, Time and Complexity chips, Deals, description, designers, mechanics
 - [ ] A game in your collection (from the Collection tab, a roll result, or Search) opens the same page with the same Deals, plus one "Your preferences" row and an "Include in rolls" switch
 - [ ] "Your preferences" shows a one-line summary (e.g. "3, 4 players · 60 min · Medium") or "None set"; tapping it opens a sheet; Save updates the summary and the Collection list's ★ line; Cancel changes nothing; "Clear all" empties them
+- [ ] "Log a play" logs today in one tap; "Change day" in the bar at the bottom opens a calendar with Today and Yesterday on top; days to come can't be tapped; Android's back button closes it; the play dates (tap "Played ...") have "Add an earlier play"
 - [ ] The "Include in rolls" switch matches the Collection tab's toggle both ways
 - [ ] "Hide from collection…" (small text near the bottom) asks once, says it can be brought back in Settings, and goes back; Settings > Hidden games lists it and Restore brings it back
 - [ ] A custom game opens with its typed-in players, time and complexity, a "Custom game" tag, no Deals and no BGG link; "Delete this game…" deletes it after asking

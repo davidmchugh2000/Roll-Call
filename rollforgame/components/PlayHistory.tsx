@@ -1,20 +1,16 @@
 import { useState } from 'react';
 import { Alert, Text, TouchableOpacity, View } from 'react-native';
 import { MIN_TARGET } from '@/components/IconButton';
+import { PlayDaySheet, playDateText } from '@/components/PlayDaySheet';
 import { cardShape } from '@/components/Themed';
 import { playSummary, type PlayEntry } from '@/services/plays';
 import { usePlaysStore } from '@/stores/playsStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 
-/** "Tue, Dec 8, 2026" in the phone's locale. */
-export function playDateText(at: number): string {
-  return new Date(at).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-}
-
 /**
  * The game page's play line: "Played 3 times · last today ▸ · Log a play".
  * Tapping the summary lists the recent play dates, each with Remove (after a confirm) for a
- * play logged by mistake. Plays older than the recent dates kept are only
+ * play logged by mistake, and "Add an earlier play". Plays older than the recent dates kept are only
  * counted, so they can't be listed.
  */
 export function PlayHistory({
@@ -29,8 +25,10 @@ export function PlayHistory({
   onLogPlay: () => void;
 }) {
   const theme = useAppTheme();
+  const logPlay = usePlaysStore((s) => s.logPlay);
   const removePlayAt = usePlaysStore((s) => s.removePlayAt);
   const [open, setOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
   const summary = playSummary(entry, Date.now());
   const dates = entry?.recent ?? [];
   const older = Math.max(0, (entry?.count ?? 0) - dates.length);
@@ -98,8 +96,25 @@ export function PlayHistory({
               And {older} older {older === 1 ? 'play' : 'plays'}.
             </Text>
           )}
+          <TouchableOpacity
+            onPress={() => setPicking(true)}
+            accessibilityRole="button"
+            className="px-4 border-t border-border"
+            style={{ minHeight: MIN_TARGET, justifyContent: 'center' }}
+          >
+            <Text className="text-link text-sm font-semibold">Add an earlier play</Text>
+          </TouchableOpacity>
         </View>
       )}
+      <PlayDaySheet
+        visible={picking}
+        title={title}
+        onPick={(at) => {
+          setPicking(false);
+          logPlay(id, title, at);
+        }}
+        onClose={() => setPicking(false)}
+      />
     </View>
   );
 }

@@ -12,11 +12,14 @@ import {
   loadPlays,
   parsePlays,
   playSummary,
+  playTimeOn,
   removePlay,
   savePlays,
   type PlayLog,
 } from '@/services/plays';
+import { rollWeight } from '@/services/rollStyle';
 import { usePlaysStore } from '@/stores/playsStore';
+import { game } from './helpers/fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -39,6 +42,34 @@ describe('play log (B3)', () => {
   it('an older date logged later does not move "last" back', () => {
     const log = addPlay(addPlay({}, '1', NOW), '1', NOW - 5 * DAY);
     expect(log['1']).toEqual({ count: 2, last: NOW, recent: [NOW, NOW - 5 * DAY] });
+  });
+
+  it('an older date logged later leaves the sort and the roll style as they were', () => {
+    const log = addPlay(addPlay({}, 'a', NOW - 2 * DAY), 'b', NOW - 5 * DAY);
+    const later = addPlay(log, 'a', NOW - 30 * DAY);
+    expect(byNotPlayedLately(['a', 'b'], (x) => x, later)).toEqual(['b', 'a']);
+    expect(daysSincePlayed(later, 'a', NOW)).toBe(2);
+    const weight = (plays: PlayLog) => rollWeight('unplayed', { plays, myRatings: new Map(), history: [], now: NOW })!(game('a'));
+    expect(weight(later)).toBe(weight(log));
+    // A game only played long ago gets that date.
+    expect(daysSincePlayed(addPlay({}, 'c', NOW - 30 * DAY), 'c', NOW)).toBe(30);
+  });
+
+  it('picks a time on the day asked for, never in the future', () => {
+    const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m, d, h, min).getTime();
+    const early = at(2026, 11, 7, 0, 20);
+    expect(playTimeOn(new Date(2026, 11, 7), early)).toBe(early);
+    expect(playTimeOn(new Date(2026, 11, 8), early)).toBe(early);
+    const yesterday = playTimeOn(new Date(2026, 11, 6), early);
+    expect(new Date(yesterday).toDateString()).toBe(new Date(2026, 11, 6).toDateString());
+    expect(daysBetween(yesterday, early)).toBe(1);
+    // The days the clocks change, in either half of the world.
+    for (const [m, d] of [[2, 8], [2, 29], [9, 4], [9, 25], [10, 1]]) {
+      const day = new Date(2026, m, d);
+      expect(new Date(playTimeOn(day, NOW)).toDateString()).toBe(day.toDateString());
+    }
+    // Two plays logged for one day are two plays.
+    expect(playTimeOn(new Date(2026, 11, 6), early + 5000)).not.toBe(yesterday);
   });
 
   it('undo takes back exactly that play', () => {
@@ -122,6 +153,34 @@ describe('plays store (B3)', () => {
     expect(usePlaysStore.getState().lastLogged).toBeNull();
     await Promise.resolve();
     expect(await loadPlays()).toEqual({});
+  });
+
+  it('undoing an earlier day puts back a full list of dates exactly', async () => {
+    await usePlaysStore.getState().loadPlays();
+    for (let i = 0; i < 12; i++) usePlaysStore.getState().logPlay('1', 'A', NOW - i * DAY);
+    const before = usePlaysStore.getState().plays;
+    for (const day of [NOW - 40 * DAY, NOW - 2.5 * DAY]) {
+      usePlaysStore.getState().logPlay('1', 'A', day);
+      expect(usePlaysStore.getState().plays['1']).toMatchObject({ count: 13, last: NOW });
+      usePlaysStore.getState().undoLastPlay();
+      expect(usePlaysStore.getState().plays).toEqual(before);
+    }
+    await Promise.resolve();
+    expect(await loadPlays()).toEqual(before);
+  });
+
+  it('moving a play to another day counts it once and offers Undo for the new day', () => {
+    const s = usePlaysStore.getState();
+    s.logPlay('1', 'A', NOW - 9 * DAY);
+    s.logPlay('1', 'A', NOW);
+    // The offer can time out while the day is being picked.
+    const play = usePlaysStore.getState().lastLogged!;
+    s.dismissUndo();
+    s.movePlay(play, NOW - 3 * DAY);
+    expect(usePlaysStore.getState().plays['1']).toEqual({ count: 2, last: NOW - 3 * DAY, recent: [NOW - 3 * DAY, NOW - 9 * DAY] });
+    expect(usePlaysStore.getState().lastLogged).toEqual({ ...play, at: NOW - 3 * DAY });
+    s.undoLastPlay();
+    expect(usePlaysStore.getState().plays['1']).toEqual({ count: 1, last: NOW - 9 * DAY, recent: [NOW - 9 * DAY] });
   });
 
   it('two taps in the same millisecond are two plays, and Undo takes back only the second', () => {

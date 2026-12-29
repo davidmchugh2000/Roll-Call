@@ -7,6 +7,7 @@ import { getPrices, parsePriceResponse } from '@/services/prices';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { usePlaysStore } from '@/stores/playsStore';
+import { playDateText } from '@/components/PlayDaySheet';
 import { game, thingItem } from './helpers/fixtures';
 import { rawPrices } from './helpers/pricesFixture';
 
@@ -141,6 +142,43 @@ describe('play log on the game page (B3)', () => {
     await act(async () => pressByText(tree, 'Undo'));
     expect(textOf(tree)).toContain('Played once · today');
     expect(textOf(tree)).not.toContain('Logged a play');
+  });
+
+  it('a play just logged can be moved to an earlier day, and undone from there', async () => {
+    const tree = await render();
+    await act(async () => pressByText(tree, 'Log a play'));
+    await act(async () => pressByText(tree, 'Change day'));
+    expect(textOf(tree)).toContain('When did you play Catan?');
+    await act(async () => pressByText(tree, 'Yesterday'));
+    expect(textOf(tree)).not.toContain('When did you play');
+    expect(textOf(tree)).toContain('Played once · yesterday');
+    expect(textOf(tree)).toMatch(/Logged a play of Catan on /);
+    await act(async () => pressByText(tree, 'Undo'));
+    expect(textOf(tree)).toContain('Not played yet');
+  });
+
+  it('"Add an earlier play" logs one on a day picked in the calendar, never a day to come', async () => {
+    const now = Date.now();
+    await act(async () => {
+      usePlaysStore.setState({ plays: { '13': { count: 1, last: now, recent: [now] } } });
+    });
+    const tree = await render();
+    await act(async () => pressByLabel(tree, 'Played once · today. Play history'));
+    await act(async () => pressByText(tree, 'Add an earlier play'));
+    const d = new Date(now);
+    const tomorrow = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+    const byDay = (day: Date) =>
+      tree.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel === playDateText(day.getTime()));
+    // Tomorrow is shown but can't be picked, unless it is next month.
+    for (const n of byDay(tomorrow)) expect(n.props.disabled).toBe(true);
+    expect(tree.root.findAll((n) => n.props.accessibilityLabel === 'Next month' && n.props.disabled === true).length).toBeGreaterThan(0);
+    await act(async () => pressByLabel(tree, 'Previous month'));
+    const past = new Date(d.getFullYear(), d.getMonth() - 1, 15);
+    await act(async () => byDay(past)[0].props.onPress());
+    const e = usePlaysStore.getState().plays['13'];
+    expect(e).toMatchObject({ count: 2, last: now });
+    expect(new Date(e.recent[1]).toDateString()).toBe(past.toDateString());
+    expect(textOf(tree)).toContain('Played twice · last today');
   });
 
   it('a double tap on "Log a play" logs one play', async () => {

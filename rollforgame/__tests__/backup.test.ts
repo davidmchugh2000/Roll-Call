@@ -265,6 +265,8 @@ describe('merging', () => {
     ['the same plays', range(1, 25), range(1, 25), 25],
     ['different plays on two phones', [1, 3, 5], [2, 4], 5],
     ['one shared play', [1, 3], [3, 4], 3],
+    ['earlier days added after the copy', [...range(10, 21), 3, 15.5], range(10, 21), 14],
+    ['earlier days added before the copy', [...range(10, 21), 3, ...range(30, 40)], [...range(10, 21), 3], 24],
   ])('counts every play once: %s', (_what, phone, copy, total) => {
     const merged = mergePlay(logOf(phone).x, logOf(copy).x);
     expect(merged.count).toBe(total);
