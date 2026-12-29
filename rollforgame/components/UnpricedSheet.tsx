@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { FlatList, Image, Modal, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { thumbUri } from '@/services/expansionThumbs';
-import { controlShape, readableColumn } from '@/components/Themed';
+import { controlShape } from '@/components/Themed';
 import { OwnPriceSheet } from '@/components/OwnPriceSheet';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { DiceIcon } from '@/components/DiceIcon';
@@ -38,7 +38,7 @@ export function UnpricedSheet({
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
-        <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', ...readableColumn }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <Text style={{ color: c.textPrimary, fontSize: 20, fontWeight: '700', flex: 1, paddingRight: 12 }} accessibilityRole="header">
             {n > 0 ? `${n} without a price` : pricing ? 'Checking prices…' : 'Every game has a price now.'}
           </Text>
@@ -47,7 +47,7 @@ export function UnpricedSheet({
           </TouchableOpacity>
         </View>
         {n > 0 && (
-          <Text style={{ color: c.textMuted, fontSize: 12, paddingHorizontal: 16, marginBottom: 12, ...readableColumn }}>
+          <Text style={{ color: c.textMuted, fontSize: 12, paddingHorizontal: 16, marginBottom: 12 }}>
             No store BoardGamePrices checks has these for sale in your region right now, often because they are out of print.
             Prices are checked again in a few hours.
           </Text>
@@ -55,7 +55,7 @@ export function UnpricedSheet({
         <FlatList
           data={games}
           keyExtractor={(g) => g.bggId}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, ...readableColumn }}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
           style={{ backgroundColor: c.background }}
           renderItem={({ item }) => {
             const uri = thumbUri(item.thumbnail);
