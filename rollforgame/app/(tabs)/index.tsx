@@ -1,5 +1,6 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
   Platform,
@@ -30,6 +31,7 @@ import {
   suggestExpansion,
 } from '@/services/rollFilter';
 import type { GameEntry, ComplexityLabel } from '@/types/bgg';
+import { useBringIntoView } from '@/hooks/useBringIntoView';
 import { useRollPool } from '@/hooks/useRollPool';
 import { RollResultCard } from '@/components/RollResultCard';
 import { useAppTheme } from '@/theme/useAppTheme';
@@ -59,6 +61,11 @@ function revealHaptic() {
   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 }
 
+/** The card appears below the button, where a screen reader wouldn't notice it. */
+function announceRolled(title: string) {
+  AccessibilityInfo.announceForAccessibility?.(`Rolled ${title}`);
+}
+
 export default function RollScreen() {
   const theme = useAppTheme();
   const c = theme.colors;
@@ -85,6 +92,8 @@ export default function RollScreen() {
   const toggleMechanism = useFilterStore((s) => s.toggleMechanism);
   const clearMechanismFilter = useFilterStore((s) => s.clearMechanismFilter);
   const resetFilters = useFilterStore((s) => s.resetFilters);
+  const clearFilters = useFilterStore((s) => s.clearFilters);
+  const hasFiltersToClear = useFilterStore((s) => s.hasFiltersToClear());
   const games = useCollectionStore((s) => s.games);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
   const friends = useFriendsStore((s) => s.friends);
@@ -139,7 +148,6 @@ export default function RollScreen() {
         setMechSearch('');
         setShowMechModal(false);
         setShowRoll3(false);
-        scrollToResult.current = false;
       }),
     [spin, reveal]
   );
@@ -154,8 +162,7 @@ export default function RollScreen() {
   // First run: 'started' after Go, 'syncing' once the sync is under way;
   // when it succeeds the screen rolls once by itself.
   const [setup, setSetup] = useState<'idle' | 'started' | 'syncing'>('idle');
-  const scrollRef = useRef<ScrollView>(null);
-  const scrollToResult = useRef(false);
+  const { bringIntoView, scrollProps, blockProps } = useBringIntoView(reduceMotion);
 
   // A new sync attempt brings the banner back if that one fails too.
   useEffect(() => {
@@ -195,6 +202,16 @@ export default function RollScreen() {
     setStartedOver(false);
   }, [poolKey]);
 
+  // Filters or who's playing changed so that the game on the card no longer
+  // fits: take it away. Only then: a sync, or a game edited or switched off,
+  // also changes the pool, but shouldn't pull the card from under a reader.
+  // `rolling` covers a change made while the dice were tumbling.
+  useEffect(() => {
+    if (rolling || !result || pool.some((g) => g.bggId === result.bggId)) return;
+    setResult(null);
+    setAddOn(null);
+  }, [playerCount, complexityLabels, minTime, maxTime, includeExpansions, mechanismFilter, meIsPlaying, playingFriends, rolling]);
+
   // Rolls a game not shown yet this session; veto passes on the one on screen.
   const handleRoll = useCallback(
     (veto = false) => {
@@ -214,6 +231,8 @@ export default function RollScreen() {
         rollingRef.current = false;
         setRolling(false);
         revealHaptic();
+        if (next.pick) announceRolled(next.pick.title);
+        bringIntoView();
       };
       if (reduceMotion) {
         reveal.setValue(1);
@@ -243,7 +262,7 @@ export default function RollScreen() {
         anim.current.start();
       });
     },
-    [pool, result, playerGames, reduceMotion, spin, reveal, weight, noteRoll]
+    [pool, result, playerGames, reduceMotion, spin, reveal, weight, noteRoll, bringIntoView]
   );
 
   // First run: follow the sync started from the inline setup, then land on a roll.
@@ -252,20 +271,9 @@ export default function RollScreen() {
     else if (setup === 'syncing' && fetchStatus === 'error') setSetup('idle');
     else if (setup === 'syncing' && fetchStatus === 'success') {
       setSetup('idle');
-      if (pool.length > 0) {
-        scrollToResult.current = true;
-        handleRoll();
-      }
+      if (pool.length > 0) handleRoll();
     }
   }, [setup, fetchStatus, pool.length, handleRoll]);
-
-  // Bring that first result into view once it lands.
-  useEffect(() => {
-    if (result && scrollToResult.current) {
-      scrollToResult.current = false;
-      scrollRef.current?.scrollToEnd?.({ animated: true });
-    }
-  }, [result]);
 
   const startSetup = useCallback(
     (username: string) => {
@@ -325,10 +333,13 @@ export default function RollScreen() {
     );
   }
 
+  // Nothing matches: the Roll button clears the filters instead, if any are set.
+  const offerClear = pool.length === 0 && hasAnyGames && hasFiltersToClear;
+
   return (
     <SafeAreaView className="flex-1 bg-background">
       <ScrollView
-        ref={scrollRef}
+        {...scrollProps}
         contentContainerStyle={{ flexGrow: 1 }}
         className="flex-1"
         keyboardShouldPersistTaps="handled"
@@ -585,7 +596,7 @@ export default function RollScreen() {
             </>
           )}
 
-          {/* Roll button: shows how many games match; softened when none do */}
+          {/* Roll button: shows how many games match; when none do, it is quieter and clears the filters */}
           <TouchableOpacity
             className="py-4 items-center mb-3"
             style={
@@ -593,16 +604,17 @@ export default function RollScreen() {
                 ? [{ backgroundColor: c.primary }, primaryButtonShape(theme)]
                 : [controlShape(theme), { backgroundColor: c.surface, borderColor: c.border }]
             }
-            onPress={() => handleRoll()}
-            disabled={rolling || pool.length === 0}
+            onPress={offerClear ? clearFilters : () => handleRoll()}
+            disabled={rolling || (pool.length === 0 && !offerClear)}
             activeOpacity={0.8}
             accessibilityRole="button"
             accessibilityLabel={
               pool.length > 0
                 ? `${result ? 'Roll again' : 'Roll'}, ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`
-                : hasAnyGames ? 'No matches. Loosen filters' : 'No games to roll yet'
+                : offerClear ? 'No matches. Clear filters' : 'No games to roll yet'
             }
-            accessibilityState={{ disabled: rolling || pool.length === 0, busy: rolling }}
+            accessibilityHint={offerClear ? "Keeps who's playing" : undefined}
+            accessibilityState={{ disabled: rolling || (pool.length === 0 && !offerClear), busy: rolling }}
           >
             {pool.length > 0 ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12 }}>
@@ -612,8 +624,8 @@ export default function RollScreen() {
                 </Text>
               </View>
             ) : (
-              <Text className="text-textSecondary text-base font-semibold">
-                {hasAnyGames ? 'No matches. Loosen filters' : 'No games to roll yet'}
+              <Text className={`${offerClear ? 'text-link' : 'text-textSecondary'} text-base font-semibold`}>
+                {offerClear ? 'No matches. Clear filters' : 'No games to roll yet'}
               </Text>
             )}
           </TouchableOpacity>
@@ -654,7 +666,10 @@ export default function RollScreen() {
               setAddOn(suggestExpansion(g, playerGames));
               reveal.setValue(1);
               noteRoll(g.bggId);
+              // Logging a play announces the game itself.
               if (opts?.played) logPlay(g.bggId, g.title);
+              else announceRolled(g.title);
+              bringIntoView();
             }}
           />
 
@@ -683,6 +698,7 @@ export default function RollScreen() {
           {/* Result card */}
           {result && !rolling && (
             <Animated.View
+              {...blockProps}
               style={{
                 opacity: reveal,
                 transform: [{ scale: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }) }],

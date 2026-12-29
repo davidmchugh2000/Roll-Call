@@ -38,6 +38,10 @@ type FilterStore = {
   toggleMechanism: (mech: string) => void;
   clearMechanismFilter: () => void;
   resetFilters: () => void;
+  /** Resets the filters but keeps who's playing. */
+  clearFilters: () => void;
+  /** True when a filter is set, not counting who's playing. */
+  hasFiltersToClear: () => boolean;
   hasActiveFilters: () => boolean;
 };
 
@@ -160,12 +164,20 @@ export const useFilterStore = create<FilterStore>()(
 
       resetFilters: () => set({ ...DEFAULT_STATE }),
 
+      clearFilters: () => {
+        const { meIsPlaying, playingFriends } = get();
+        set({ ...DEFAULT_STATE, meIsPlaying, playingFriends });
+      },
+
       hasActiveFilters: () => {
-        const { playerCount, complexityLabels, minTime, maxTime, includeExpansions, mechanismFilter, meIsPlaying, playingFriends } = get();
+        const { meIsPlaying, playingFriends, hasFiltersToClear } = get();
+        return !meIsPlaying || playingFriends.length > 0 || hasFiltersToClear();
+      },
+
+      hasFiltersToClear: () => {
+        const { playerCount, complexityLabels, minTime, maxTime, includeExpansions, mechanismFilter } = get();
         return (
           playerCount !== null ||
-          !meIsPlaying ||
-          playingFriends.length > 0 ||
           complexityLabels.length < ALL_COMPLEXITY.length ||
           minTime > 0 ||
           maxTime < MAX_TIME_ANY ||
