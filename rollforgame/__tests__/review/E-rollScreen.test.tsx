@@ -108,14 +108,16 @@ describe('E: Roll screen review', () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
       const { Animated } = jest.requireActual('react-native');
       const timing = jest.spyOn(Animated, 'timing');
+      // Only the dice: the other buttons also animate when they are switched off for the roll.
+      const diceSpins = () => timing.mock.calls.filter(([, config]) => (config as { duration?: number }).duration === 450).length;
       await render();
       const roll = pressable(tree!, (l) => l.startsWith('Roll · '));
       const onPress = roll.props.onPress; // same closure for both taps, as before a re-render
-      const before = timing.mock.calls.length;
       await act(() => {
         onPress();
       });
-      const oneTap = timing.mock.calls.length - before;
+      const oneTap = diceSpins();
+      expect(oneTap).toBe(1);
       timing.mockClear();
       await act(async () => {
         jest.advanceTimersByTime(2000);
@@ -126,7 +128,7 @@ describe('E: Roll screen review', () => {
         again();
         again();
       });
-      const spins = timing.mock.calls.length;
+      const spins = diceSpins();
       expect(spins).toBe(oneTap);
       await act(async () => {
         jest.advanceTimersByTime(2000);
@@ -134,7 +136,7 @@ describe('E: Roll screen review', () => {
       // and the button works again after it lands
       timing.mockClear();
       await act(() => pressable(tree!, (l) => l.startsWith('Roll again')).props.onPress());
-      expect(timing.mock.calls.length).toBeGreaterThan(0);
+      expect(diceSpins()).toBe(1);
       timing.mockRestore();
     } finally {
       jest.useRealTimers();

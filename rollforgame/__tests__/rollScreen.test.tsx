@@ -313,7 +313,7 @@ describe('Roll screen', () => {
         main().props.ref.current.scrollTo = scrollTo;
         const layout = (n: ReactTestInstance, y: number, height: number) =>
           act(() => n.props.onLayout({ nativeEvent: { layout: { x: 0, y, width: 320, height } } }));
-        const card = () => tree!.root.findAll((n) => typeof n.props.onLayout === 'function' && /Tap for details/.test(text(n)) && !/Complexity/.test(text(n)))[0];
+        const card = () => tree!.root.findAll((n) => typeof n.props.onLayout === 'function' && /Tap for details/.test(text(n)) && !/Change/.test(text(n)))[0];
         await layout(main(), 0, 500);
 
         await roll();
@@ -338,26 +338,61 @@ describe('Roll screen', () => {
       }
     });
 
-    it('takes the result away when a filter change rules it out', async () => {
+    const change = () => act(() => pressable(tree!, (l) => l === 'Change').props.onPress());
+
+    it('folds the filters into one line after a roll, and "Change" opens them with the result kept', async () => {
       await render();
+      expect(textOf(tree!)).toContain('Play Time');
+      await act(() => useFilterStore.getState().setMaxTime(90));
       await rollGame1();
-      await act(() => useFilterStore.getState().setPlayerCount(4));
+      expect(textOf(tree!)).toContain('3 players · up to 90 min · any weight');
+      expect(textOf(tree!)).not.toContain('Play Time');
+      expect(textOf(tree!)).toContain('2–4 players');
+
+      await change();
+      expect(textOf(tree!)).toContain('Play Time');
+      expect(textOf(tree!)).not.toContain('any weight');
       expect(shown()).toEqual(['Game 1']);
-      await act(() => useFilterStore.getState().setPlayerCount(6));
-      expect(shown()).toEqual([]);
-      expect(textOf(tree!)).toContain('No matches. Clear filters');
+
+      // The next roll folds them again.
+      await roll();
+      expect(textOf(tree!)).not.toContain('Play Time');
     });
 
-    it("takes a friend's game away when that friend stops playing", async () => {
-      useCollectionStore.setState({ games: [game('5', { minPlayers: 1, maxPlayers: 1 })] });
+    it('keeps the result when a filter rules it out, with the right count, until the next roll', async () => {
+      await render();
+      await rollGame1();
+      await change();
+      await act(() => useFilterStore.getState().setPlayerCount(1));
+      expect(shown()).toEqual(['Game 1']);
+      expect(textOf(tree!)).toContain('Roll again · 1 game');
+      // The one match is another game, so there is something else to roll.
+      expect(textOf(tree!)).toContain('Not this one');
+      await act(() => useFilterStore.getState().setPlayerCount(6));
+      expect(textOf(tree!)).toContain('No matches. Clear filters');
+      expect(shown()).toEqual(['Game 1']);
+      await act(() => useFilterStore.getState().setPlayerCount(1));
+      await roll();
+      expect(shown()).toEqual(['Game 2']);
+      expect(textOf(tree!)).toContain('1 player · any length');
+      expect(textOf(tree!)).not.toContain('Not this one');
+    });
+
+    it("offers no game of a friend who stopped playing in the next roll", async () => {
+      useCollectionStore.setState({ games: [game('2', { minPlayers: 1, maxPlayers: 1 })] });
       useFriendsStore.setState({
         friends: [{ username: 'bob', lastUpdated: null, fetchStatus: 'idle', games: [game('1', { source: 'friend', friendUsername: 'bob' })] }],
       });
       await render();
       await act(() => pressable(tree!, (l) => l === 'bob').props.onPress());
       await rollGame1();
+      expect(textOf(tree!)).toContain('You and bob · 3 players');
+      await change();
+      await act(() => useFilterStore.getState().setPlayerCount(null));
       await act(() => pressable(tree!, (l) => l === 'bob').props.onPress());
-      expect(shown()).toEqual([]);
+      expect(textOf(tree!)).toContain('Roll again · 1 game');
+      await roll();
+      expect(shown()).toEqual(['Game 2']);
     });
 
     it('keeps the result when a sync or logging a play changes things', async () => {

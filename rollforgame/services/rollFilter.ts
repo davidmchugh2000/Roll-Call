@@ -305,10 +305,10 @@ export function playerCountFit(game: GameEntry, count: number | null): PlayerCou
   return 'poor';
 }
 
-/** "Best at 4", "OK at 4" or "Not great at 4". */
+/** "Best with 4", "OK with 4" or "Not great with 4". */
 export function playerCountFitLabel(fit: PlayerCountFit, count: number): string {
   const prefix = fit === 'best' ? 'Best' : fit === 'ok' ? 'OK' : 'Not great';
-  return `${prefix} at ${count}`;
+  return `${prefix} with ${count}`;
 }
 
 /** The Players chips: Any, 1 to 7, and the last one meaning that many or more. */
