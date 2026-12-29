@@ -104,7 +104,8 @@ export function parseThings(xml: string): BGGThingItem[] {
     const links: BGGLink[] = (item.link ?? []).map((l: any): BGGLink => ({
       type: String(l._type ?? ''),
       id: String(l._id ?? ''),
-      value: String(l._value ?? ''),
+      // Mechanic and base-game names are shown as they are, so decode here.
+      value: decodeHtml(String(l._value ?? '')),
       inbound: l._inbound === 'true',
     }));
 
