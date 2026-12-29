@@ -19,10 +19,11 @@ import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { complexityLabel } from '@/services/xmlParser';
+import { complexityLabel, ownRating } from '@/services/xmlParser';
 import { formatPlayers } from '@/services/catalogDetails';
+import { ownedBaseIds } from '@/services/expansions';
 import { thumbUri } from '@/services/expansionThumbs';
-import { buildGameIndex, searchGames } from '@/services/search';
+import { buildGameIndex, searchGames, sortTitle } from '@/services/search';
 import { byNotPlayedLately, daysAgoText, daysBetween, type PlayLog } from '@/services/plays';
 import { effectiveWeight } from '@/services/rollFilter';
 import { usePlaysStore } from '@/stores/playsStore';
@@ -38,15 +39,16 @@ import { DiceIcon } from '@/components/DiceIcon';
 
 const UNKNOWN_WEIGHT_LAST = 99;
 
-type SortKey = 'name' | 'complexity' | 'players' | 'time' | 'played';
-const SORT_KEYS: SortKey[] = ['name', 'complexity', 'players', 'time', 'played'];
-const SORT_LABELS: Record<SortKey, string> = { name: 'A–Z', complexity: 'Complexity', players: 'Players', time: 'Time', played: 'Not played' };
+type SortKey = 'name' | 'complexity' | 'players' | 'time' | 'played' | 'rated';
+const SORT_KEYS: SortKey[] = ['name', 'complexity', 'players', 'time', 'played', 'rated'];
+const SORT_LABELS: Record<SortKey, string> = { name: 'A–Z', complexity: 'Complexity', players: 'Players', time: 'Time', played: 'Not played lately', rated: 'My rating' };
 const SORT_SPOKEN: Record<SortKey, string> = {
   name: 'name',
   complexity: 'weight',
   players: 'players',
   time: 'play time',
   played: 'not played lately',
+  rated: 'your rating',
 };
 
 /** "never played" / "played 12 days ago", shown on rows while sorting by "Not played lately". */
@@ -54,6 +56,8 @@ function playedNote(plays: PlayLog, id: string, now: number): string {
   const last = plays[id]?.last;
   return last ? `played ${daysAgoText(daysBetween(last, now))}` : 'never played';
 }
+
+const byTitle = (a: GameEntry, b: GameEntry) => sortTitle(a.title).localeCompare(sortTitle(b.title));
 
 export default function CollectionScreen() {
   const theme = useAppTheme();
@@ -77,21 +81,24 @@ export default function CollectionScreen() {
   const searchIndex = useMemo(() => buildGameIndex(games), [games]);
 
   const grouped = useMemo(() => {
-    const baseGames = searchGames(games, search, searchIndex).filter((g) => !g.isExpansion);
+    const matched = new Set(searchGames(games, search, searchIndex).map((g) => g.bggId));
+    const baseOf = ownedBaseIds(games);
     const expansionMap = new Map<string, GameEntry[]>();
 
-    games
-      .filter((g) => g.isExpansion && g.parentGameId)
-      .forEach((exp) => {
-        const pid = exp.parentGameId!;
-        if (!expansionMap.has(pid)) expansionMap.set(pid, []);
-        expansionMap.get(pid)!.push(exp);
-      });
+    games.forEach((exp) => {
+      const pid = baseOf.get(exp.bggId);
+      // A game found only through its expansions shows just the ones that match.
+      if (!pid || !(matched.has(pid) || matched.has(exp.bggId))) return;
+      if (!expansionMap.has(pid)) expansionMap.set(pid, []);
+      expansionMap.get(pid)!.push(exp);
+    });
+    const baseGames = games.filter((g) => !g.isExpansion && (matched.has(g.bggId) || expansionMap.has(g.bggId)));
 
-    const sorted = [...baseGames].sort((a, b) => {
+    // In title order first; the sorts below keep it among equals.
+    const sorted = [...baseGames].sort(byTitle).sort((a, b) => {
       switch (sortKey) {
         case 'name':
-          return a.title.localeCompare(b.title);
+          return 0;
         case 'complexity':
           // By weight (your own rating first), lightest first; unknown weights last.
           return (
@@ -104,8 +111,11 @@ export default function CollectionScreen() {
         case 'time':
           return (a.maxPlaytime || 999) - (b.maxPlaytime || 999);
         case 'played':
-          // A–Z here; byNotPlayedLately below keeps it among equals.
-          return a.title.localeCompare(b.title);
+          // byNotPlayedLately below does this one.
+          return 0;
+        case 'rated':
+          // Highest first; games you haven't rated last.
+          return (b.userRating ?? 0) - (a.userRating ?? 0);
         default:
           return 0;
       }
@@ -115,8 +125,19 @@ export default function CollectionScreen() {
     return ordered.map((base) => ({
       base,
       expansions: expansionMap.get(base.bggId) ?? [],
+      foundByExpansion: !matched.has(base.bggId),
     }));
   }, [games, search, searchIndex, sortKey, plays, gamePrefs]);
+
+  // Expansions whose base game isn't in the collection, listed at the end.
+  const otherExpansions = useMemo(() => {
+    const baseOf = ownedBaseIds(games);
+    const others = games.filter((g) => g.isExpansion && !baseOf.has(g.bggId));
+    if (others.length === 0) return others;
+    const matched = new Set(searchGames(games, search, searchIndex).map((g) => g.bggId));
+    return others.filter((g) => matched.has(g.bggId)).sort(byTitle);
+  }, [games, search, searchIndex]);
+  const hasRatings = useMemo(() => games.some((g) => !g.isExpansion && !!g.userRating), [games]);
 
   // Pull to refresh: the spinner shows for a pull, not for background syncs.
   const [pulling, setPulling] = useState(false);
@@ -132,10 +153,12 @@ export default function CollectionScreen() {
 
   const ownedCount = games.filter((g) => !g.isExpansion).length;
   const enabledCount = games.filter((g) => !g.isExpansion && g.enabled).length;
-  // With a search, "Enable all" acts on the games shown (and their expansions).
+  // With a search, "Enable all" acts on the games found (and their expansions).
+  // A base game shown only because an expansion matched is left alone.
   const searching = search.trim().length > 0;
-  const shownCount = grouped.length;
-  const shownAllOn = grouped.length > 0 && grouped.every((g) => g.base.enabled);
+  const found = [...grouped.flatMap((g) => (g.foundByExpansion ? g.expansions : [g.base])), ...otherExpansions];
+  const shownCount = found.length;
+  const shownAllOn = shownCount > 0 && found.every((g) => g.enabled);
 
   return (
     <SafeAreaView className="flex-1 bg-background">
@@ -188,7 +211,7 @@ export default function CollectionScreen() {
 
         {/* Sort buttons */}
         <View className="flex-row flex-wrap mb-3" style={{ gap: 6 }}>
-          {SORT_KEYS.map((key) => (
+          {SORT_KEYS.filter((key) => key !== 'rated' || hasRatings).map((key) => (
             <Chip
               key={key}
               role="radio"
@@ -212,7 +235,10 @@ export default function CollectionScreen() {
               searching
                 ? setEnabledForAll(
                     !shownAllOn,
-                    grouped.flatMap((g) => [g.base.bggId, ...g.expansions.map((e) => e.bggId)])
+                    [
+                      ...found.map((g) => g.bggId),
+                      ...grouped.flatMap((g) => g.expansions.map((e) => e.bggId)),
+                    ]
                   )
                 : setEnabledForAll(enabledCount < ownedCount)
             }
@@ -240,7 +266,7 @@ export default function CollectionScreen() {
           ) : undefined
         }
         ListEmptyComponent={
-          fetchStatus === 'loading' ? null : !bggUsername ? (
+          fetchStatus === 'loading' || otherExpansions.length > 0 ? null : !bggUsername ? (
             <EmptyState
               icon="person-circle-outline"
               message="Add your BGG username in Settings to load your collection."
@@ -260,6 +286,25 @@ export default function CollectionScreen() {
             />
           )
         }
+        ListFooterComponent={
+          otherExpansions.length > 0 ? (
+            <View className="mt-3">
+              <Text className="text-textMuted text-xs mb-2" accessibilityRole="header">
+                Other expansions
+              </Text>
+              {otherExpansions.map((exp) => (
+                <GameRow
+                  key={exp.bggId}
+                  game={exp}
+                  pref={gamePrefs[exp.bggId]}
+                  onToggle={toggleGame}
+                  onPress={() => router.push(`/game/${exp.bggId}`)}
+                  isExpansion
+                />
+              ))}
+            </View>
+          ) : null
+        }
         renderItem={({ item }) => (
           <GameGroup
             base={item.base}
@@ -267,7 +312,14 @@ export default function CollectionScreen() {
             onToggle={toggleGame}
             onPress={(id) => router.push(`/game/${id}`)}
             getGamePref={(id) => gamePrefs[id]}
-            note={sortKey === 'played' ? playedNote(plays, item.base.bggId, Date.now()) : undefined}
+            startOpen={item.foundByExpansion}
+            note={
+              sortKey === 'played'
+                ? playedNote(plays, item.base.bggId, Date.now())
+                : sortKey === 'rated' && item.base.userRating
+                  ? `you: ${ownRating(item.base.userRating)}`
+                  : undefined
+            }
           />
         )}
       />
@@ -492,6 +544,7 @@ function GameGroup({
   onToggle,
   onPress,
   getGamePref,
+  startOpen = false,
   note,
 }: {
   base: GameEntry;
@@ -499,9 +552,12 @@ function GameGroup({
   onToggle: (id: string) => void;
   onPress: (id: string) => void;
   getGamePref: (id: string) => GamePref | undefined;
+  /** Show the expansions until the person closes them (a search found one). */
+  startOpen?: boolean;
   note?: string;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [opened, setOpened] = useState<boolean | null>(null);
+  const expanded = opened ?? startOpen;
 
   return (
     <View className="mb-2">
@@ -510,7 +566,7 @@ function GameGroup({
         pref={getGamePref(base.bggId)}
         onToggle={onToggle}
         onPress={() => onPress(base.bggId)}
-        onExpandPress={expansions.length > 0 ? () => setExpanded((v) => !v) : undefined}
+        onExpandPress={expansions.length > 0 ? () => setOpened(!expanded) : undefined}
         expansionCount={expansions.length}
         expansionsOpen={expanded}
         note={note}

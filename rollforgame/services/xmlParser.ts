@@ -107,6 +107,11 @@ export function formatRating(rating: number | undefined): string | null {
   return rating !== undefined && Number.isFinite(rating) && rating >= 1 && rating <= 10 ? rating.toFixed(1) : null;
 }
 
+/** Your own BGG rating for display, whole numbers plain: 8 -> "8", 7.5 -> "7.5". */
+export function ownRating(rating: number): string {
+  return String(Math.round(rating * 10) / 10);
+}
+
 export function parseThings(xml: string): BGGThingItem[] {
   const parsed = parser.parse(xml);
   const items = parsed?.items?.item;

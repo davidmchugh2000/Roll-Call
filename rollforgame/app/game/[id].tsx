@@ -11,7 +11,7 @@ import {
   playerCountSummary,
   type CatalogDetails,
 } from '@/services/catalogDetails';
-import { formatRating } from '@/services/xmlParser';
+import { formatRating, ownRating } from '@/services/xmlParser';
 import { bggGameUrl } from '@/services/share';
 import { Toggle } from '@/components/Toggle';
 import { formatAge } from '@/services/deviceCache';
@@ -252,6 +252,7 @@ export default function GameScreen() {
           <View className="flex-row flex-wrap items-center mb-4" style={{ gap: 8 }}>
             {year !== 0 && <Text className="text-textMuted text-sm">{year < 0 ? `${-year} BC` : year}</Text>}
             {rating && <RatingPill key={id} rating={rating} count={ratingCount} />}
+            {!!owned?.userRating && <Pill text={`You: ${ownRating(owned.userRating)}`} label={`You rated it ${ownRating(owned.userRating)} out of 10 on BoardGameGeek`} />}
             {indexed && <Pill text={`BGG rank #${indexed.rank.toLocaleString()}`} />}
             {isExpansion && <Pill text="Expansion" />}
             {isCustom && <Pill text="Custom game" />}

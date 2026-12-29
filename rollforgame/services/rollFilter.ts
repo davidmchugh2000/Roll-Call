@@ -144,13 +144,13 @@ export type CollectionFilterOptions = RollFilterOptions & {
   mechanismFilter?: string[];
 };
 
-/** Finds an expansion's parent: by parentGameId, else by a base game listing it in expansionIds. */
+/** Finds an expansion's parent: by parentGameId when that game is there, else by a base game listing it in expansionIds. */
 export function findParent(
   game: GameEntry,
   byId: Map<string, GameEntry>,
   parentOf: Map<string, GameEntry>
 ): GameEntry | undefined {
-  return game.parentGameId ? byId.get(game.parentGameId) : parentOf.get(game.bggId);
+  return (game.parentGameId ? byId.get(game.parentGameId) : undefined) ?? parentOf.get(game.bggId);
 }
 
 /**

@@ -270,6 +270,7 @@ export function mergeCollectionWithDetails(
   existingEntries?: Map<string, GameEntry>
 ): GameEntry[] {
   const thingMap = new Map(thingItems.map((t) => [t.id, t]));
+  const ownedIds = new Set(collectionItems.map((c) => c.objectid));
 
   return collectionItems.map((col): GameEntry => {
     const thing = thingMap.get(col.objectid);
@@ -302,9 +303,9 @@ export function mergeCollectionWithDetails(
       thing?.averageweight || col.averageweight || '0'
     );
 
-    const parentLink = thing?.links.find(
-      (l) => l.type === 'boardgameexpansion' && l.inbound
-    );
+    // An expansion can fit several games: use one that is in this collection, else the first.
+    const parentLinks = thing?.links.filter((l) => l.type === 'boardgameexpansion' && l.inbound) ?? [];
+    const parentLink = parentLinks.find((l) => ownedIds.has(l.id)) ?? parentLinks[0];
     const expansionLinks = thing?.links
       .filter((l) => l.type === 'boardgameexpansion' && !l.inbound)
       .map((l) => l.id) ?? [];
