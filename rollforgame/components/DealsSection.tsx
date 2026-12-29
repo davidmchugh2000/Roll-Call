@@ -67,6 +67,8 @@ function open(url: string) {
   Linking.openURL(url).catch(() => undefined);
 }
 
+const LOGO_BACKING = '#26272E';
+
 /**
  * Cheapest offers for a game from BoardGamePrices.com, with their attribution.
  * With the game's `name`, its other editions (deluxe, anniversary...) show as
@@ -227,9 +229,9 @@ export function DealsSection({ bggId, name, offerOwnPrice = false }: { bggId: st
             onPress={() => open(state.info.siteUrl)}
             accessibilityRole="link"
             accessibilityLabel={`Prices from ${state.info.sitename}`}
-            // Their logo is made for light backgrounds.
+            // Their logo is white lettering, so it sits on a dark patch in every theme.
             className="rounded-lg px-2 py-1"
-            style={{ backgroundColor: state.info.logo && !isSvgUrl(state.info.logo) && !logoFailed ? theme.colors.knob : theme.colors.surfaceAlt }}
+            style={{ backgroundColor: state.info.logo && !isSvgUrl(state.info.logo) && !logoFailed ? LOGO_BACKING : theme.colors.surfaceAlt }}
           >
             {state.info.logo && !isSvgUrl(state.info.logo) && !logoFailed ? (
               <Image

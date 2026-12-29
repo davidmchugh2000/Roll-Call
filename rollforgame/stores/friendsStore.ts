@@ -15,8 +15,9 @@ import {
   getFriendCollectionAge,
   clearFriendCollection,
   saveRemovedFriendGames,
-  loadRemovedFriendGames,
+  readRemovedFriendGames,
   isStorageFullError,
+  type RemovedFriendGames,
 } from '@/services/cache';
 import { logFailure, parseSaved } from '@/services/safeStorage';
 import { checkSyncAnswer } from '@/services/collectionMerge';
@@ -36,9 +37,18 @@ type FriendEntry = {
   notSaved?: boolean;
 };
 
+/** One change to the removed friend games, applied on top of what is saved. */
+type RemovedEdit = (removed: RemovedFriendGames) => RemovedFriendGames;
+
 type FriendsStore = {
   friends: FriendEntry[];
   removedFriendGames: Record<string, GameEntry[]>;
+  /**
+   * True once the saved removed games were read. Until then nothing is written
+   * over them; changes wait in unsavedRemoved.
+   */
+  removedLoaded: boolean;
+  unsavedRemoved: RemovedEdit[];
   addFriend: (username: string) => Promise<void>;
   removeFriend: (username: string) => Promise<void>;
   toggleFriendGame: (username: string, bggId: string) => Promise<void>;
@@ -100,15 +110,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const useFriendsStore = create<FriendsStore>((set, get) => ({
   friends: [],
   removedFriendGames: {},
+  removedLoaded: false,
+  unsavedRemoved: [],
 
   loadFriends: async () => {
     const epoch = dataEpoch();
-    const [saved, removedFriendGames] = await Promise.all([readFriendsList(), loadRemovedFriendGames()]);
-    if (!saved) {
-      // Deleted while loading: don't bring the old data back.
-      if (isCurrentEpoch(epoch)) set({ removedFriendGames });
-      return;
-    }
+    const [saved] = await Promise.all([readFriendsList(), readRemovedList()]);
+    if (!saved) return;
 
     // Each friend loads on its own: one friend's damaged games must not empty
     // the whole list (review M7). A failed friend shows with no games and an
@@ -132,7 +140,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
 
     // Deleted while loading: don't bring the old friends back.
     if (!isCurrentEpoch(epoch)) return;
-    set({ friends, removedFriendGames });
+    set({ friends });
   },
 
   addFriend: async (username) => {
@@ -170,48 +178,47 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     // Their removed-games list goes too, so adding them again later starts
     // from their whole BGG collection (review L5). Any spelling of the name.
     const lower = username.trim().toLowerCase();
-    const removedFriendGames = Object.fromEntries(
-      Object.entries(get().removedFriendGames).filter(([name]) => name.trim().toLowerCase() !== lower)
-    );
-    const hadRemoved = Object.keys(removedFriendGames).length !== Object.keys(get().removedFriendGames).length;
-    set({ friends, removedFriendGames });
+    const hadRemoved = Object.keys(get().removedFriendGames).some((name) => name.trim().toLowerCase() === lower);
+    set({ friends });
+    // An unread list may hold some of theirs too.
+    const saveRemoved =
+      hadRemoved || !get().removedLoaded
+        ? removedSaver((removed) =>
+            Object.fromEntries(Object.entries(removed).filter(([name]) => name.trim().toLowerCase() !== lower))
+          )
+        : null;
     useFilterStore.getState().keepOnlyFriends(friends.map((f) => f.username));
     await persistFriendsList(friends);
     // Don't leave a removed friend's games taking up storage.
     await logFailure(`Clearing ${username}'s games`, async () => {
       await clearFriendCollection(username);
-      if (hadRemoved) await saveRemovedFriendGames(removedFriendGames);
+      await saveRemoved?.();
     });
   },
 
   removeFriendGame: async (username, bggId) => {
     const friend = get().friends.find((f) => f.username === username);
     const game = friend?.games.find((g) => g.bggId === bggId);
-    const prevRemoved = get().removedFriendGames[username] ?? [];
-    const removedFriendGames = {
-      ...get().removedFriendGames,
-      [username]: game ? [...prevRemoved.filter((g) => g.bggId !== bggId), game] : prevRemoved,
-    };
     const friends = get().friends.map((f) => {
       if (f.username !== username) return f;
       return { ...f, games: f.games.filter((g) => g.bggId !== bggId) };
     });
-    set({ friends, removedFriendGames });
+    set({ friends });
+    const saveRemoved = removedSaver((removed) => {
+      const prev = removed[username] ?? [];
+      return { ...removed, [username]: game ? [...prev.filter((g) => g.bggId !== bggId), game] : prev };
+    });
     const updated = friends.find((f) => f.username === username);
     await logFailure('Saving a removed friend game', () =>
       Promise.all([
         updated ? saveFriendCollection(username, updated.games, 'keep') : Promise.resolve(),
-        saveRemovedFriendGames(removedFriendGames),
+        saveRemoved(),
       ])
     );
   },
 
   restoreFriendGame: async (username, bggId) => {
     const removed = get().removedFriendGames[username] ?? [];
-    const removedFriendGames = {
-      ...get().removedFriendGames,
-      [username]: removed.filter((g) => g.bggId !== bggId),
-    };
     // Put the saved copy straight back instead of re-syncing, so restoring
     // works offline and can't fail. The next sync refreshes its details.
     const game = removed.find((g) => g.bggId === bggId);
@@ -219,11 +226,15 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
       if (f.username !== username || !game || f.games.some((g) => g.bggId === bggId)) return f;
       return { ...f, games: [...f.games, { ...game, enabled: true }] };
     });
-    set({ friends, removedFriendGames });
+    set({ friends });
+    const saveRemoved = removedSaver((all) => ({
+      ...all,
+      [username]: (all[username] ?? []).filter((g) => g.bggId !== bggId),
+    }));
     const friend = friends.find((f) => f.username === username);
     await logFailure('Saving a restored friend game', () =>
       Promise.all([
-        saveRemovedFriendGames(removedFriendGames),
+        saveRemoved(),
         friend ? saveFriendCollection(username, friend.games, 'keep') : Promise.resolve(),
       ])
     );
@@ -329,6 +340,49 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   },
 }));
 
+/**
+ * Reads the saved removed games and puts this run's changes on top. After a
+ * failed read, what is in memory stays and nothing is written over the list.
+ */
+async function readRemovedList(): Promise<void> {
+  const { setState: set, getState: get } = useFriendsStore;
+  const epoch = dataEpoch();
+  const saved = await readRemovedFriendGames();
+  // Deleted while reading: don't bring the old data back.
+  if (!isCurrentEpoch(epoch) || !saved.complete) return;
+  // Read before: memory is newer.
+  if (get().removedLoaded) return;
+  const waiting = get().unsavedRemoved;
+  const removed = waiting.reduce((list, edit) => edit(list), saved.removed);
+  // Games removed earlier leave the screen now too.
+  const friends = get().friends.map((f) => {
+    const gone = new Set((removed[f.username] ?? []).map((g) => g.bggId));
+    return gone.size ? { ...f, games: f.games.filter((g) => !gone.has(g.bggId)) } : f;
+  });
+  set({ friends, removedFriendGames: removed, removedLoaded: true, unsavedRemoved: [] });
+  if (waiting.length) await logFailure('Saving removed friend games', () => saveRemovedFriendGames(removed));
+}
+
+/**
+ * Makes one change to the removed friend games and returns the step that
+ * saves it. If the saved list was never read, the change is kept and the list
+ * read first; if it still can't be read, nothing is written over it.
+ */
+function removedSaver(edit: RemovedEdit): () => Promise<void> {
+  const { setState: set, getState: get } = useFriendsStore;
+  const unread = !get().removedLoaded;
+  set({
+    removedFriendGames: edit(get().removedFriendGames),
+    ...(unread && { unsavedRemoved: [...get().unsavedRemoved, edit] }),
+  });
+  const removed = get().removedFriendGames;
+  return async () => {
+    if (!unread) return saveRemovedFriendGames(removed);
+    await readRemovedList();
+    if (!get().removedLoaded) console.warn("[storage] Not saving removed friend games: the saved ones couldn't be read.");
+  };
+}
+
 // A friend's download (syncFriend checks staleness and the per-friend guard first).
 /** Downloads one friend's games; after "Delete all my data" (a new epoch) it neither saves nor shows anything. */
 async function downloadFriend(username: string, epoch: number): Promise<void> {
@@ -366,6 +420,8 @@ async function downloadFriend(username: string, epoch: number): Promise<void> {
 
     // Read the user's changes now, after the network calls, so games removed
     // or toggled during the sync are kept.
+    if (!get().removedLoaded) await readRemovedList();
+    if (!isCurrentEpoch(epoch)) return;
     const current = get().friends.find((f) => f.username === username);
     if (!current) return; // friend was removed while syncing
     const enabledNow = new Map(current.games.map((g) => [g.bggId, g.enabled]));

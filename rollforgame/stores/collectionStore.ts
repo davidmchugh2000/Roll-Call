@@ -16,7 +16,7 @@ import {
   isCollectionStale,
   getCollectionAge,
   saveEnabledStates,
-  loadEnabledStates,
+  readEnabledStates,
   saveBlacklist,
   saveBlacklistInfo,
   saveGamePrefs,
@@ -74,6 +74,11 @@ type CollectionStore = {
    */
   choicesLoaded: boolean;
   unsavedChoices: ChoiceEdit[];
+  /**
+   * Set when reading the saved on/off switches failed: nothing is written over
+   * them until they are read, and this holds the switches changed meanwhile.
+   */
+  unsavedToggles: Record<string, boolean> | null;
   fetchStatus: 'idle' | 'loading' | 'success' | 'error' | 'queued';
   errorMessage: string | null;
   /** The last sync failed because BGG has no such username. */
@@ -207,10 +212,14 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
         set(storageError ? { fetchStatus: 'error', errorMessage: storageError } : { fetchStatus: 'success' });
         return;
       }
-      const loadedStates = await loadEnabledStates();
+      const switches = await readEnabledStates();
       if (!current()) return;
-      const { blacklistedIds, removedIds, manualAdds } = get();
-      const enabledStates = { ...loadedStates, ...enabledStatesOf(get().games) };
+      const { blacklistedIds, removedIds, manualAdds, unsavedToggles } = get();
+      // Switches that weren't read show their defaults on screen: only the
+      // ones changed since go on top of what has been read now.
+      const onTop = switches.complete && unsavedToggles ? unsavedToggles : enabledStatesOf(get().games);
+      const enabledStates = { ...switches.states, ...onTop };
+      if (switches.complete) adoptToggles();
       const games = buildCollection(synced, { enabledStates, blacklistedIds, removedIds, manualAdds });
       syncGeneration++;
       set({ removedGames: copiesOf(synced, removedIds) });
@@ -260,6 +269,38 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       ok = true;
     });
     return ok;
+  }
+
+  /** The saved switches are read and on screen: saves the ones changed while they weren't. */
+  function adoptToggles(): void {
+    const waiting = get().unsavedToggles;
+    if (!waiting) return;
+    set({ unsavedToggles: null });
+    if (Object.keys(waiting).length) void logFailure('Saving game toggles', () => saveEnabledStates(waiting));
+  }
+
+  /**
+   * Call right after changing switches on screen (`changed`); returns the
+   * step that saves them. If reading the saved switches failed, they are read
+   * first and put on screen under the changes; if they still can't be, nothing
+   * is written and the changes are kept for the next try.
+   */
+  function togglesSaver(games: GameEntry[], changed: Record<string, boolean>): () => Promise<void> {
+    const unread = get().unsavedToggles;
+    if (unread) set({ unsavedToggles: { ...unread, ...changed } });
+    return async () => {
+      if (!unread) return saveEnabledStates(enabledStatesOf(games));
+      if (!get().unsavedToggles) return; // read and saved meanwhile
+      const epoch = dataEpoch();
+      const { states, complete } = await readEnabledStates();
+      const waiting = get().unsavedToggles;
+      if (!isCurrentEpoch(epoch) || !waiting) return;
+      if (!complete) throw new Error('the saved on/off switches could not be read, so they were not written over');
+      const all = { ...states, ...waiting };
+      const onScreen = get().games.map((g) => ({ ...g, enabled: all[g.bggId] ?? g.enabled }));
+      set({ games: onScreen, unsavedToggles: null });
+      await saveEnabledStates({ ...waiting, ...enabledStatesOf(onScreen) });
+    };
   }
 
   /** Takes over the preferences and exclusions just read, with the changes made meanwhile on top. */
@@ -313,6 +354,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
     overlaysFor: null,
     choicesLoaded: false,
     unsavedChoices: [],
+    unsavedToggles: null,
     fetchStatus: 'idle',
     errorMessage: null,
     noSuchUser: false,
@@ -334,10 +376,10 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       await handover;
       // With no username ('') there is no BGG collection, but hand-added and
       // custom games still load (review M4).
-      const [cached, enabledStates, choices, overlays, age] =
+      const [cached, switches, choices, overlays, age] =
         await Promise.all([
           username ? loadCollection(username) : null,
-          loadEnabledStates(),
+          readEnabledStates(),
           loadGameChoices(),
           // Hand-added and removed games are kept per username (review M2).
           loadOverlays(username),
@@ -358,7 +400,10 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       set({ blacklistedIds, blacklistedGames, gamePrefs, manualAdds, removedIds, removedGames: copiesOf(cached ?? [], removedIds) });
       if (sameUser && !changedMeanwhile && overlays.complete) set({ overlaysFor: scope });
       if (generation !== syncGeneration || get().activeUser !== username) return;
+      const enabledStates = { ...switches.states, ...get().unsavedToggles };
       const games = buildCollection(cached ?? [], { enabledStates, blacklistedIds, removedIds, manualAdds });
+      if (switches.complete) adoptToggles();
+      else set({ unsavedToggles: get().unsavedToggles ?? {} });
       set({ games, lastUpdated: age != null ? Date.now() - age : null });
     },
 
@@ -393,19 +438,21 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
         g.bggId === bggId ? { ...g, enabled: !g.enabled } : g
       );
       set({ games });
+      const changed = games.filter((g) => g.bggId === bggId);
 
-      await logFailure('Saving a game toggle', () => saveEnabledStates(enabledStatesOf(games)));
+      await logFailure('Saving a game toggle', togglesSaver(games, enabledStatesOf(changed)));
     },
 
     blacklistGame: async (bggId) => {
       const game = get().games.find((g) => g.bggId === bggId);
       const games = get().games.filter((g) => g.bggId !== bggId);
       set({ games });
+      const saveToggles = togglesSaver(games, {});
       await changeChoices('Saving an excluded game', (c) => ({
         blacklistedIds: [...c.blacklistedIds.filter((id) => id !== bggId), bggId],
         blacklistedGames: game ? { ...c.blacklistedGames, [bggId]: game } : c.blacklistedGames,
       }));
-      await logFailure('Saving game toggles', () => saveEnabledStates(enabledStatesOf(games)));
+      await logFailure('Saving game toggles', saveToggles);
     },
 
     unblacklistGame: async (bggId) => {
@@ -419,6 +466,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const keepAsAdd = gameToRestore?.source === 'custom' && !get().manualAdds[bggId];
       const manualAdds = keepAsAdd ? { ...get().manualAdds, [bggId]: gameToRestore } : get().manualAdds;
       set({ games, manualAdds });
+      const saveToggles = gameToRestore && togglesSaver(games, { [bggId]: true });
       const restore: ChoiceEdit = (c) => {
         const { [bggId]: _restored, ...blacklistedGames } = c.blacklistedGames;
         return { blacklistedIds: c.blacklistedIds.filter((id) => id !== bggId), blacklistedGames };
@@ -429,7 +477,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
           throw new Error('kept in the excluded list, since it could not be saved as a hand-added game');
         }
       });
-      if (gameToRestore) await logFailure('Saving game toggles', () => saveEnabledStates(enabledStatesOf(games)));
+      if (saveToggles) await logFailure('Saving game toggles', saveToggles);
     },
 
     restoreRemovedGames: async (bggIds) => {
@@ -456,7 +504,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const removedIds = get().removedIds.filter((id) => !back.has(id));
       const manualAdds = { ...get().manualAdds, ...Object.fromEntries(rebuilt.map((g) => [g.bggId, g])) };
       set({ games, removedIds, manualAdds, removedGames: copiesOf(Object.values(copies), removedIds) });
-      await persistOverlays('Saving restored games', () => saveEnabledStates(enabledStatesOf(games)), bggIds);
+      await persistOverlays('Saving restored games', togglesSaver(games, enabledStatesOf(restored)), bggIds);
     },
 
     setGamePref: async (bggId, pref) => {
@@ -470,7 +518,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const removedIds = get().removedIds.filter((id) => id !== game.bggId);
       const manualAdds = { ...get().manualAdds, [game.bggId]: game };
       set({ games, removedIds, manualAdds });
-      await persistOverlays('Saving an added game', () => saveEnabledStates(enabledStatesOf(games)));
+      await persistOverlays('Saving an added game', togglesSaver(games, enabledStatesOf([game])));
     },
 
     updateAddedGame: async (bggId, facts) => {
@@ -494,14 +542,15 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const manualAdds = { ...get().manualAdds };
       delete manualAdds[bggId];
       set({ games, manualAdds });
-      await persistOverlays('Deleting a custom game', () => saveEnabledStates(enabledStatesOf(games)));
+      await persistOverlays('Deleting a custom game', togglesSaver(games, {}));
     },
 
     setEnabledForAll: async (enabled, ids) => {
       const only = ids ? new Set(ids) : null;
       const games = get().games.map((g) => (only && !only.has(g.bggId) ? g : { ...g, enabled }));
       set({ games });
-      await logFailure('Saving game toggles', () => saveEnabledStates(enabledStatesOf(games)));
+      const changed = only ? games.filter((g) => only.has(g.bggId)) : games;
+      await logFailure('Saving game toggles', togglesSaver(games, enabledStatesOf(changed)));
     },
 
   };

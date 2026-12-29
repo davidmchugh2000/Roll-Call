@@ -244,6 +244,24 @@ describe('Roll screen', () => {
     expect(textOf(tree!)).toContain('Add Seafarers?');
   });
 
+  it("drops the suggestion when the expansion's owner stops playing", async () => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    useCollectionStore.setState({ games: [game('1', { title: 'Catan', expansionIds: ['5'] })] });
+    const seafarers = game('5', { title: 'Catan: Seafarers', isExpansion: true, source: 'friend', friendUsername: 'bob' });
+    useFriendsStore.setState({ friends: [{ username: 'bob', lastUpdated: null, fetchStatus: 'idle', games: [seafarers] }] });
+    await render();
+    const bob = () => act(() => pressable(tree!, (l) => l === 'bob').props.onPress());
+    await bob();
+    await act(() => pressable(tree!, (l) => l.startsWith('Roll · ')).props.onPress());
+    expect(textOf(tree!)).toContain('Add Seafarers?');
+    // The filters fold after a roll; "Change" brings Who's playing back.
+    await act(() => pressable(tree!, (l) => l.startsWith('Change')).props.onPress());
+    await bob();
+    expect(textOf(tree!)).not.toContain('Add Seafarers?');
+    await bob();
+    expect(textOf(tree!)).toContain('Add Seafarers?');
+  });
+
   it('shows no suggestion without owned expansions (I17)', async () => {
     jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
     await render();
