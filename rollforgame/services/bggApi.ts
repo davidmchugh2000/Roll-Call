@@ -1,5 +1,5 @@
 import { XMLParser } from 'fast-xml-parser';
-import { parseCollection, parseThings, complexityLabel, parseRating, parseRatingCount } from './xmlParser';
+import { parseCollection, parseThings, complexityLabel, parseRating, parseRatingCount, decodeHtml } from './xmlParser';
 import type { GameEntry, BGGCollectionItem, BGGThingItem } from '@/types/bgg';
 import { getBggToken } from './bggToken';
 
@@ -242,7 +242,7 @@ export async function searchGames(
 
   return items.slice(0, 20).map((item: any) => ({
     id: String(item._id ?? ''),
-    name: String(item.name?._value ?? item.name ?? ''),
+    name: decodeHtml(String(item.name?._value ?? item.name ?? '')),
     year: String(item.yearpublished?._value ?? ''),
   }));
 }

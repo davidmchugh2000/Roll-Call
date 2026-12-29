@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   decodeEntities,
+  fullMechanics,
   formatPlaytime,
   getCachedCatalogDetails,
   getCatalogDetails,
@@ -161,7 +162,7 @@ export default function GameScreen() {
   const similarSource = useMemo<SimilarSource>(
     () => ({
       id,
-      mechanisms: details?.mechanics?.length ? details.mechanics : local?.mechanisms ?? [],
+      mechanisms: fullMechanics(details, local?.mechanisms),
       weight: pref?.manualWeight ?? weight,
       minPlaytime,
       maxPlaytime,

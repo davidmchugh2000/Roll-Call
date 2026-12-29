@@ -53,7 +53,7 @@ export function collectionEntryFor(
     parentGameId: details?.baseGame?.id,
     parentGameTitle: details?.baseGame?.name,
     expansionIds: [],
-    mechanisms: details?.mechanics ?? [],
+    mechanisms: details?.allMechanics ?? details?.mechanics ?? [],
     enabled: true,
     source: 'own',
   };
