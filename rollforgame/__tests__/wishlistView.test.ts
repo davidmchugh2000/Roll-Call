@@ -113,10 +113,15 @@ describe('filterWishlist', () => {
     expect(filtered(list, {}, fx)).toEqual(['Easy', 'Hard', 'NoWeight', 'NotLoaded']);
   });
 
-  it('play time: the game’s range must overlap the chosen one', () => {
-    const list = [item('1', 'Short', { minPlaytime: 15, maxPlaytime: 30 }), item('2', 'Long', { minPlaytime: 120, maxPlaytime: 180 })];
+  it('play time: a maximum counts the longest time, as on Roll', () => {
+    const list = [
+      item('1', 'Short', { minPlaytime: 15, maxPlaytime: 30 }),
+      item('2', 'Long', { minPlaytime: 120, maxPlaytime: 180 }),
+      item('3', 'Maybe', { minPlaytime: 60, maxPlaytime: 120 }),
+    ];
     expect(filtered(list, { maxTime: 60 })).toEqual(['Short']);
-    expect(filtered(list, { minTime: 90 })).toEqual(['Long']);
+    expect(filtered(list, { minTime: 90 })).toEqual(['Long', 'Maybe']);
+    expect(filtered(list, { minTime: 150 })).toEqual(['Long']);
   });
 
   const priced = [item('1', 'P2449'), item('2', 'P25'), item('3', 'P50'), item('4', 'P100'), item('5', 'None'), item('6', 'Pending')];

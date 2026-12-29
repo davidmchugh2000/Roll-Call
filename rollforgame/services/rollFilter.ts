@@ -86,7 +86,9 @@ export function gameMatchesFilters(
     if (maxTime < MAX_TIME_ANY && prefPlaytime > maxTime) return false;
   } else {
     if (minTime > 0 && game.maxPlaytime > 0 && game.maxPlaytime < minTime) return false;
-    if (maxTime < MAX_TIME_ANY && game.minPlaytime > maxTime) return false;
+    // The maximum is about finishing in time, so the longest listed time counts
+    // (the shortest when BGG lists no longest).
+    if (maxTime < MAX_TIME_ANY && Math.max(game.minPlaytime, game.maxPlaytime) > maxTime) return false;
   }
 
   // Player count: preferred counts override the BGG range and poll.
