@@ -122,6 +122,8 @@ npm test
 
 The tests cover the roll filtering rules, the filter store, BGG response handling (retries, error bodies, empty results), the collection store (manual adds/removals, sync races), chunked storage, token obfuscation, search matching and speed, the deals client and the API caches. They don't need a `secrets.ts`.
 
+GitHub runs the type check and all tests on every pull request (`.github/workflows/tests.yml`). A slower check, **Actions > Android > Run workflow**, builds an Android APK, taps through it on an emulator and keeps the APK and screenshots for 7 days. It uses a dummy BGG token, because anyone can download them.
+
 ---
 
 ## BGG API Notes

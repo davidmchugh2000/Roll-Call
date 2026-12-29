@@ -12,8 +12,8 @@ name: Android
 
 on:
   workflow_dispatch:
-  push: # TEMPORARY
-    branches: [claude/android-ci]
+  push: # TEMP-PUSH
+    branches: [claude/android-ci] # TEMP-PUSH
   pull_request:
     paths:
       - .github/workflows/android.yml
@@ -28,7 +28,6 @@ on:
 
 permissions:
   contents: read
-  actions: read # TEMPORARY
 
 concurrency:
   group: android-${{ github.ref }}
@@ -37,7 +36,6 @@ concurrency:
 jobs:
   build:
     name: Build the APK
-    if: false # TEMPORARY
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -103,7 +101,6 @@ jobs:
   smoke:
     name: Smoke test
     needs: build
-    if: always() # TEMPORARY
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -120,8 +117,6 @@ jobs:
           java-version: 17
       - uses: actions/download-artifact@v8
         with:
-          run-id: 52586554468 # TEMPORARY
-          github-token: ${{ github.token }} # TEMPORARY
           name: roll-for-game-dummy-token-apk
 
       - name: Install Maestro
@@ -148,14 +143,6 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           script: bash rollforgame/.maestro/run.sh roll-for-game-dummy-token.apk smoke-results
-
-      - name: TEMPORARY screenshots into the log
-        if: always()
-        working-directory: smoke-results
-        run: |
-          sudo apt-get -qq update > /dev/null; sudo apt-get -qq install -y imagemagick > /dev/null
-          for f in *.png; do convert "$f" -resize 540x -quality 72 "/tmp/${f%.png}.jpg"; echo "FILE ${f%.png}.jpg"; base64 -w 4000 "/tmp/${f%.png}.jpg"; echo ENDFILE; done
-          echo "FILE cold-start.mp4"; base64 -w 4000 cold-start.mp4; echo ENDFILE
 
       - uses: actions/upload-artifact@v7
         if: always()

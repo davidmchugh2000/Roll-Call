@@ -20,7 +20,7 @@ appId: com.rollforgame.app
 - tapOn:
     text: "Done"
     above: "Search mechanisms…"
-- takeScreenshot: 14-mechanism-picked
+- takeScreenshot: 12-mechanism-picked
 - assertVisible: "Roll, 1 game"
 - tapOn: "Mechanism: 1 selected"
 - assertVisible: "Search mechanisms…"
@@ -31,10 +31,10 @@ appId: com.rollforgame.app
 
 - tapOn: "Collection"
 - assertVisible: "Ticket to Ride"
-- takeScreenshot: 12-collection
+- takeScreenshot: 13-collection
 - tapOn: "Search games"
 - inputText: "brass"
 - assertNotVisible: "Ticket to Ride"
-- takeScreenshot: 13-collection-search
+- takeScreenshot: 14-collection-search
 - tapOn: "Clear search"
 - assertVisible: "Ticket to Ride"

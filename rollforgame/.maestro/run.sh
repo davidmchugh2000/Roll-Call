@@ -37,12 +37,7 @@ maestro test --debug-output debug/smoke "$FLOWS/smoke.yaml"
 adb shell am force-stop "$APP"
 db=/data/data/$APP/databases/RKStorage
 adb shell sqlite3 "$db" < "$FLOWS/games.sql"
-rc=0; maestro test --debug-output debug/games "$FLOWS/games.yaml" || rc=1
-adb shell settings put system font_scale 1.0
-adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true
-sleep 3
-maestro test --debug-output debug/explore2 "$FLOWS/explore2.yaml" || true
-[ $rc = 0 ]
+maestro test --debug-output debug/games "$FLOWS/games.yaml"
 
 if adb logcat -d | grep -A 20 "FATAL EXCEPTION" | grep "$APP"; then
   echo "The app crashed: see logcat.txt"
