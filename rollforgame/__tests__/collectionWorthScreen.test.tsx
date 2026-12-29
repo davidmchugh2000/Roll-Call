@@ -160,6 +160,24 @@ describe('Collection tab: worth line', () => {
     expect(open).toHaveBeenCalledWith('https://boardgameprices.com');
   });
 
+  it('a second tap closes the note, on the line or on the note itself', async () => {
+    useSettingsStore.setState({ showCollectionWorth: true });
+    await mount(<CollectionScreen />);
+    const tapLine = () => act(() => byLabelStart('Collection worth')[0].props.onPress());
+    const note = () =>
+      tree!.root.findAll((n) => n.props.accessibilityHint === 'Hides how this is worked out' && !n.props.accessibilityLabel && !!n.props.onPress);
+
+    await tapLine();
+    expect(textOf(tree!)).toContain('An estimate');
+    await tapLine();
+    expect(textOf(tree!)).not.toContain('An estimate');
+
+    await tapLine();
+    await act(() => note()[0].props.onPress());
+    expect(textOf(tree!)).not.toContain('An estimate');
+    expect(note()).toHaveLength(0);
+  });
+
   it('follows the Deals price mode without asking again', async () => {
     fetchMock.mockImplementation(async () => ({
       ok: true,
