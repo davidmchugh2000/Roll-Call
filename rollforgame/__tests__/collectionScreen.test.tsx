@@ -5,8 +5,10 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { usePlaysStore } from '@/stores/playsStore';
 import { addPlay } from '@/services/plays';
+import { startNewDataEpoch } from '@/services/dataEpoch';
 import { game } from './helpers/fixtures';
 
+jest.mock('@miblanchard/react-native-slider', () => ({ Slider: () => null }));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
@@ -39,6 +41,8 @@ function textOf(tree: ReactTestRenderer): string {
   return out.join('').replace(/\s+/g, ' ');
 }
 
+const textIn = (n: ReactTestInstance): string => n.children.map((c) => (typeof c === 'string' ? c : textIn(c))).join('');
+
 let tree: ReactTestRenderer | null = null;
 const initial = useCollectionStore.getState();
 const byLabel = (label: string) => tree!.root.findAll((n) => n.props.accessibilityLabel === label);
@@ -68,6 +72,8 @@ afterEach(async () => {
 });
 
 const type = (v: string) => act(() => byLabel('Search games')[0].props.onChangeText(v));
+const press = (label: string) => act(() => byLabel(label).find((n) => n.props.onPress)!.props.onPress());
+const openSheet = () => act(() => tree!.root.findAll((n) => String(n.props.accessibilityLabel).startsWith('Sort and filter') && !!n.props.onPress)[0].props.onPress());
 
 describe('Collection screen', () => {
   it('says "2 players" for a preferred count of 2, and "1 player" for 1', async () => {
@@ -128,7 +134,9 @@ describe('Collection screen', () => {
         gamePrefs: { '4': { manualWeight: 1.5 } },
       });
     });
-    await act(() => byLabel('Sort by weight')[0].props.onPress());
+    await openSheet();
+    await press('Sort by weight');
+    await press('Close');
     const t = textOf(tree!);
     const order = ['Codenames', 'Brass', 'Azul', 'Wingspan', 'Homemade'];
     expect([...order].sort((a, b) => t.indexOf(a) - t.indexOf(b))).toEqual(order);
@@ -141,7 +149,9 @@ describe('Collection screen', () => {
     await act(async () => {
       usePlaysStore.setState({ plays: addPlay(addPlay({}, '1', now - 2 * 86400000), '2', now - 40 * 86400000) });
     });
-    await act(() => byLabel('Sort by not played lately')[0].props.onPress());
+    await openSheet();
+    await press('Sort by not played lately');
+    await press('Close');
     const t = textOf(tree!);
     expect(t.indexOf('Azul')).toBeLessThan(t.indexOf('Catan'));
     expect(t.indexOf('Catan')).toBeLessThan(t.indexOf('Wingspan'));
@@ -213,13 +223,18 @@ describe('Collection screen', () => {
   });
 
   it('sorts by your own rating, highest first and unrated last; the sort is hidden without ratings', async () => {
+    await openSheet();
+    expect(byLabel('Sort by name')).not.toHaveLength(0);
     expect(byLabel('Sort by your rating')).toHaveLength(0);
+    await press('Close');
     await show([
       game('1', { title: 'Azul' }),
       game('2', { title: 'Brass', userRating: 7.5 }),
       game('3', { title: 'Catan', userRating: 9 }),
     ]);
-    await act(() => byLabel('Sort by your rating')[0].props.onPress());
+    await openSheet();
+    await press('Sort by your rating');
+    await press('Close');
     inOrder(['Catan', 'Brass', 'Azul']);
     expect(textOf(tree!)).toContain('you: 9');
     expect(textOf(tree!)).toContain('you: 7.5');
@@ -233,5 +248,86 @@ describe('Collection screen', () => {
     expect(control.props.refreshing).toBe(false);
     await act(() => control.props.onRefresh());
     expect(sync).toHaveBeenCalledWith('me', true);
+  });
+
+  const box = [
+    game('1', { title: 'Azul', minPlayers: 2, maxPlayers: 4 }),
+    game('2', { title: 'Catan', minPlayers: 3, maxPlayers: 4, expansionIds: ['3'], mechanisms: ['Trading'] }),
+    game('3', { title: 'Catan: 5-6 Players', isExpansion: true, parentGameId: '2', minPlayers: 5, maxPlayers: 6 }),
+    game('4', { title: 'Codenames', minPlayers: 4, maxPlayers: 8, enabled: false }),
+    game('5', { title: 'Lost Promo', isExpansion: true, parentGameId: '99', minPlayers: 1, maxPlayers: 2 }),
+  ];
+
+  it('has no sort chips on the tab, only the filter button', async () => {
+    expect(byLabel('Sort by name')).toHaveLength(0);
+    expect(byLabel('Sort and filter')).not.toHaveLength(0);
+  });
+
+  it('filters as Roll does: your own player counts and owned expansions count, and they stay with their base game', async () => {
+    await show(box);
+    await openSheet();
+    await press('6 players');
+    expect(textOf(tree!)).toContain('Show 2 games');
+    await press('Close');
+    expect(textOf(tree!)).toContain('2 of 3 games');
+    expect(textOf(tree!)).toContain('Catan');
+    expect(textOf(tree!)).toContain('1 expansion');
+    expect(textOf(tree!)).not.toContain('Azul');
+    expect(textOf(tree!)).not.toContain('Lost Promo');
+    expect(byLabel('Sort and filter, 1 filter on')).not.toHaveLength(0);
+    await act(async () => useCollectionStore.setState({ gamePrefs: { '4': { preferredPlayerCounts: [5] } } }));
+    expect(textOf(tree!)).toContain('1 of 3 games');
+    await press('Clear search and filters');
+    expect(textOf(tree!)).toContain('games active');
+    expect(textOf(tree!)).toContain('Azul');
+  });
+
+  it('combines filters with search, and "Enable N shown" switches only what is shown', async () => {
+    await show(box.map((g) => ({ ...g, enabled: false })));
+    await openSheet();
+    await press('Mechanism: any');
+    await act(() => byLabel('Trading').find((n) => n.props.onPress)!.props.onPress());
+    expect(textOf(tree!)).toContain('Show 1 game');
+    expect(textOf(tree!)).toContain('Enable 1 shown');
+    await act(() => byLabel('Enable 1 shown games')[0].props.onValueChange(true));
+    expect(enabled()).toEqual({ Azul: false, Catan: true, 'Catan: 5-6 Players': true, Codenames: false, 'Lost Promo': false });
+    await type('azul');
+    expect(textOf(tree!)).toContain('No games match your search and filters.');
+    await press('Clear all');
+    expect(textOf(tree!)).toContain('Azul');
+    expect(textOf(tree!)).toContain('Enable all');
+  });
+
+  it.each([
+    ['another username', () => useSettingsStore.setState({ bggUsername: 'someone-else' })],
+    ['"Delete all my data"', () => startNewDataEpoch()],
+  ])('starts without search and filters after %s', async (_, change) => {
+    await openSheet();
+    await press('Heavy complexity');
+    await press('Close');
+    await type('azul');
+    expect(textOf(tree!)).toContain('No games match your search and filters.');
+    await act(async () => change());
+    expect(textOf(tree!)).toContain('games active');
+    expect(textOf(tree!)).toContain('Wingspan');
+  });
+
+  it('offers to clear the filters when nothing matches', async () => {
+    await openSheet();
+    await press('Heavy complexity');
+    await press('Close');
+    expect(textOf(tree!)).toContain('0 of 3 games');
+    expect(textOf(tree!)).toContain('No games match your filters.');
+    await act(() => tree!.root.findAll((n) => !!n.props.onPress && textIn(n) === 'Clear filters')[0].props.onPress());
+    expect(textOf(tree!)).toContain('Wingspan');
+  });
+
+  it('stays quick with 1,000 games', async () => {
+    await show(Array.from({ length: 1000 }, (_, i) => game(String(i), { title: `Game ${i}`, minPlayers: 1, maxPlayers: 1 + (i % 6) })));
+    await openSheet();
+    const start = performance.now();
+    await press('4 players');
+    expect(performance.now() - start).toBeLessThan(1500);
+    expect(textOf(tree!)).toContain('of 1000 games');
   });
 });

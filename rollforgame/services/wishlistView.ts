@@ -76,7 +76,7 @@ export const NO_FILTERS: WishlistFilters = {
   ownPriceOnly: false,
 };
 
-export const filtersByComplexity = (f: WishlistFilters) => f.complexityLabels.length < ALL_COMPLEXITY.length;
+export const filtersByComplexity = (f: Pick<WishlistFilters, 'complexityLabels'>) => f.complexityLabels.length < ALL_COMPLEXITY.length;
 
 /** How many filters are on, for the number on the button. */
 export function activeFilterCount(f: WishlistFilters): number {

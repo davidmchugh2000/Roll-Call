@@ -8,9 +8,6 @@ import {
   Text,
   ScrollView,
   TouchableOpacity,
-  Modal,
-  TextInput,
-  FlatList,
   type ViewStyle,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -41,9 +38,9 @@ import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
 import { Heading, cardShape, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { Chip } from '@/components/Chip';
-import { ClearTextButton, CLEAR_TEXT_ROOM } from '@/components/ClearTextButton';
 import { IconButton, TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
 import { TimeRangeSlider } from '@/components/TimeRangeSlider';
+import { MechanismModal } from '@/components/MechanismModal';
 import { FirstSyncProgress, InlineSetup } from '@/components/Onboarding';
 import { Roll3Sheet } from '@/components/Roll3Sheet';
 import { ShareGameButton } from '@/components/ShareGameButton';
@@ -156,7 +153,6 @@ export default function RollScreen() {
         setFiltersOpen(false);
         setStartedOver(false);
         setSetup('idle');
-        setMechSearch('');
         setShowMechModal(false);
         setShowRoll3(false);
       }),
@@ -168,7 +164,6 @@ export default function RollScreen() {
   const setSession = useCallback((s: RollSession) => {
     session.current = s;
   }, []);
-  const [mechSearch, setMechSearch] = useState('');
   const [errorDismissed, setErrorDismissed] = useState(false);
   // First run: 'started' after Go, 'syncing' once the sync is under way;
   // when it succeeds the screen rolls once by itself.
@@ -637,7 +632,7 @@ export default function RollScreen() {
                         selected={mechanismFilter.length > 0}
                         accessibilityLabel={`Mechanism: ${mechanismFilter.length > 0 ? `${mechanismFilter.length} selected` : 'any'}`}
                         accessibilityHint="Opens the mechanism list"
-                        onPress={() => { setMechSearch(''); setShowMechModal(true); }}
+                        onPress={() => setShowMechModal(true)}
                       />
                     </View>
                     )}
@@ -646,80 +641,14 @@ export default function RollScreen() {
           )}
 
           {allMechanisms.length > 0 && (
-            <>
-              <Modal
-                visible={showMechModal}
-                animationType="slide"
-                presentationStyle="pageSheet"
-                onRequestClose={() => setShowMechModal(false)}
-              >
-                {/* Android draws a sheet under the status and navigation bars; an iPhone sheet starts below them. */}
-                <SafeAreaView style={{ flex: 1, backgroundColor: c.background }} edges={Platform.OS === 'android' ? ['top', 'bottom'] : []}>
-                  {/* Header */}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: c.border, ...readableColumn }}>
-                    <TouchableOpacity
-                      onPress={clearMechanismFilter}
-                      hitSlop={TEXT_LINK_HIT_SLOP}
-                      accessibilityRole="button"
-                      accessibilityLabel="Clear mechanisms"
-                    >
-                      <Text style={{ color: c.danger, fontSize: 14, fontWeight: '600' }}>Clear</Text>
-                    </TouchableOpacity>
-                    <Text style={{ color: c.textPrimary, fontSize: 17, fontWeight: '700' }}>Mechanism</Text>
-                    <TouchableOpacity onPress={() => setShowMechModal(false)} hitSlop={12} accessibilityRole="button">
-                      <Text style={{ color: c.link, fontSize: 16, fontWeight: '600' }}>Done</Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Search */}
-                  <View style={{ padding: 12, borderBottomWidth: 1, borderBottomColor: c.border, ...readableColumn }}>
-                    <TextInput
-                      value={mechSearch}
-                      onChangeText={setMechSearch}
-                      placeholder="Search mechanisms…"
-                      placeholderTextColor={c.textMuted}
-                      style={{ backgroundColor: c.surface, color: c.textPrimary, ...controlShape(theme), paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, borderColor: c.border, ...CLEAR_TEXT_ROOM }}
-                      autoCorrect={false}
-                      spellCheck={false}
-                      autoComplete="off"
-                      autoCapitalize="none"
-                      clearButtonMode="while-editing"
-                    />
-                    <ClearTextButton value={mechSearch} onClear={() => setMechSearch('')} label="Clear mechanism search" right={12} />
-                  </View>
-
-                  {/* List */}
-                  <FlatList
-                    data={allMechanisms.filter((m) => m.toLowerCase().includes(mechSearch.toLowerCase()))}
-                    keyExtractor={(item) => item}
-                    keyboardShouldPersistTaps="handled"
-                    contentContainerStyle={readableColumn}
-                    renderItem={({ item }) => {
-                      const active = mechanismFilter.includes(item);
-                      return (
-                        <TouchableOpacity
-                          onPress={() => toggleMechanism(item)}
-                          accessibilityRole="checkbox"
-                          accessibilityLabel={item}
-                          accessibilityState={{ checked: active }}
-                          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: c.surface }}
-                        >
-                          <Text style={{ color: active ? c.primaryText : c.textPrimary, fontSize: 15 }}>{item}</Text>
-                          {active && <Text style={{ color: c.primaryText, fontSize: 16 }}>✓</Text>}
-                        </TouchableOpacity>
-                      );
-                    }}
-                    ListFooterComponent={
-                      mechanismFilter.length > 0 ? (
-                        <TouchableOpacity onPress={clearMechanismFilter} style={{ padding: 16 }} accessibilityRole="button">
-                          <Text style={{ color: c.danger, fontSize: 14, fontWeight: '600' }}>Clear all</Text>
-                        </TouchableOpacity>
-                      ) : null
-                    }
-                  />
-                </SafeAreaView>
-              </Modal>
-            </>
+            <MechanismModal
+              visible={showMechModal}
+              onClose={() => setShowMechModal(false)}
+              mechanisms={allMechanisms}
+              selected={mechanismFilter}
+              onToggle={toggleMechanism}
+              onClear={clearMechanismFilter}
+            />
           )}
 
           {!folded && rollControls}

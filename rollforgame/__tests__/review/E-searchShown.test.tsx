@@ -10,6 +10,7 @@ import { useFriendsStore } from '@/stores/friendsStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { game } from '../helpers/fixtures';
 
+jest.mock('@miblanchard/react-native-slider', () => ({ Slider: () => null }));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
