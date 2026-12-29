@@ -10,15 +10,13 @@ APK=$(realpath "$1")
 mkdir -p "$2"
 cd "$2"
 
-# A new emulator's home screen is often "not responding" for a while, and that
-# dialog must not cover the app. Android only looks at this setting when the
-# display settings change, hence the text size.
-adb shell settings put global hide_error_dialogs 1
-adb shell settings put system font_scale 1.1
-sleep 3
-adb shell settings put system font_scale 1.0
-adb root
+# Right after booting, the connection can drop once.
+for _ in 1 2 3 4 5; do adb root && break; sleep 3; done
 adb wait-for-device
+# A new emulator's home screen is often "not responding" at first, and that
+# dialog would cover the app. Give it time, then restart the home screen.
+sleep 20
+adb shell am force-stop com.google.android.apps.nexuslauncher
 adb install -r "$APK"
 adb logcat -c
 # Whatever happens, leave the log and the screenshots where they are easy to find.

@@ -12,8 +12,6 @@ name: Android
 
 on:
   workflow_dispatch:
-  push: # TEMP-PUSH
-    branches: [claude/android-ci] # TEMP-PUSH
   pull_request:
     paths:
       - .github/workflows/android.yml
@@ -28,7 +26,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: android-${{ github.ref }}
@@ -37,7 +34,6 @@ concurrency:
 jobs:
   build:
     name: Build the APK
-    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -103,11 +99,6 @@ jobs:
   smoke:
     name: Smoke test
     needs: build
-    if: always()
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -124,8 +115,6 @@ jobs:
           java-version: 17
       - uses: actions/download-artifact@v8
         with:
-          run-id: 52603975853
-          github-token: ${{ github.token }}
           name: roll-for-game-dummy-token-apk
 
       - name: Install Maestro
@@ -153,20 +142,10 @@ jobs:
           disable-animations: true
           script: bash rollforgame/.maestro/run.sh roll-for-game-dummy-token.apk smoke-results
 
-      - name: TEMP
-        if: always()
-        working-directory: smoke-results
-        run: |
-          sudo apt-get -qq update > /dev/null; sudo apt-get -qq install -y imagemagick > /dev/null
-          ls -la . ; i=0; grep -n "ANR in\|Skipping.*ANR\|isn't responding" logcat.txt | cut -c1-200 || true
-          for f in *.png; do i=$((i+1)); convert "$f" -resize 400x -quality 70 /tmp/$i.jpg; echo "FILE fail-$i.jpg"; base64 -w 4000 /tmp/$i.jpg; echo ENDFILE; done
-          echo "FILE cold-start.mp4"; base64 -w 4000 cold-start.mp4; echo ENDFILE
-          grep -n -i "rollforgame\|ReactNative\|ANR\|Watchdog\|Choreographer" logcat.txt | cut -c1-240 | tail -150
-
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: smoke-test-results-${{ matrix.n }}
+          name: smoke-test-results
           path: smoke-results
           include-hidden-files: true
           if-no-files-found: ignore

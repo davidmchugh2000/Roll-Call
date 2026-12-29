@@ -5,7 +5,7 @@ name: Tests
 on:
   pull_request:
   push:
-    branches: [main, claude/android-ci] # TEMPORARY: claude/android-ci
+    branches: [main]
 
 permissions:
   contents: read

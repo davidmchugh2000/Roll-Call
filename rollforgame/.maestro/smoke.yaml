@@ -5,6 +5,15 @@ appId: com.rollforgame.app
 ---
 - launchApp:
     clearState: true
+# The emulator's own home screen can still be stuck, with a dialog over the app
+- extendedWaitUntil:
+    visible: "What's your BoardGameGeek username.*|.*isn.t responding"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: ".*isn.t responding"
+    commands:
+      - tapOn: "Close app"
 - extendedWaitUntil:
     visible: "What's your BoardGameGeek username.*"
     timeout: 60000
