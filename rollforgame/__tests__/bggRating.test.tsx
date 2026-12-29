@@ -49,4 +49,23 @@ describe('BGG rating (1 to 10) on the game card', () => {
     expect(text(game)).toContain('★ 7.9');
     expect(text({ ...game, bggRating: undefined })).not.toContain('★');
   });
+
+  it('the large card adds players, how it plays at your count, and skips what is unknown', () => {
+    const game = {
+      bggId: '1', title: 'Wingspan', yearPublished: 2019, image: '', minPlayers: 1, maxPlayers: 5,
+      minPlaytime: 0, maxPlaytime: 0, averageWeight: 2.4, complexityLabel: 'Medium', source: 'own', bggRating: 7.86,
+      playerPollData: [{ numPlayers: '3', best: 20, recommended: 5, notRecommended: 1 }],
+    } as unknown as GameEntry;
+    const text = (playerCount: number | null, reason?: string) => {
+      let r!: ReactTestRenderer;
+      act(() => { r = create(<RollResultCard large game={game} playerCount={playerCount} reason={reason} onPress={() => {}} />); });
+      return r.root.findAll((n) => typeof n.type === 'string').map((n) => n.props.children).flat().join('|');
+    };
+    expect(text(3)).toContain('2019 · Best with 3');
+    expect(text(3)).toContain('1–5 players');
+    expect(text(3)).toContain('★ 7.9');
+    expect(text(3)).not.toContain('Unknown');
+    expect(text(null)).not.toContain('Best with');
+    expect(text(null, 'Shares Hand Management')).toContain('Shares Hand Management');
+  });
 });
