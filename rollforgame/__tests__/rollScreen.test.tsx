@@ -158,6 +158,19 @@ describe('Roll screen', () => {
     expect(textOf(tree!)).toContain('Mechanism');
   });
 
+  it('"Clear" on the mechanism sheet clears and leaves the sheet open', async () => {
+    useCollectionStore.setState({ games: [game('1', { mechanisms: ['Deck Building'] })] });
+    useFilterStore.getState().toggleMechanism('Deck Building');
+    await render();
+    const sheet = () => tree!.root.findAll((n) => n.props.visible !== undefined && n.props.onRequestClose !== undefined);
+    await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Mechanism: 1 selected' && !!n.props.onPress)[0].props.onPress());
+    const open = () => sheet().filter((n) => n.props.visible).length;
+    expect(open()).toBeGreaterThan(0);
+    await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Clear mechanisms' && !!n.props.onPress)[0].props.onPress());
+    expect(useFilterStore.getState().mechanismFilter).toEqual([]);
+    expect(open()).toBeGreaterThan(0);
+  });
+
   it('has Players chips 1 to 8+ and 8+ lights up for 9 (I5)', async () => {
     await render();
     const chips = tree!.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel?.includes('player'));

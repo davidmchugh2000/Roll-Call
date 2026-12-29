@@ -65,7 +65,7 @@ export function RollResultCard({
             {game.title}
           </Heading>
           {game.yearPublished > 0 && (
-            <Text style={{ color: c.textMuted, fontSize: 12, marginBottom: 6 }}>({game.yearPublished})</Text>
+            <Text style={{ color: c.textMuted, fontSize: 12, marginBottom: 6 }}>{game.yearPublished}</Text>
           )}
         </View>
 

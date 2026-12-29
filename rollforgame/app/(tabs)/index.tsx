@@ -534,7 +534,7 @@ export default function RollScreen() {
                   {/* Header */}
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: c.border }}>
                     <TouchableOpacity
-                      onPress={() => { clearMechanismFilter(); setShowMechModal(false); }}
+                      onPress={clearMechanismFilter}
                       hitSlop={TEXT_LINK_HIT_SLOP}
                       accessibilityRole="button"
                       accessibilityLabel="Clear mechanisms"

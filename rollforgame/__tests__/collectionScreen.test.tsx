@@ -69,6 +69,13 @@ afterEach(async () => {
 const type = (v: string) => act(() => byLabel('Search games')[0].props.onChangeText(v));
 
 describe('Collection screen', () => {
+  it('says "2 players" for a preferred count of 2, and "1 player" for 1', async () => {
+    await act(async () => useCollectionStore.setState({ gamePrefs: { '4': { preferredPlayerCounts: [2] }, '1': { preferredPlayerCounts: [1] } } }));
+    const t = textOf(tree!);
+    expect(t).toContain('★ 2 players');
+    expect(t).toMatch(/★ 1 player(?!s)/);
+  });
+
   it('finds a game despite a typo (I10)', async () => {
     await type('wingspn');
     expect(textOf(tree!)).toContain('Wingspan');

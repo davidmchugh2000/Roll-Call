@@ -593,7 +593,7 @@ function GameRow({
           </Text>
           <Text className="text-textMuted text-xs" style={{ marginTop: 2 }}>
             {prefCounts && prefCounts.length > 0
-              ? `★ ${prefCounts.join(', ')} ${prefCounts.length === 1 ? 'player' : 'players'}`
+              ? `★ ${prefCounts.join(', ')} ${prefCounts.length === 1 && prefCounts[0] === 1 ? 'player' : 'players'}`
               : formatPlayers(game.minPlayers, game.maxPlayers)}
             {pref?.preferredPlaytime != null ? ` · ★${formatPrefTime(pref.preferredPlaytime).replace(' ', '')}` : ''}
             {pref?.manualWeight != null ? ` · w${pref.manualWeight.toFixed(1)}` : ''}

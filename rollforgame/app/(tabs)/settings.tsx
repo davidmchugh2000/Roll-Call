@@ -185,11 +185,10 @@ export default function SettingsScreen() {
           <SectionHeader title="Roll settings" />
           <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
             <Text className="text-textSecondary text-sm mb-1">
-              Not Recommended threshold: <Text className="text-textPrimary font-semibold">{notRecommendedThreshold}%</Text>
+              Skip games people dislike at your player count: <Text className="text-textPrimary font-semibold">{notRecommendedThreshold}%</Text>
             </Text>
             <Text className="text-textMuted text-xs mb-4">
-              Games where {notRecommendedThreshold}% or more BGG voters rate a player count as "Not
-              Recommended" will be excluded for that count.
+              A game is left out when {notRecommendedThreshold}% or more BGG voters say not to play it with that many.
             </Text>
             <StepSlider
               value={notRecommendedThreshold}
@@ -197,7 +196,7 @@ export default function SettingsScreen() {
               max={60}
               step={5}
               onChange={setNotRecommendedThreshold}
-              label="Not Recommended threshold"
+              label="Skip games people dislike at your player count"
               valueText={`${notRecommendedThreshold}%`}
               testID="threshold-slider"
             />

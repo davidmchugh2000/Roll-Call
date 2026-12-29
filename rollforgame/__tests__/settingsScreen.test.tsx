@@ -101,7 +101,7 @@ describe('Settings screen', () => {
     useSettingsStore.setState({ notRecommendedThreshold: 55 });
     await render();
     const slider = () => tree!.root.findAll((n) => n.props.testID === 'threshold-slider' && n.props.accessibilityRole === 'adjustable')[0];
-    expect(slider().props.accessibilityLabel).toBe('Not Recommended threshold');
+    expect(slider().props.accessibilityLabel).toBe('Skip games people dislike at your player count');
     expect(slider().props.accessibilityValue).toMatchObject({ now: 55, text: '55%' });
     await act(() => slider().props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
     expect(useSettingsStore.getState().notRecommendedThreshold).toBe(60);

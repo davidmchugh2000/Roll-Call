@@ -339,7 +339,9 @@ describe('labels and text', () => {
     expect(shortName('Pandemic Legacy: Season 1')).toBe('Pandemic Legacy');
     expect(shortName('The Lord of the Rings: The Card Game', 20)).toBe('Lord of the Rings');
     expect(shortName('Ticket to Ride: Europe')).toBe('Ticket to Ride');
-    expect(shortName('Brass: Birmingham')).toBe('Birmingham');
+    expect(shortName('Brass: Birmingham')).toBe('Brass');
+    expect(shortName('Heat: Pedal to the Metal')).toBe('Heat');
+    expect(shortName('Brass: Birmingham', 15, ['Brass: Birmingham', 'Brass: Lancashire'])).toBe('Birmingham');
     expect(shortName('Catan (2015 Edition)')).toBe('Catan');
     expect(shortName('Carcassonne – The Board Game')).toBe('Carcassonne');
     expect(shortName('Wingspan - Oceania')).toBe('Wingspan');

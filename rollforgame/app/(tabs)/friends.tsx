@@ -65,7 +65,7 @@ export default function FriendsScreen() {
       await addFriend(username);
       setInput('');
     } catch {
-      Alert.alert('Error', `Couldn't load collection for "${username}". Check the username and try again.`);
+      Alert.alert("Couldn't add friend", `Couldn't load collection for "${username}". Check the username and try again.`);
     } finally {
       setAdding(false);
     }
@@ -250,7 +250,8 @@ export default function FriendsScreen() {
               {/* Expanded game list */}
               {isExpanded && (
                 <View className="mt-1">
-                  <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 6 }}>
+                  <View className="flex-row items-center justify-between" style={{ marginBottom: 6 }}>
+                    <Text className="text-textSecondary text-sm">{searching ? `Enable ${filtered.length} shown` : 'Enable all'}</Text>
                     <Toggle
                       accessibilityLabel={
                         searching
