@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useCollectionStore } from '@/stores/collectionStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, controlShape, primaryButtonShape } from '@/components/Themed';
-import { useCollectionStore, type SyncProgress } from '@/stores/collectionStore';
+import type { SyncProgress } from '@/stores/collectionStore';
 import { DiceIcon } from '@/components/DiceIcon';
 
 /**
