@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { GameEntry, GamePref } from '@/types/bgg';
+import { fetchCollection, isKnownMissing } from '@/services/unknownUsernames';
 import {
-  fetchCollection,
   fetchExpansions,
   fetchThingDetails,
   mergeCollectionWithDetails,
@@ -244,7 +244,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       }
       // Reading them again: a change made meanwhile merges with what is saved.
       set({ overlaysFor: null });
-      if (previous && scopeOf(previous) !== scopeOf(username)) handover = releaseOverlays(previous);
+      if (previous && scopeOf(previous) !== scopeOf(username) && isKnownMissing(previous)) handover = releaseOverlays(previous);
       await handover;
       // With no username ('') there is no BGG collection, but hand-added and
       // custom games still load (review M4).

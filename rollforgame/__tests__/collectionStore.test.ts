@@ -464,11 +464,24 @@ describe('hand-added games before the saved lists are read (review M4)', () => {
 
   it('clearing a username BGG never knew keeps its games under no username', async () => {
     const s = () => useCollectionStore.getState();
+    mocked.fetchCollection.mockRejectedValue(new Error('BGG error: Invalid username specified'));
     await s().loadFromCache('colector');
+    await s().syncCollection('colector', true);
     await s().addGame(game('77'));
     await s().loadFromCache('');
     expect(s().games.map((g) => g.bggId)).toEqual(['77']);
     expect(Object.keys(await loadManualAdds())).toEqual(['77']);
+  });
+
+  it('a username whose first sync only failed keeps its hand-added games when another is entered', async () => {
+    const s = () => useCollectionStore.getState();
+    mocked.fetchCollection.mockRejectedValue(new Error('Network request failed'));
+    await s().loadFromCache('carol');
+    await s().syncCollection('carol', true);
+    await s().addGame(game('77'));
+    await s().loadFromCache('bob');
+    expect(s().games).toEqual([]);
+    expect(Object.keys(await loadManualAdds('carol'))).toEqual(['77']);
   });
 
   it('a username BGG knows keeps its hand-added games when another is entered', async () => {

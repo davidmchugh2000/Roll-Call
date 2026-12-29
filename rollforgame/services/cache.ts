@@ -635,10 +635,10 @@ export async function loadOverlays(username?: string | null): Promise<Overlays> 
 }
 
 /**
- * Called when leaving a username. If BGG never sent a collection for it (a
- * typo, most likely), its hand-added and removed games go back to "no
- * username", so the next username gets them; otherwise correcting a typo
- * would leave them behind. A username BGG knows keeps its own.
+ * Called when leaving a username BGG says doesn't exist (a typo, most likely):
+ * its hand-added and removed games go back to "no username", so the next
+ * username gets them; otherwise correcting a typo would leave them behind.
+ * A username with a saved collection always keeps its own.
  */
 export async function releaseOverlays(username: string): Promise<void> {
   const epoch = dataEpoch();
