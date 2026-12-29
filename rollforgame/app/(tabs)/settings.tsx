@@ -159,7 +159,7 @@ export default function SettingsScreen() {
               <View className="flex-1 pr-3">
                 <Text className="text-textPrimary font-semibold">Show wishlist</Text>
                 <Text className="text-textMuted text-xs mt-0.5">
-                  Adds a gift button to the Collection tab that opens your BGG wishlist.
+                  Adds a gift button to the Collection tab that opens your BGG wishlist, and tags those games in Search.
                 </Text>
               </View>
               <Toggle

@@ -15,7 +15,7 @@ type SettingsState = {
   dealsLocalOnly: boolean;
   /** Show an estimated total for the user's own collection on the Collection tab (see services/collectionWorth.ts). Off by default. */
   showCollectionWorth: boolean;
-  /** Show a gift button on the Collection tab that opens the BGG wishlist (see services/wishlist.ts). Off by default. */
+  /** Show a gift button on the Collection tab that opens the BGG wishlist, and tag those games in Search (see services/wishlist.ts). Off by default. */
   showWishlist: boolean;
   /** The wishlist's order (see services/wishlistView.ts); its filters aren't kept. */
   wishlistSort: WishlistSort;
