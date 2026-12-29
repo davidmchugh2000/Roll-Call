@@ -361,11 +361,13 @@ export function playerChipActive(chip: number | null, playerCount: number | null
  * in `owned` ("Seafarers" for "Catan: Seafarers"), or null when there is
  * none. Pass the games of everyone playing, so a friend's copy (base game or
  * expansion) counts when that friend is playing. `rand` returns [0, 1).
+ * `keep` is the name suggested before: it stays while it is still available.
  */
 export function suggestExpansion(
   game: GameEntry,
   owned: GameEntry[],
-  rand: () => number = Math.random
+  rand: () => number = Math.random,
+  keep?: string | null
 ): string | null {
   if (game.isExpansion) return null;
   const ids = new Set(game.expansionIds ?? []);
@@ -373,9 +375,12 @@ export function suggestExpansion(
     (g) => g.isExpansion && g.enabled && (ids.has(g.bggId) || g.parentGameId === game.bggId)
   );
   if (found.length === 0) return null;
-  const pick = found[Math.min(found.length - 1, Math.floor(rand() * found.length))];
-  const m = pick.title.startsWith(game.title)
-    ? pick.title.slice(game.title.length).match(/^\s*(?::|-|–|—)\s*(.+)$/)
-    : null;
-  return m ? m[1] : pick.title;
+  const names = found.map((g) => {
+    const m = g.title.startsWith(game.title)
+      ? g.title.slice(game.title.length).match(/^\s*(?::|-|–|—)\s*(.+)$/)
+      : null;
+    return m ? m[1] : g.title;
+  });
+  if (keep && names.includes(keep)) return keep;
+  return names[Math.min(names.length - 1, Math.floor(rand() * names.length))];
 }

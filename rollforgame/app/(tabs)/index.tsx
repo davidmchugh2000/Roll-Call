@@ -212,6 +212,10 @@ export default function RollScreen() {
     session.current = EMPTY_SESSION;
     setStartedOver(false);
   }, [poolKey]);
+  // "Add <expansion>?" follows who's playing: its owner may have left.
+  useEffect(() => {
+    setAddOn((name) => (result ? suggestExpansion(result, playerGames, Math.random, name) : null));
+  }, [playerGames]);
 
   // Rolls a game not shown yet this session; veto passes on the one on screen.
   const handleRoll = useCallback(
