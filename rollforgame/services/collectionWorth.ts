@@ -8,6 +8,7 @@
  * in my country" rule the Deals section uses, for the same edition: a deluxe
  * copy isn't counted for the standard game. Nothing here re-ranks offers.
  * A price the user set (services/ownPrices.ts) counts instead of it.
+ * A game whose offers are all sold out has no price: it can't be bought.
  *
  * Fetching is gentle: games with a fresh price (this cache, or the game
  * page's price cache) are not asked for again; the rest go out in batches of
@@ -59,8 +60,9 @@ export type WorthEntry = {
   /** Currency of the prices (the response's own). */
   currency: string;
   /** Top deal price per `variantKey`; null when the game has no offer. */
-  p: Record<string, number | null>;
+  p: Record<string, WorthPrice>;
 };
+export type WorthPrice = number | 'sold_out' | null;
 export type WorthEntries = Record<string, WorthEntry>;
 
 export type Worth = {
@@ -70,7 +72,7 @@ export type Worth = {
   ownedCount: number;
   /** How many of the counted prices are the user's own. */
   ownPricedCount: number;
-  /** Owned ids BoardGamePrices was asked about and had no offer for, in the order given (never-checked ids and games with the user's price are left out). */
+  /** Owned ids BoardGamePrices was asked about and had nothing in stock for, in the order given (never-checked ids and games with the user's price are left out). */
   unpricedIds: string[];
 };
 
@@ -102,10 +104,14 @@ export function ownedBggIds(games: readonly GameEntry[]): string[] {
   return [...ids];
 }
 
-/** The top deal's price for a game in one mode / store filter, or null with no offers. */
-export function topDealPrice(info: PriceInfo, region: Region, mode: DealPriceMode, localOnly: boolean, title?: string): number | null {
+/**
+ * The top deal's price for a game in one mode / store filter; 'sold_out' when
+ * even the top deal is (it ranks last), null with no offers.
+ */
+export function topDealPrice(info: PriceInfo, region: Region, mode: DealPriceMode, localOnly: boolean, title?: string): WorthPrice {
   const top = bestDeals(info, region.languages, 1, region.destination, mode, effectiveLocalOnly(localOnly, region), region.country, title)[0];
-  return top ? dealPrice(top, mode) : null;
+  if (!top) return null;
+  return top.stock === 'out_of_stock' ? 'sold_out' : dealPrice(top, mode);
 }
 
 /**
@@ -113,11 +119,11 @@ export function topDealPrice(info: PriceInfo, region: Region, mode: DealPriceMod
  * combinations. `title` tells which edition the game is, as on its page.
  */
 export function entryFromInfo(info: PriceInfo, region: Region, now: number, title?: string): WorthEntry {
-  const p: Record<string, number | null> = {};
+  const p: Record<string, WorthPrice> = {};
   for (const mode of MODES) {
     for (const local of [true, false]) {
       const price = topDealPrice(info, region, mode, local, title);
-      p[variantKey(mode, local)] = price !== null && price > 0 ? price : null;
+      p[variantKey(mode, local)] = price === 'sold_out' || (price !== null && price > 0) ? price : null;
     }
   }
   return { at: now, currency: info.currency, p };
@@ -126,13 +132,15 @@ export function entryFromInfo(info: PriceInfo, region: Region, now: number, titl
 function isFresh(entry: WorthEntry, now: number): boolean {
   const age = now - entry.at;
   if (age < 0) return false; // the clock moved back
-  const priced = Object.values(entry.p).some((v) => v !== null);
+  const values = Object.values(entry.p);
+  // Sold out is looked at again as soon as no offers: it may be restocked.
+  const priced = values.some((v) => v !== null) && !values.includes('sold_out');
   return age < (priced ? WORTH_TTL_MS : WORTH_EMPTY_TTL_MS);
 }
 
 /**
- * The total of the owned games' top prices. Games with no entry or no offer
- * are unpriced. Only prices in the region's currency are added (a response in
+ * The total of the owned games' top prices. Games with no entry, no offer or
+ * only sold-out ones are unpriced. Only prices in the region's currency are added (a response in
  * another currency would be a different number altogether). Old entries are
  * used too: an estimate from yesterday beats none when offline.
  *
@@ -183,20 +191,24 @@ export function computeWorth(
 // Saved cache
 // ---------------------------------------------------------------------------
 
+// Version 1 saved a sold-out offer's price like any other and can't be told
+// apart, so it is dropped and those games are priced again.
+const CACHE_VERSION = 2;
+
 const isNum = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 
 /** Whatever was saved (any shape) as entries for `region`; junk and another region's prices are dropped. */
 export function parseWorthEntries(saved: unknown, region: Region): WorthEntries {
-  if (!isPlainObject(saved) || saved.region !== regionKey(region) || !isPlainObject(saved.entries)) return {};
+  if (!isPlainObject(saved) || saved.v !== CACHE_VERSION || saved.region !== regionKey(region) || !isPlainObject(saved.entries)) return {};
   const out: WorthEntries = {};
   for (const [id, raw] of Object.entries(saved.entries)) {
     if (!/^\d{1,9}$/.test(id) || !isPlainObject(raw) || !isNum(raw.at) || typeof raw.currency !== 'string' || !isPlainObject(raw.p)) continue;
-    const p: Record<string, number | null> = {};
+    const p: Record<string, WorthPrice> = {};
     for (const mode of MODES) {
       for (const local of [true, false]) {
         const k = variantKey(mode, local);
         const v = raw.p[k];
-        p[k] = isNum(v) && v > 0 ? v : null;
+        p[k] = v === 'sold_out' || (isNum(v) && v > 0) ? v : null;
       }
     }
     out[id] = { at: raw.at, currency: raw.currency, p };
@@ -251,7 +263,7 @@ async function saveEntries(region: Region, entries: WorthEntries, gen: number, e
   const capped = capWorthEntries(merged);
   memory = { region: regionKey(region), entries: capped };
   try {
-    await AsyncStorage.setItem(WORTH_CACHE_KEY, JSON.stringify({ v: 1, region: regionKey(region), entries: capped }));
+    await AsyncStorage.setItem(WORTH_CACHE_KEY, JSON.stringify({ v: CACHE_VERSION, region: regionKey(region), entries: capped }));
   } catch {
     // Kept for this run only.
   }

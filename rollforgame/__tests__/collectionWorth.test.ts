@@ -169,11 +169,62 @@ describe('computeWorth', () => {
   });
 });
 
+describe('sold out', () => {
+  const soldOut = () => infoFor('7', [{ price: 20, stock: 'N' }, { price: 15, stock: 'N' }]);
+
+  it('keeps no price when every offer is sold out', () => {
+    expect(Object.values(entryFromInfo(soldOut(), US, NOW).p)).toEqual(['sold_out', 'sold_out', 'sold_out', 'sold_out']);
+  });
+
+  it('counts pre-orders and unknown stock as before, ahead of a cheaper sold-out offer', () => {
+    for (const stock of ['P', '?']) {
+      const info = infoFor('7', [{ price: 10, stock: 'N' }, { price: 30, stock }]);
+      expect(entryFromInfo(info, US, NOW).p['withShipping|local']).toBe(30);
+    }
+  });
+
+  it('goes by the store filter: sold out at home, in stock abroad', () => {
+    const info = infoFor('7', [{ price: 20, stock: 'N' }, { price: 30, country: 'DE' }]);
+    const p = entryFromInfo(info, US, NOW).p;
+    expect(p['withShipping|local']).toBe('sold_out');
+    expect(p['withShipping|all']).toBe(30);
+  });
+
+  it('is left out of the total and listed with the games without a price', () => {
+    const e = { '7': entryFromInfo(soldOut(), US, NOW), '8': entryFromInfo(infoFor('8', [{ price: 5 }]), US, NOW) };
+    expect(computeWorth(['7', '8'], e, US, 'withShipping', true)).toMatchObject({ total: 5, pricedCount: 1, ownedCount: 2, unpricedIds: ['7'] });
+    // The user's own price still counts.
+    const own = { '7': { amount: 12, currency: 'USD', at: NOW } };
+    expect(computeWorth(['7', '8'], e, US, 'withShipping', true, own)).toMatchObject({ total: 17, pricedCount: 2, unpricedIds: [] });
+  });
+
+  it('is saved, and looked at again after 3 h', async () => {
+    const fetchSoldOut = jest.fn(async () => new Map([['7', soldOut()]]));
+    const deps = { peek: async () => null, fetchBatch: fetchSoldOut, sleep: async () => undefined, now: () => NOW };
+    await priceCollection(['7'], US, () => undefined, undefined, deps);
+    resetCollectionWorthCache(); // as after an app restart
+    const kept = await priceCollection(['7'], US, () => undefined, undefined, deps);
+    expect(fetchSoldOut).toHaveBeenCalledTimes(1);
+    expect(kept['7'].p['withShipping|local']).toBe('sold_out');
+    await priceCollection(['7'], US, () => undefined, undefined, { ...deps, now: () => NOW + 4 * 3600_000 });
+    expect(fetchSoldOut).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again for prices saved before sold-out offers were told apart', async () => {
+    const p = { 'withShipping|local': 20, 'withShipping|all': 20, 'withoutShipping|local': 20, 'withoutShipping|all': 20 };
+    await AsyncStorage.setItem(WORTH_CACHE_KEY, JSON.stringify({ v: 1, region: 'USD|US|US', entries: { '7': { at: NOW, currency: 'USD', p } } }));
+    const fetchBatch = jest.fn(async () => new Map([['7', soldOut()]]));
+    const entries = await priceCollection(['7'], US, () => undefined, undefined, { peek: async () => null, fetchBatch, now: () => NOW });
+    expect(fetchBatch).toHaveBeenCalledTimes(1);
+    expect(computeWorth(['7'], entries, US, 'withShipping', true)).toMatchObject({ total: 0, pricedCount: 0, unpricedIds: ['7'] });
+  });
+});
+
 describe('saved entries', () => {
   it('drops junk, and prices saved for another region', () => {
     const good = entryFromInfo(infoFor('7', [{ price: 20 }]), US, NOW);
     const saved = {
-      v: 1,
+      v: 2,
       region: 'USD|US|US',
       entries: { '7': good, x: good, '8': { at: 'no' }, '9': { at: NOW, currency: 'USD', p: { 'withShipping|local': -5 } } },
     };
