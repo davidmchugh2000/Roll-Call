@@ -20,6 +20,10 @@ export default function TabLayout() {
   const theme = useAppTheme();
   return (
     <Tabs
+      // Android's Back button: from another tab to Roll, from Roll out of the app.
+      // Without these it goes to the first tab in the bar, Search.
+      initialRouteName="index"
+      backBehavior="initialRoute"
       screenOptions={{
         headerShown: false,
         sceneStyle: { backgroundColor: theme.colors.background },
