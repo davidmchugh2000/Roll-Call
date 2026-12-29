@@ -250,6 +250,22 @@ export function buildRollPool(
   return pool;
 }
 
+/**
+ * How many games only the poll check ("Not Recommended" at the chosen count)
+ * keeps out of the roll pool: they pass every other filter. Always 0 with
+ * "Any" players or "8 or more", where the check doesn't apply.
+ */
+export function countLeftOutByPoll(
+  ownGames: GameEntry[],
+  friendGames: GameEntry[],
+  gamePrefs: Record<string, GamePref>,
+  opts: RollPoolOptions
+): number {
+  if (opts.playerCount === null || opts.playerCountAtLeast || opts.notRecommendedThreshold === null) return 0;
+  const size = (o: RollPoolOptions) => buildRollPool(ownGames, friendGames, gamePrefs, o).length;
+  return size({ ...opts, notRecommendedThreshold: null }) - size(opts);
+}
+
 /** Who's playing tonight: you, plus friends by username. */
 export type WhoIsPlaying = { meIsPlaying: boolean; playingFriends: string[] };
 

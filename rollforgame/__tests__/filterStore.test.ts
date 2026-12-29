@@ -183,3 +183,18 @@ describe('filterStore persistence (Q5)', () => {
   });
 });
 
+describe('games the poll left out, brought back', () => {
+  it('lasts until Players changes or the filters are cleared, and is never saved', () => {
+    const s = () => useFilterStore.getState();
+    const saved = () => useFilterStore.persist.getOptions().partialize!(s()) as object;
+    for (const undo of [() => s().setPlayerCount(5), () => s().resetFilters(), () => s().clearFilters()]) {
+      s().setPlayerCount(4);
+      s().bringBackPollLeftOut();
+      s().setMaxTime(90);
+      expect(s().includePollLeftOut).toBe(true);
+      expect(saved()).not.toHaveProperty('includePollLeftOut');
+      undo();
+      expect(s().includePollLeftOut).toBe(false);
+    }
+  });
+});
