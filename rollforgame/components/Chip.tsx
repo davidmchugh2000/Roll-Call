@@ -81,10 +81,28 @@ export function Chip({
         style,
       ]}
     >
-      {dotColor ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dotColor }} /> : null}
+      {dotColor ? <ChipDot color={dotColor} selected={selected} /> : null}
       <Text style={{ fontSize: size === 'sm' ? 12 : 13, fontWeight: '600', color: selected ? c.onPrimary : c.textSecondary }}>
         {label}
       </Text>
     </TouchableOpacity>
+  );
+}
+
+/**
+ * The colored dot in a chip. It can be close to the selected fill, so there it
+ * gets a ring in the label's color. The negative margin keeps the chip the same
+ * width.
+ */
+export function ChipDot({ color, selected }: { color: string; selected: boolean }) {
+  const { onPrimary } = useAppTheme().colors;
+  return (
+    <View
+      testID="chip-dot"
+      style={[
+        { width: 8, height: 8, borderRadius: 4, backgroundColor: color },
+        selected && { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: onPrimary, margin: -2 },
+      ]}
+    />
   );
 }

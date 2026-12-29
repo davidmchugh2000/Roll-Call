@@ -5,6 +5,7 @@ import { complexityLabel } from '@/services/xmlParser';
 import type { ComplexityLabel, GamePref } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
+import { ChipDot } from '@/components/Chip';
 import { Heading, chipShape, primaryButtonShape } from '@/components/Themed';
 
 const COMPLEXITY_LABELS: ComplexityLabel[] = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
@@ -182,7 +183,7 @@ export function GamePrefsSheet({
                   accessibilityLabel={`Complexity ${label}`}
                   accessibilityState={{ selected: active }}
                 >
-                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: complexityColor(theme, label) }} />
+                  <ChipDot color={complexityColor(theme, label)} selected={active} />
                   <Text style={chipText(active)}>{label}</Text>
                 </TouchableOpacity>
               );
