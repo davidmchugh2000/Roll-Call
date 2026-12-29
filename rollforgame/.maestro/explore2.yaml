@@ -1,0 +1,33 @@
+appId: com.rollforgame.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Pick a game for tonight"
+    timeout: 60000
+- takeScreenshot: 40-bigfont-roll
+- tapOn:
+    text: "Search"
+    optional: true
+- takeScreenshot: 41-bigfont-search
+- tapOn:
+    text: "Collection"
+    optional: true
+- takeScreenshot: 42-bigfont-collection
+- tapOn:
+    text: "Roll"
+    optional: true
+- tapOn:
+    text: "Mechanism: any"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 43-gesture-mechanism
+- back
+- openLink: "rollforgame://game/13"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 44-deep-link
+- back
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 45-deep-link-back
