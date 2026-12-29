@@ -1,0 +1,36 @@
+# With the three games from games.sql saved: the Mechanism sheet and Collection.
+appId: com.rollforgame.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Roll, 3 games"
+    timeout: 60000
+
+- tapOn: "Mechanism: any"
+- assertVisible: "Trading"
+- takeScreenshot: 10-mechanism-sheet
+- tapOn: "Search mechanisms…"
+- inputText: "dice"
+- assertNotVisible: "Trading"
+- takeScreenshot: 11-mechanism-search
+- tapOn: "Clear mechanism search"
+- assertVisible: "Trading"
+- tapOn: "Dice Rolling"
+- tapOn: "Done"
+- assertVisible: "Roll, 1 game"
+- tapOn: "Mechanism: 1 selected"
+- assertVisible: "Search mechanisms…"
+
+# The phone's Back closes the sheet and stays on Roll
+- back
+- assertVisible: "Roll, 1 game"
+
+- tapOn: "Collection"
+- assertVisible: "Ticket to Ride"
+- takeScreenshot: 12-collection
+- tapOn: "Search games"
+- inputText: "brass"
+- assertNotVisible: "Ticket to Ride"
+- takeScreenshot: 13-collection-search
+- tapOn: "Clear search"
+- assertVisible: "Ticket to Ride"
