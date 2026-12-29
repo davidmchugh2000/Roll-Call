@@ -15,6 +15,8 @@ import { formatAge } from '@/services/deviceCache';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
 import { Toggle } from '@/components/Toggle';
 import { thumbUri } from '@/services/expansionThumbs';
+import { loadCollection, normalizeUsername } from '@/services/cache';
+import { dataEpoch, isCurrentEpoch } from '@/services/dataEpoch';
 import { useRouter } from 'expo-router';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
@@ -67,9 +69,32 @@ export default function SettingsScreen() {
   const [excludedExpanded, setExcludedExpanded] = useState(false);
   const [excludedFriendExpanded, setExcludedFriendExpanded] = useState(false);
 
-  const handleSaveAccount = () => {
+  // Why the username typed wasn't taken over; the current one stays in use.
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+
+  const handleSaveAccount = async () => {
     const trimmedUser = usernameInput.trim();
     if (!trimmedUser) return;
+    setUsernameError(null);
+    // With games on screen, a new username is loaded first and only taken
+    // over once BGG has sent its collection, so a typo can't replace them.
+    const { games, dropSyncs } = useCollectionStore.getState();
+    const isNew = !!bggUsername && normalizeUsername(trimmedUser) !== normalizeUsername(bggUsername);
+    if (isNew && games.length > 0 && !(await loadCollection(trimmedUser))) {
+      const epoch = dataEpoch();
+      await syncCollection(trimmedUser, true);
+      const known = await loadCollection(trimmedUser);
+      if (!isCurrentEpoch(epoch)) return;
+      if (!known) {
+        const why = useCollectionStore.getState().errorMessage ?? "Couldn't load that collection.";
+        setUsernameError(`${why} Still using ${bggUsername}.`);
+        dropSyncs();
+        return;
+      }
+      // The root layout shows the collection just saved.
+      setBggUsername(trimmedUser);
+      return;
+    }
     setBggUsername(trimmedUser);
     // The root layout also starts a sync when the username changes; the
     // store joins the two into one request.
@@ -152,8 +177,8 @@ export default function SettingsScreen() {
               </Text>
             </TouchableOpacity>
             <Text className="text-textMuted text-xs mt-2">{lastUpdatedText}</Text>
-            {fetchStatus === 'error' && errorMessage ? (
-              <Text className="text-danger text-xs mt-1 font-mono">{errorMessage}</Text>
+            {usernameError || (fetchStatus === 'error' && errorMessage) ? (
+              <Text className="text-danger text-xs mt-1" accessibilityLiveRegion="polite">{usernameError ?? errorMessage}</Text>
             ) : null}
             <View className="flex-row items-center justify-between mt-4 pt-4 border-t border-border">
               <View className="flex-1 pr-3">

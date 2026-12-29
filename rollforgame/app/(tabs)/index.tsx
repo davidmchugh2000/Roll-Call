@@ -89,6 +89,8 @@ export default function RollScreen() {
   const friends = useFriendsStore((s) => s.friends);
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const errorMessage = useCollectionStore((s) => s.errorMessage);
+  const noSuchUser = useCollectionStore((s) => s.noSuchUser);
+  const dropSyncs = useCollectionStore((s) => s.dropSyncs);
   const syncProgress = useCollectionStore((s) => s.syncProgress);
   const plays = usePlaysStore((s) => s.plays);
   const logPlay = usePlaysStore((s) => s.logPlay);
@@ -281,11 +283,28 @@ export default function RollScreen() {
     );
   }
 
+  const changeUsernameLink = (
+    <TouchableOpacity
+      className="py-3 mt-2"
+      hitSlop={8}
+      onPress={() => {
+        // The old username's sync must not land after this.
+        dropSyncs(bggUsername);
+        setSetup('idle');
+        setBggUsername('');
+      }}
+      accessibilityRole="button"
+    >
+      <Text className="text-link text-sm">Change username</Text>
+    </TouchableOpacity>
+  );
+
   // The first sync is running and nothing is saved yet.
   if (games.length === 0 && (fetchStatus === 'loading' || setup === 'started')) {
     return (
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
         <FirstSyncProgress progress={syncProgress} username={bggUsername} />
+        {changeUsernameLink}
       </SafeAreaView>
     );
   }
@@ -295,28 +314,19 @@ export default function RollScreen() {
     return (
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
         <Text className="text-textPrimary text-lg font-semibold mb-2">Couldn't load collection</Text>
-        <Text className="text-textSecondary text-sm text-center mb-2">
-          Check your internet connection and your BGG username.
-        </Text>
-        {errorMessage ? (
-          <Text className="text-danger text-xs text-center mb-4 font-mono">{errorMessage}</Text>
-        ) : null}
-        <TouchableOpacity
-          className="bg-surface border-border px-6 py-3 mt-2"
-          style={[controlShape(theme), { minHeight: 44, justifyContent: 'center' }]}
-          onPress={() => syncCollection(bggUsername, true)}
-          accessibilityRole="button"
-        >
-          <Text className="text-link font-semibold">Retry</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          className="py-3 mt-2"
-          hitSlop={8}
-          onPress={() => setBggUsername('')}
-          accessibilityRole="button"
-        >
-          <Text className="text-link text-sm">Change username</Text>
-        </TouchableOpacity>
+        <Text className="text-textSecondary text-sm text-center mb-2">{errorMessage}</Text>
+        {/* Asking again won't help a username BGG doesn't know. */}
+        {!noSuchUser && (
+          <TouchableOpacity
+            className="bg-surface border-border px-6 py-3 mt-2"
+            style={[controlShape(theme), { minHeight: 44, justifyContent: 'center' }]}
+            onPress={() => syncCollection(bggUsername, true)}
+            accessibilityRole="button"
+          >
+            <Text className="text-link font-semibold">Retry</Text>
+          </TouchableOpacity>
+        )}
+        {changeUsernameLink}
       </SafeAreaView>
     );
   }
@@ -353,7 +363,7 @@ export default function RollScreen() {
               }}
             >
               <Text style={{ flex: 1, color: c.textSecondary, fontSize: 12 }}>
-                Couldn't sync with BGG. Rolling from your saved games.
+                {noSuchUser && errorMessage ? errorMessage : "Couldn't sync with BGG. Rolling from your saved games."}
               </Text>
               <TouchableOpacity
                 onPress={() => syncCollection(bggUsername, true)}

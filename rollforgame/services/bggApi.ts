@@ -136,14 +136,25 @@ type RetryOptions = {
   onQueued?: () => void;
   /** Go through the shared BGG queue (default true). */
   queued?: boolean;
+  /**
+   * Stop retrying once requests have failed for this long in a row, for when
+   * someone is watching. BGG saying "preparing" (202) or "slow down" (429)
+   * isn't a failure here: those keep the full wait.
+   */
+  giveUpAfterMs?: number;
+  /** Nobody wants the answer anymore: don't ask BGG again. */
+  isCancelled?: () => boolean;
 };
 
 async function fetchWithRetry(
   url: string,
-  { retries = MAX_RETRIES, timeoutMs, onQueued, queued = true }: RetryOptions = {}
+  { retries = MAX_RETRIES, timeoutMs, onQueued, queued = true, giveUpAfterMs = Infinity, isCancelled }: RetryOptions = {}
 ): Promise<string> {
   let lastError: unknown = null;
+  let failingSince: number | null = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
+    if (isCancelled?.()) throw new BGGError('BGG request cancelled');
+    const started = Date.now();
     try {
       const res = await (queued ? bggQueue(() => fetchBGG(url, timeoutMs)) : fetchBGG(url, timeoutMs));
       const xml = checkBGGResponse(res);
@@ -151,11 +162,15 @@ async function fetchWithRetry(
       // 202: BGG is building the collection; tell the caller once per wait.
       onQueued?.();
       lastError = new BGGError('BGG collection still queued after max retries', 202);
+      failingSince = null;
     } catch (err) {
       if (!(err instanceof BGGError) || !err.retryable) throw err;
       lastError = err;
+      failingSince = err.status === 429 ? null : failingSince ?? started;
     }
-    if (attempt < retries) await delay(backoffMs(attempt));
+    const patience: number = failingSince === null ? Infinity : failingSince + giveUpAfterMs - Date.now();
+    if (patience <= 0) break;
+    if (attempt < retries) await delay(Math.min(backoffMs(attempt), patience));
   }
   throw lastError instanceof Error ? lastError : new BGGError('BGG fetch failed after max retries');
 }
@@ -164,22 +179,36 @@ export function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export type CollectionFetchOptions = {
-  /** Called each time BGG answers 202 ("preparing your collection"); it is retried. */
-  onQueued?: () => void;
-};
+/** onQueued is called each time BGG answers 202 ("preparing your collection"); it is retried. */
+export type CollectionFetchOptions = Pick<RetryOptions, 'onQueued' | 'giveUpAfterMs' | 'isCancelled'>;
+
+/** BGG answered that there is no such username. */
+export function isUnknownUserError(err: unknown): boolean {
+  return err instanceof Error && /invalid username/i.test(err.message);
+}
+
+/** Why a collection couldn't be loaded, in words for the screen. */
+export function collectionErrorText(err: unknown, username: string): string {
+  if (isUnknownUserError(err)) return `BGG has no user called ${username}. Check the spelling.`;
+  if (err instanceof BGGError) {
+    if (err.status === undefined) return "Can't reach BoardGameGeek. Check your internet connection, or try again later.";
+    if (err.status === 202) return 'BoardGameGeek is still preparing your collection. Try again in a minute.';
+    if (err.retryable) return 'BoardGameGeek is having trouble right now. Try again in a few minutes.';
+  }
+  return err instanceof Error ? err.message : 'Unknown error';
+}
 
 export async function fetchCollection(username: string, options: CollectionFetchOptions = {}): Promise<BGGCollectionItem[]> {
   // own=1: only owned games (the app rolls from what's on the shelf); BGG
   // answers with less, and the own check below stays as a guard.
   const url = `${BASE_URL}/collection?username=${encodeURIComponent(username)}&own=1&excludesubtype=boardgameexpansion&stats=1`;
-  const xml = await fetchWithRetry(url, { onQueued: options.onQueued });
+  const xml = await fetchWithRetry(url, options);
   return parseCollection(xml).filter((item) => item.own);
 }
 
 export async function fetchExpansions(username: string, options: CollectionFetchOptions = {}): Promise<BGGCollectionItem[]> {
   const url = `${BASE_URL}/collection?username=${encodeURIComponent(username)}&own=1&subtype=boardgameexpansion&stats=1`;
-  const xml = await fetchWithRetry(url, { onQueued: options.onQueued });
+  const xml = await fetchWithRetry(url, options);
   return parseCollection(xml).filter((item) => item.own);
 }
 
