@@ -15,6 +15,8 @@ type FilterStore = {
   minTime: number;
   maxTime: number;
   includeFriendGames: boolean;
+  includeExpansions: boolean;
+  mechanismFilter: string[];
   setPlayerCount: (count: number | null) => void;
   toggleComplexityLabel: (label: ComplexityLabel) => void;
   setAllComplexity: () => void;
@@ -22,6 +24,9 @@ type FilterStore = {
   setMinTime: (min: number) => void;
   setMaxTime: (max: number) => void;
   setIncludeFriendGames: (value: boolean) => void;
+  setIncludeExpansions: (value: boolean) => void;
+  toggleMechanism: (mech: string) => void;
+  clearMechanismFilter: () => void;
   resetFilters: () => void;
   hasActiveFilters: () => boolean;
 };
@@ -32,6 +37,8 @@ const DEFAULT_STATE = {
   minTime: 0,
   maxTime: 240,
   includeFriendGames: false,
+  includeExpansions: false,
+  mechanismFilter: [] as string[],
 };
 
 export const useFilterStore = create<FilterStore>((set, get) => ({
@@ -61,6 +68,16 @@ export const useFilterStore = create<FilterStore>((set, get) => ({
   setMaxTime: (max) => set({ maxTime: max }),
 
   setIncludeFriendGames: (value) => set({ includeFriendGames: value }),
+
+  setIncludeExpansions: (value) => set({ includeExpansions: value }),
+
+  toggleMechanism: (mech) => {
+    const current = get().mechanismFilter;
+    const next = current.includes(mech) ? current.filter((m) => m !== mech) : [...current, mech];
+    set({ mechanismFilter: next });
+  },
+
+  clearMechanismFilter: () => set({ mechanismFilter: [] }),
 
   resetFilters: () => set({ ...DEFAULT_STATE }),
 

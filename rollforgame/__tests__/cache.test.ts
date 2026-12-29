@@ -1,0 +1,160 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  saveCollection,
+  loadCollection,
+  saveFriendCollection,
+  loadFriendCollection,
+  clearFriendCollection,
+  saveBlacklistInfo,
+  loadBlacklistInfo,
+  saveManualAdds,
+  loadManualAdds,
+  saveRemovedFriendGames,
+  loadRemovedFriendGames,
+  trimDescription,
+  CHUNK_SIZE,
+  MAX_DESCRIPTION,
+} from '@/services/cache';
+import { game } from './helpers/fixtures';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
+
+const many = (n: number) =>
+  Array.from({ length: n }, (_, i) =>
+    game(String(i), { description: `Description ${i}`, expansionIds: ['a', 'b', 'c'] })
+  );
+
+beforeEach(() => AsyncStorage.clear());
+
+async function allKeys() {
+  return [...(await AsyncStorage.getAllKeys())].sort();
+}
+
+describe('chunked collection storage (H3)', () => {
+  it('round-trips a large collection, keeping descriptions', async () => {
+    const games = many(CHUNK_SIZE * 2 + 5);
+    await saveCollection('alice', games);
+    const loaded = (await loadCollection('alice'))!;
+    expect(loaded).toHaveLength(games.length);
+    expect(loaded.map((g) => g.bggId)).toEqual(games.map((g) => g.bggId));
+    expect(loaded[CHUNK_SIZE + 1].description).toBe(`Description ${CHUNK_SIZE + 1}`);
+    expect(loaded[0].title).toBe('Game 0');
+  });
+
+  it('splits rows so no single key holds the whole collection', async () => {
+    await saveCollection('alice', many(CHUNK_SIZE * 3));
+    const keys = (await allKeys()).filter((k) => k.includes('/rows/'));
+    expect(keys).toHaveLength(3);
+    for (const k of keys) {
+      const rows = JSON.parse((await AsyncStorage.getItem(k))!);
+      expect(rows.length).toBeLessThanOrEqual(CHUNK_SIZE);
+    }
+  });
+
+  it('keeps descriptions out of the rows', async () => {
+    await saveCollection('alice', many(3));
+    const rowKey = (await allKeys()).find((k) => k.includes('/rows/'))!;
+    const raw = (await AsyncStorage.getItem(rowKey))!;
+    expect(raw).not.toContain('Description');
+  });
+
+  it('keeps expansion ids (the roll filter needs them for owned-expansion player counts)', async () => {
+    await saveCollection('alice', many(3));
+    const loaded = (await loadCollection('alice'))!;
+    expect(loaded[0].expansionIds).toEqual(['a', 'b', 'c']);
+  });
+
+  it('defaults expansion ids for rows saved without them', async () => {
+    await AsyncStorage.multiSet([
+      ['@rfg/v2/collection/alice/rows/0', JSON.stringify([{ ...game('1'), expansionIds: undefined }])],
+      ['@rfg/v2/collection/alice/desc/0', '{}'],
+      ['@rfg/v2/collection/alice/meta', JSON.stringify({ v: 2, chunks: 1, count: 1 })],
+    ]);
+    expect((await loadCollection('alice'))![0].expansionIds).toEqual([]);
+  });
+
+  it('decodes HTML entities in titles from the old format', async () => {
+    await AsyncStorage.setItem(
+      '@rfg/collection/alice',
+      JSON.stringify([game('1', { title: 'Tzolk&#039;in' })])
+    );
+    expect((await loadCollection('alice'))![0].title).toBe("Tzolk'in");
+  });
+
+  it('caps very long descriptions', async () => {
+    const long = 'word '.repeat(2000);
+    await saveCollection('alice', [game('1', { description: long })]);
+    const [g] = (await loadCollection('alice'))!;
+    expect(g.description.length).toBeLessThanOrEqual(MAX_DESCRIPTION + 1);
+    expect(g.description.endsWith('…')).toBe(true);
+    expect(trimDescription('short')).toBe('short');
+  });
+
+  it('removes leftover chunks when the collection shrinks', async () => {
+    await saveCollection('alice', many(CHUNK_SIZE * 3));
+    await saveCollection('alice', many(5));
+    const rows = (await allKeys()).filter((k) => k.includes('/rows/'));
+    expect(rows).toHaveLength(1);
+    expect(await loadCollection('alice')).toHaveLength(5);
+  });
+
+  it('reads the old single-blob format and removes it on the next save', async () => {
+    await AsyncStorage.setItem('@rfg/collection/alice', JSON.stringify([game('old')]));
+    expect((await loadCollection('alice'))!.map((g) => g.bggId)).toEqual(['old']);
+    await saveCollection('alice', [game('new')]);
+    expect(await AsyncStorage.getItem('@rfg/collection/alice')).toBeNull();
+    expect((await loadCollection('alice'))!.map((g) => g.bggId)).toEqual(['new']);
+  });
+
+  it('returns null when nothing is saved', async () => {
+    expect(await loadCollection('nobody')).toBeNull();
+  });
+
+  it('stores friend collections the same way and clears them on remove', async () => {
+    await saveFriendCollection('bob', many(4));
+    expect(await loadFriendCollection('bob')).toHaveLength(4);
+    await clearFriendCollection('bob');
+    expect(await loadFriendCollection('bob')).toBeNull();
+    expect((await allKeys()).filter((k) => k.includes('bob'))).toEqual([]);
+  });
+
+  it('stores blacklisted games with capped descriptions, keeping expansion ids', async () => {
+    await saveBlacklistInfo({
+      '1': game('1', { expansionIds: ['x', 'y'], description: 'word '.repeat(2000) }),
+    });
+    const saved = (await loadBlacklistInfo())['1'];
+    expect(saved.expansionIds).toEqual(['x', 'y']);
+    expect(saved.description.length).toBeLessThanOrEqual(MAX_DESCRIPTION + 1);
+  });
+});
+
+describe('v1.1 storage keys', () => {
+  it('migrates v1.1 custom games (@rfg/customGames) into manual adds once', async () => {
+    const custom = game('custom-1', { source: 'custom', title: 'Home Brew' });
+    await AsyncStorage.setItem('@rfg/customGames', JSON.stringify([custom]));
+    await saveManualAdds({ '9': game('9') });
+
+    const adds = await loadManualAdds();
+    expect(Object.keys(adds).sort()).toEqual(['9', 'custom-1']);
+    expect(adds['custom-1'].source).toBe('custom');
+    expect(await AsyncStorage.getItem('@rfg/customGames')).toBeNull();
+    // Second load reads only the new key.
+    expect(Object.keys(await loadManualAdds()).sort()).toEqual(['9', 'custom-1']);
+  });
+
+  it('reads and writes removed friend games under @rfg/removedFriendGames', async () => {
+    // Data written by a v1.1 build.
+    await AsyncStorage.setItem(
+      '@rfg/removedFriendGames',
+      JSON.stringify({ bob: [game('5', { source: 'friend' })] })
+    );
+    expect((await loadRemovedFriendGames()).bob.map((g) => g.bggId)).toEqual(['5']);
+
+    await saveRemovedFriendGames({ bob: [game('6', { description: 'word '.repeat(2000) })] });
+    const raw = JSON.parse((await AsyncStorage.getItem('@rfg/removedFriendGames'))!);
+    expect(raw.bob[0].bggId).toBe('6');
+    expect(raw.bob[0].description.length).toBeLessThanOrEqual(MAX_DESCRIPTION + 1);
+  });
+});

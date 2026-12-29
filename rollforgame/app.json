@@ -2,7 +2,7 @@
   "expo": {
     "name": "Roll For Game",
     "slug": "roll-for-game",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "scheme": "rollforgame",
     "orientation": "portrait",
     "icon": "./assets/icon.png",

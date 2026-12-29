@@ -1,0 +1,313 @@
+import React from 'react';
+import { Alert } from 'react-native';
+import GameScreen from '@/app/game/[id]';
+import CatalogRedirect from '@/app/catalog/[id]';
+import { getCachedCatalogDetails, getCatalogDetails, toCatalogDetails, CatalogDetailsError } from '@/services/catalogDetails';
+import { getPrices, parsePriceResponse } from '@/services/prices';
+import { useCollectionStore } from '@/stores/collectionStore';
+import { useFriendsStore } from '@/stores/friendsStore';
+import { game, thingItem } from './helpers/fixtures';
+import { rawPrices } from './helpers/pricesFixture';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
+const mockRouter = { push: jest.fn(), back: jest.fn() };
+let mockParams: Record<string, string> = {};
+const mockRedirect = jest.fn();
+jest.mock('expo-router', () => ({
+  useRouter: () => mockRouter,
+  useLocalSearchParams: () => mockParams,
+  Redirect: (props: { href: unknown }) => {
+    mockRedirect(props.href);
+    return null;
+  },
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock('@/services/catalogDetails', () => {
+  const actual = jest.requireActual('@/services/catalogDetails');
+  return { ...actual, getCatalogDetails: jest.fn(), getCachedCatalogDetails: jest.fn() };
+});
+jest.mock('@/services/prices', () => {
+  const actual = jest.requireActual('@/services/prices');
+  return { ...actual, getPrices: jest.fn() };
+});
+const detailsMock = getCatalogDetails as jest.MockedFunction<typeof getCatalogDetails>;
+const cachedMock = getCachedCatalogDetails as jest.MockedFunction<typeof getCachedCatalogDetails>;
+const pricesMock = getPrices as jest.MockedFunction<typeof getPrices>;
+
+// react-test-renderer comes with jest-expo and has no bundled types.
+type ReactTestInstance = { props: Record<string, any>; children: (ReactTestInstance | string)[] };
+type ReactTestRenderer = {
+  root: { findAll(test: (n: ReactTestInstance) => boolean): ReactTestInstance[] };
+  toJSON(): unknown;
+  unmount(): void;
+};
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { act, create } = require('react-test-renderer') as {
+  act: (fn: () => Promise<void> | void) => Promise<void>;
+  create: (el: React.ReactElement) => ReactTestRenderer;
+};
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function textOf(tree: ReactTestRenderer): string {
+  const out: string[] = [];
+  const walk = (n: unknown) => {
+    if (typeof n === 'string') out.push(n);
+    else if (Array.isArray(n)) n.forEach(walk);
+    else if (n && typeof n === 'object' && 'children' in n) ((n as { children: unknown[] | null }).children ?? []).forEach(walk);
+  };
+  walk(tree.toJSON());
+  return out.join('').replace(/\s+/g, ' ');
+}
+
+function pressByText(tree: ReactTestRenderer, label: string) {
+  const text = (n: ReactTestInstance | string): string => (typeof n === 'string' ? n : n.children.map(text).join(''));
+  const hits = tree.root.findAll((n) => typeof n.props.onPress === 'function' && text(n) === label);
+  if (!hits.length) throw new Error(`Nothing to press with "${label}"`);
+  hits[hits.length - 1].props.onPress();
+}
+
+function pressByLabel(tree: ReactTestRenderer, label: string) {
+  const hits = tree.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel === label);
+  if (!hits.length) throw new Error(`Nothing labelled "${label}"`);
+  hits[0].props.onPress();
+}
+
+const trees: ReactTestRenderer[] = [];
+async function render(el: React.ReactElement = <GameScreen />): Promise<ReactTestRenderer> {
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(el);
+  });
+  trees.push(tree);
+  return tree;
+}
+
+// Catan-like: 3–4 players, best with 4, recommended with 3–4.
+const catan = toCatalogDetails(
+  thingItem('13', {
+    name: 'Catan',
+    minplayers: '3',
+    maxplayers: '4',
+    minplaytime: '60',
+    maxplaytime: '120',
+    averageweight: '2.3',
+    playerPollData: [
+      { numPlayers: '2', best: 0, recommended: 2, notRecommended: 50 },
+      { numPlayers: '3', best: 20, recommended: 40, notRecommended: 5 },
+      { numPlayers: '4', best: 60, recommended: 20, notRecommended: 2 },
+    ],
+  })
+);
+const prices = parsePriceResponse(rawPrices, '13');
+
+beforeEach(async () => {
+  mockParams = { id: '13' };
+  mockRouter.push.mockReset();
+  mockRouter.back.mockReset();
+  mockRedirect.mockReset();
+  detailsMock.mockReset();
+  cachedMock.mockReset();
+  pricesMock.mockReset();
+  cachedMock.mockResolvedValue(null);
+  detailsMock.mockResolvedValue({ value: catan, savedAt: Date.now(), stale: false });
+  pricesMock.mockResolvedValue({ value: prices, savedAt: Date.now(), stale: false });
+  await act(async () => {
+    useCollectionStore.setState({ games: [], gamePrefs: {} });
+    useFriendsStore.setState({ friends: [] });
+  });
+});
+afterEach(async () => {
+  await act(async () => trees.splice(0).forEach((t) => t.unmount()));
+});
+
+describe('game page for a searched game', () => {
+  it('shows player counts, BGG best count, time, complexity and deals', async () => {
+    const text = textOf(await render());
+    expect(text).toContain('Catan');
+    expect(text).toContain('Players3–4 players');
+    expect(text).toContain('Best with4');
+    expect(text).toContain('Time60–120 min');
+    expect(text).toContain('Medium Light · 2.3');
+    expect(text).toContain('Deals');
+    expect(text).toContain('Store in the US');
+  });
+
+  it('leaves out preferences and collection actions', async () => {
+    const text = textOf(await render());
+    expect(text).not.toContain('Your preferences');
+    expect(text).not.toContain('Include in rolls');
+    expect(text).not.toContain('Remove from collection');
+  });
+
+  it('shows a Recommended chip only when it says more than the box and "best"', async () => {
+    expect(textOf(await render())).not.toContain('Recommended');
+    const wide = { ...catan, minPlayers: 2, maxPlayers: 6, bestWith: ['4'], recommendedWith: ['3', '4', '5'] };
+    detailsMock.mockResolvedValue({ value: wide, savedAt: Date.now(), stale: false });
+    const text = textOf(await render());
+    expect(text).toContain('Players2–6 players');
+    expect(text).toContain('Recommended3–5');
+  });
+
+  it('offers Retry when BGG fails and nothing is saved', async () => {
+    detailsMock.mockRejectedValue(new CatalogDetailsError('x', 'failed'));
+    const text = textOf(await render());
+    expect(text).toContain("Couldn't load this game from BGG");
+  });
+});
+
+describe('game page for a game in the collection', () => {
+  const owned = game('13', { title: 'Catan (mine)', minPlayers: 3, maxPlayers: 4 });
+
+  it('shows the same facts and deals as a searched game, plus preferences', async () => {
+    await act(async () =>
+      useCollectionStore.setState({ games: [owned], gamePrefs: { '13': { preferredPlayerCounts: [4, 3], preferredPlaytime: 60 } } })
+    );
+    const text = textOf(await render());
+    expect(text).toContain('Players3–4 players');
+    expect(text).toContain('Best with4');
+    expect(text).toContain('Store in the US');
+    expect(text).toContain('Your preferences');
+    expect(text).toContain('3, 4 players · 60 min');
+    expect(text).toContain('Include in rolls');
+    expect(text).toContain('Remove from collection…');
+  });
+
+  it('says when no preferences are set', async () => {
+    await act(async () => useCollectionStore.setState({ games: [owned] }));
+    expect(textOf(await render())).toContain("None set, BGG's numbers are used");
+  });
+
+  it('uses the saved collection data when BGG cannot be reached', async () => {
+    detailsMock.mockRejectedValue(new CatalogDetailsError('x', 'failed'));
+    const offline = game('13', {
+      title: 'Catan (saved)',
+      minPlayers: 3,
+      maxPlayers: 4,
+      playerPollData: [{ numPlayers: '4', best: 30, recommended: 5, notRecommended: 1 }],
+    });
+    await act(async () => useCollectionStore.setState({ games: [offline] }));
+    const text = textOf(await render());
+    expect(text).toContain('Catan (saved)');
+    expect(text).toContain('Players3–4 players');
+    expect(text).toContain('Best with4');
+    expect(text).not.toContain("Couldn't load this game");
+  });
+
+  it('edits preferences in a sheet and saves them', async () => {
+    await act(async () => useCollectionStore.setState({ games: [owned] }));
+    const tree = await render();
+    expect(textOf(tree)).not.toContain('Player counts');
+    await act(async () => pressByLabel(tree, 'Edit your preferences for this game'));
+    expect(textOf(tree)).toContain('Player counts');
+    await act(async () => pressByText(tree, '2'));
+    await act(async () => pressByText(tree, '5'));
+    await act(async () => pressByText(tree, '90m'));
+    await act(async () => pressByText(tree, 'Save'));
+    expect(useCollectionStore.getState().gamePrefs['13']).toEqual({
+      preferredPlayerCounts: [2, 5],
+      preferredPlaytime: 90,
+      manualWeight: null,
+    });
+    expect(textOf(tree)).toContain('2, 5 players · 90 min');
+    expect(textOf(tree)).not.toContain('Player counts');
+  });
+
+  it('toggles whether the game is rolled', async () => {
+    await act(async () => useCollectionStore.setState({ games: [owned] }));
+    const tree = await render();
+    const sw = tree.root.findAll((n) => n.props.accessibilityLabel === 'Include in rolls' && typeof n.props.onValueChange === 'function');
+    await act(async () => sw[0].props.onValueChange(false));
+    expect(useCollectionStore.getState().games[0].enabled).toBe(false);
+  });
+
+  it('asks before removing', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await act(async () => useCollectionStore.setState({ games: [owned] }));
+    const tree = await render();
+    await act(async () => pressByText(tree, 'Remove from collection…'));
+    const buttons = alert.mock.calls[0][2]!.map((b) => b.text);
+    expect(buttons).toEqual(['Cancel', 'Remove (this session)', 'Always Exclude']);
+    alert.mockRestore();
+  });
+});
+
+describe('game page for a custom game', () => {
+  const custom = game('custom-1', { title: 'Garage Game', source: 'custom', minPlayers: 2, maxPlayers: 5, averageWeight: 0 });
+
+  it('works without BGG or deals', async () => {
+    mockParams = { id: 'custom-1' };
+    await act(async () => useCollectionStore.setState({ games: [custom] }));
+    const text = textOf(await render());
+    expect(text).toContain('Garage Game');
+    expect(text).toContain('Players2–5 players');
+    expect(text).toContain('Custom game');
+    expect(text).toContain('Your preferences');
+    expect(text).toContain('Delete this game…');
+    expect(text).not.toContain('Deals');
+    expect(text).not.toContain('BoardGameGeek');
+    expect(detailsMock).not.toHaveBeenCalled();
+    expect(pricesMock).not.toHaveBeenCalled();
+  });
+
+  it('deletes it after asking', async () => {
+    mockParams = { id: 'custom-1' };
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await act(async () => useCollectionStore.setState({ games: [custom] }));
+    const tree = await render();
+    await act(async () => pressByText(tree, 'Delete this game…'));
+    const del = alert.mock.calls[0][2]!.find((b) => b.text === 'Delete')!;
+    await act(async () => del.onPress!());
+    expect(useCollectionStore.getState().games).toEqual([]);
+    expect(mockRouter.back).toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  it('leaves out unknown time and does not mention BGG numbers', async () => {
+    mockParams = { id: 'custom-1' };
+    const noTime = { ...custom, minPlaytime: 0, maxPlaytime: 0 };
+    await act(async () => useCollectionStore.setState({ games: [noTime], gamePrefs: {} }));
+    const text = textOf(await render());
+    expect(text).not.toContain('Unknown');
+    expect(text).not.toContain('Time');
+    expect(text).toContain('None set');
+    expect(text).not.toContain("BGG's numbers");
+  });
+
+  it('shows the preferred play time when the game has none', async () => {
+    mockParams = { id: 'custom-1' };
+    const noTime = { ...custom, minPlaytime: 0, maxPlaytime: 0 };
+    await act(async () =>
+      useCollectionStore.setState({ games: [noTime], gamePrefs: { 'custom-1': { preferredPlaytime: 45 } } })
+    );
+    expect(textOf(await render())).toContain('Time45 min');
+  });
+
+  it('says so when the custom game is gone', async () => {
+    mockParams = { id: 'custom-9' };
+    expect(textOf(await render())).toContain("isn't in your collection anymore");
+  });
+});
+
+describe("game page for a friend's game", () => {
+  it('shows the game and deals but no preferences', async () => {
+    const theirs = game('13', { source: 'friend', friendUsername: 'sam' });
+    await act(async () => useFriendsStore.setState({ friends: [{ username: 'sam', games: [theirs] } as never] }));
+    const text = textOf(await render());
+    expect(text).toContain("sam's game");
+    expect(text).toContain('Deals');
+    expect(text).not.toContain('Your preferences');
+    expect(text).not.toContain('Remove from collection');
+  });
+});
+
+describe('/catalog/<id>', () => {
+  it('redirects to /game/<id>, keeping the name and year', async () => {
+    mockParams = { id: '13', name: 'Catan', year: '1995' };
+    await render(<CatalogRedirect />);
+    expect(mockRedirect).toHaveBeenCalledWith({ pathname: '/game/[id]', params: { id: '13', name: 'Catan', year: '1995' } });
+  });
+});

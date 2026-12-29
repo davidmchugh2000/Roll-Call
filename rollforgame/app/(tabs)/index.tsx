@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,8 +6,11 @@ import {
   TouchableOpacity,
   Image,
   ActivityIndicator,
-  PanResponder,
+  Modal,
+  TextInput,
+  FlatList,
 } from 'react-native';
+import { Slider } from '@miblanchard/react-native-slider';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useCollectionStore } from '@/stores/collectionStore';
@@ -16,14 +19,9 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { gameMatchesFilters } from '@/services/rollFilter';
 import type { GameEntry, ComplexityLabel } from '@/types/bgg';
-
-const COMPLEXITY_COLORS: Record<ComplexityLabel, string> = {
-  Light: '#10B981',
-  'Medium Light': '#06B6D4',
-  Medium: '#F59E0B',
-  'Medium Heavy': '#F97316',
-  Heavy: '#EF4444',
-};
+import { useAppTheme } from '@/theme/useAppTheme';
+import { complexityColor } from '@/theme/themes';
+import { Heading, cardShape, chipShape, controlShape, primaryButtonShape } from '@/components/Themed';
 
 const PLAYER_OPTIONS = [null, 1, 2, 3, 4, 5, 6] as const;
 
@@ -44,6 +42,8 @@ function formatTime(min: number, max: number): string {
 }
 
 export default function RollScreen() {
+  const theme = useAppTheme();
+  const c = theme.colors;
   const router = useRouter();
   const notRecommendedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
   const bggUsername = useSettingsStore((s) => s.bggUsername);
@@ -53,15 +53,23 @@ export default function RollScreen() {
   const getFilteredGames = useCollectionStore((s) => s.getFilteredGames);
   const gamePrefs = useCollectionStore((s) => s.gamePrefs);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
+  const getAllFriendGames = useFriendsStore((s) => s.getAllFriendGames);
   const friends = useFriendsStore((s) => s.friends);
   const toggleFriend = useFriendsStore((s) => s.toggleFriend);
-  const getAllFriendGames = useFriendsStore((s) => s.getAllFriendGames);
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const errorMessage = useCollectionStore((s) => s.errorMessage);
 
   const [result, setResult] = useState<GameEntry | null>(null);
   const [rolling, setRolling] = useState(false);
   const [noGamesFound, setNoGamesFound] = useState(false);
+  const [showMechModal, setShowMechModal] = useState(false);
+  const [mechSearch, setMechSearch] = useState('');
+
+  const allMechanisms = useMemo(() => {
+    const mechs = new Set<string>();
+    games.forEach((g) => g.mechanisms?.forEach((m) => mechs.add(m)));
+    return Array.from(mechs).sort();
+  }, [games]);
 
   const handleRoll = useCallback(() => {
     setRolling(true);
@@ -74,8 +82,9 @@ export default function RollScreen() {
         minTime: filters.minTime,
         maxTime: filters.maxTime,
         notRecommendedThreshold,
-        includeExpansions: false,
+        includeExpansions: filters.includeExpansions,
         includeFriendGames: false,
+        mechanismFilter: filters.mechanismFilter,
       });
 
       // Friend games skip the BGG poll check (notRecommendedThreshold: null)
@@ -106,15 +115,16 @@ export default function RollScreen() {
     return (
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
         <Text className="text-5xl mb-4">🎲</Text>
-        <Text className="text-textPrimary text-2xl font-bold mb-2">Roll For Game</Text>
+        <Heading className="text-textPrimary text-2xl mb-2">Roll For Game</Heading>
         <Text className="text-textSecondary text-center mb-6">
           Set your BoardGameGeek username in Settings to load your collection.
         </Text>
         <TouchableOpacity
-          className="bg-primary px-6 py-3 rounded-xl"
+          className="bg-primary px-6 py-3"
+          style={primaryButtonShape(theme)}
           onPress={() => router.push('/(tabs)/settings')}
         >
-          <Text className="text-black font-semibold text-base">Go to Settings</Text>
+          <Text className="text-onPrimary font-semibold text-base">Go to Settings</Text>
         </TouchableOpacity>
       </SafeAreaView>
     );
@@ -124,7 +134,7 @@ export default function RollScreen() {
   if (fetchStatus === 'loading' && games.length === 0) {
     return (
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
-        <ActivityIndicator color="#06B6D4" size="large" />
+        <ActivityIndicator color={c.primary} size="large" />
         <Text className="text-textSecondary mt-4 text-sm">Loading your collection…</Text>
       </SafeAreaView>
     );
@@ -142,10 +152,11 @@ export default function RollScreen() {
           <Text className="text-danger text-xs text-center mb-4 font-mono">{errorMessage}</Text>
         ) : null}
         <TouchableOpacity
-          className="bg-surface border border-border px-6 py-3 rounded-xl mt-2"
+          className="bg-surface border-border px-6 py-3 mt-2"
+          style={controlShape(theme)}
           onPress={() => syncCollection(bggUsername, true)}
         >
-          <Text className="text-primary font-semibold">Retry</Text>
+          <Text className="text-link font-semibold">Retry</Text>
         </TouchableOpacity>
       </SafeAreaView>
     );
@@ -166,7 +177,7 @@ export default function RollScreen() {
       >
         <View className="flex-1 px-4 pt-3 pb-4">
           {/* Header */}
-          <Text className="text-textPrimary text-2xl font-bold mb-0.5">Roll For Game</Text>
+          <Heading className="text-textPrimary text-2xl mb-0.5">Roll For Game</Heading>
           <Text className="text-textSecondary text-xs mb-4">
             {fetchStatus === 'loading' ? 'Syncing collection…' : 'Pick a game for tonight'}
           </Text>
@@ -183,14 +194,14 @@ export default function RollScreen() {
                 <TouchableOpacity
                   key={label}
                   onPress={() => filters.setPlayerCount(count === null || active ? null : count)}
-                  className={`rounded-full px-3 py-1.5 border ${
-                    active ? 'border-primary' : 'bg-surface border-border'
+                  className={`px-3 py-1.5 ${
+                    active ? 'bg-primary border-strong' : 'bg-surface border-border'
                   }`}
-                  style={active ? { backgroundColor: '#06B6D4' } : {}}
+                  style={chipShape(theme)}
                 >
                   <Text
                     className={`text-sm font-semibold ${
-                      active ? 'text-black' : 'text-textSecondary'
+                      active ? 'text-onPrimary' : 'text-textSecondary'
                     }`}
                   >
                     {label}
@@ -210,7 +221,7 @@ export default function RollScreen() {
               const active = isAny
                 ? filters.complexityLabels.length === ALL_COMPLEXITY_LABELS.length
                 : filters.complexityLabels.length < ALL_COMPLEXITY_LABELS.length && filters.complexityLabels.includes(item as ComplexityLabel);
-              const color = isAny ? '#06B6D4' : COMPLEXITY_COLORS[item as ComplexityLabel];
+              const color = isAny ? c.primary : complexityColor(theme, item as ComplexityLabel);
               return (
                 <TouchableOpacity
                   key={item}
@@ -222,12 +233,14 @@ export default function RollScreen() {
                     }
                   }}
                   style={{
-                    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 99, borderWidth: 1,
-                    backgroundColor: active ? color : 'transparent',
-                    borderColor: active ? color : '#2A2A2A',
+                    paddingHorizontal: 12, paddingVertical: 6, ...chipShape(theme),
+                    flexDirection: 'row', alignItems: 'center', gap: 6,
+                    backgroundColor: active ? c.primary : 'transparent',
+                    borderColor: active ? c.strong : c.border,
                   }}
                 >
-                  <Text style={{ fontSize: 13, fontWeight: '600', color: active ? '#000' : '#A3A3A3' }}>
+                  {!isAny && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />}
+                  <Text style={{ fontSize: 13, fontWeight: '600', color: active ? c.onPrimary : c.textSecondary }}>
                     {item}
                   </Text>
                 </TouchableOpacity>
@@ -235,59 +248,175 @@ export default function RollScreen() {
             })}
           </View>
 
+
           {/* Play time */}
           <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
             Play Time
           </Text>
-          <RangeSlider
-            labels={TIME_STEP_LABELS}
-            lowIndex={timeLowIndex}
-            highIndex={timeHighIndex}
-            onChangeLow={(i) => filters.setMinTime(TIME_STEPS[i])}
-            onChangeHigh={(i) => filters.setMaxTime(TIME_STEPS[i])}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 2 }}>
+            {TIME_STEP_LABELS.map((label, i) => (
+              <Text
+                key={i}
+                style={{
+                  fontSize: 10,
+                  color: i >= timeLowIndex && i <= timeHighIndex ? c.primary : c.textMuted,
+                  fontWeight: (i === timeLowIndex || i === timeHighIndex) ? '700' : '400',
+                }}
+              >
+                {label}
+              </Text>
+            ))}
+          </View>
+          <Slider
+            value={[timeLowIndex, timeHighIndex]}
+            minimumValue={0}
+            maximumValue={TIME_STEPS.length - 1}
+            step={1}
+            onValueChange={(vals) => {
+              const [lo, hi] = vals as [number, number];
+              filters.setMinTime(TIME_STEPS[lo]);
+              filters.setMaxTime(TIME_STEPS[hi]);
+            }}
+            minimumTrackTintColor={c.primary}
+            maximumTrackTintColor={c.surfaceAlt}
+            thumbTintColor={c.primary}
+            containerStyle={{ marginBottom: 8 }}
           />
+
+
+          {/* Expansions + Mechanism on one row */}
+          {allMechanisms.length > 0 && (
+            <>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                {/* Include expansions */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text className="text-textSecondary text-sm">Expansions</Text>
+                  <TouchableOpacity
+                    onPress={() => filters.setIncludeExpansions(!filters.includeExpansions)}
+                    style={{
+                      paddingHorizontal: 12, paddingVertical: 5, ...chipShape(theme),
+                      backgroundColor: filters.includeExpansions ? c.primary : 'transparent',
+                      borderColor: filters.includeExpansions ? c.strong : c.border,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '600', color: filters.includeExpansions ? c.onPrimary : c.textSecondary }}>
+                      {filters.includeExpansions ? 'On' : 'Off'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Mechanism */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text className="text-textSecondary text-sm">Mechanism</Text>
+                  <TouchableOpacity
+                    onPress={() => { setMechSearch(''); setShowMechModal(true); }}
+                    style={{
+                      paddingHorizontal: 12, paddingVertical: 5, ...chipShape(theme),
+                      backgroundColor: filters.mechanismFilter.length > 0 ? c.primary : 'transparent',
+                      borderColor: filters.mechanismFilter.length > 0 ? c.strong : c.border,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '600', color: filters.mechanismFilter.length > 0 ? c.onPrimary : c.textSecondary }}>
+                      {filters.mechanismFilter.length > 0 ? `${filters.mechanismFilter.length} selected` : 'Any'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <Modal visible={showMechModal} animationType="slide" presentationStyle="pageSheet">
+                <View style={{ flex: 1, backgroundColor: c.background }}>
+                  {/* Header */}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: c.border }}>
+                    <TouchableOpacity onPress={() => { filters.clearMechanismFilter(); setShowMechModal(false); }}>
+                      <Text style={{ color: c.danger, fontSize: 14, fontWeight: '600' }}>Clear</Text>
+                    </TouchableOpacity>
+                    <Text style={{ color: c.textPrimary, fontSize: 17, fontWeight: '700' }}>Mechanism</Text>
+                    <TouchableOpacity onPress={() => setShowMechModal(false)}>
+                      <Text style={{ color: c.link, fontSize: 16, fontWeight: '600' }}>Done</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Search */}
+                  <View style={{ padding: 12, borderBottomWidth: 1, borderBottomColor: c.border }}>
+                    <TextInput
+                      value={mechSearch}
+                      onChangeText={setMechSearch}
+                      placeholder="Search mechanisms…"
+                      placeholderTextColor={c.textMuted}
+                      style={{ backgroundColor: c.surface, color: c.textPrimary, ...controlShape(theme), paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, borderColor: c.border }}
+                      autoCorrect={false}
+                      clearButtonMode="while-editing"
+                    />
+                  </View>
+
+                  {/* List */}
+                  <FlatList
+                    data={allMechanisms.filter((m) => m.toLowerCase().includes(mechSearch.toLowerCase()))}
+                    keyExtractor={(item) => item}
+                    keyboardShouldPersistTaps="handled"
+                    renderItem={({ item }) => {
+                      const active = filters.mechanismFilter.includes(item);
+                      return (
+                        <TouchableOpacity
+                          onPress={() => filters.toggleMechanism(item)}
+                          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: c.surface }}
+                        >
+                          <Text style={{ color: active ? c.primary : c.textPrimary, fontSize: 15 }}>{item}</Text>
+                          {active && <Text style={{ color: c.primary, fontSize: 16 }}>✓</Text>}
+                        </TouchableOpacity>
+                      );
+                    }}
+                    ListFooterComponent={
+                      filters.mechanismFilter.length > 0 ? (
+                        <TouchableOpacity onPress={filters.clearMechanismFilter} style={{ padding: 16 }}>
+                          <Text style={{ color: c.danger, fontSize: 14, fontWeight: '600' }}>Clear all</Text>
+                        </TouchableOpacity>
+                      ) : null
+                    }
+                  />
+                </View>
+              </Modal>
+            </>
+          )}
 
           {/* Friends */}
           {friends.length > 0 && (
-            <>
+            <View style={{ marginBottom: 12 }}>
               <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
                 Friends
               </Text>
-              <View className="flex-row flex-wrap gap-2 mb-3">
-                {friends.map((friend) => (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {friends.map((f) => (
                   <TouchableOpacity
-                    key={friend.username}
-                    onPress={() => toggleFriend(friend.username)}
-                    className={`rounded-full px-3 py-1.5 border ${
-                      friend.enabled ? 'border-primary' : 'bg-surface border-border'
-                    }`}
-                    style={friend.enabled ? { backgroundColor: '#06B6D4' } : {}}
+                    key={f.username}
+                    onPress={() => toggleFriend(f.username)}
+                    style={{
+                      paddingHorizontal: 12, paddingVertical: 6, ...chipShape(theme),
+                      backgroundColor: f.enabled ? c.primary : 'transparent',
+                      borderColor: f.enabled ? c.strong : c.border,
+                    }}
                   >
-                    <Text
-                      className={`text-sm font-semibold ${
-                        friend.enabled ? 'text-black' : 'text-textSecondary'
-                      }`}
-                    >
-                      {friend.username}
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: f.enabled ? c.onPrimary : c.textSecondary }}>
+                      {f.username}
                     </Text>
                   </TouchableOpacity>
                 ))}
               </View>
-            </>
+            </View>
           )}
 
           {/* Roll button */}
           <TouchableOpacity
-            className="rounded-2xl py-4 items-center mb-3"
-            style={{ backgroundColor: '#06B6D4' }}
+            className="py-4 items-center mb-3"
+            style={[{ backgroundColor: c.primary }, primaryButtonShape(theme)]}
             onPress={handleRoll}
             disabled={rolling}
             activeOpacity={0.8}
           >
             {rolling ? (
-              <ActivityIndicator color="#000" />
+              <ActivityIndicator color={c.onPrimary} />
             ) : (
-              <Text className="text-black text-xl font-bold">
+              <Text className="text-onPrimary text-xl font-bold">
                 {result ? 'Re-Roll 🎲' : 'Roll 🎲'}
               </Text>
             )}
@@ -295,7 +424,7 @@ export default function RollScreen() {
 
           {/* No games warning */}
           {noGamesFound && !rolling && (
-            <View className="bg-surface rounded-xl p-4 mb-4 border border-border">
+            <View className="bg-surface p-4 mb-4 border-border" style={cardShape(theme)}>
               <Text className="text-textPrimary font-semibold mb-1">No games found</Text>
               <Text className="text-textSecondary text-sm">
                 No games match your current filters. Try relaxing the player count, complexity, or
@@ -315,9 +444,11 @@ export default function RollScreen() {
 }
 
 function ResultCard({ game, onPress }: { game: GameEntry; onPress: () => void }) {
+  const theme = useAppTheme();
+  const c = theme.colors;
   return (
     <TouchableOpacity
-      style={{ flexDirection: 'row', backgroundColor: '#1A1A1A', borderRadius: 16, borderWidth: 1, borderColor: '#2A2A2A', overflow: 'hidden' }}
+      style={{ flexDirection: 'row', backgroundColor: c.surface, ...cardShape(theme), borderColor: c.border, overflow: 'hidden' }}
       onPress={onPress}
       activeOpacity={0.85}
     >
@@ -325,7 +456,7 @@ function ResultCard({ game, onPress }: { game: GameEntry; onPress: () => void })
       {game.image ? (
         <Image source={{ uri: game.image }} style={{ width: 120, height: 120 }} resizeMode="cover" />
       ) : (
-        <View style={{ width: 120, height: 120, backgroundColor: '#262626', alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ width: 120, height: 120, backgroundColor: c.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ fontSize: 32 }}>🎲</Text>
         </View>
       )}
@@ -333,11 +464,11 @@ function ResultCard({ game, onPress }: { game: GameEntry; onPress: () => void })
       {/* Info */}
       <View style={{ flex: 1, padding: 12, justifyContent: 'space-between' }}>
         <View>
-          <Text style={{ color: '#F5F5F5', fontSize: 15, fontWeight: '700', marginBottom: 2 }} numberOfLines={2}>
+          <Heading style={{ color: c.textPrimary, fontSize: 15, marginBottom: 2 }} numberOfLines={2}>
             {game.title}
-          </Text>
+          </Heading>
           {game.yearPublished > 0 && (
-            <Text style={{ color: '#737373', fontSize: 11, marginBottom: 6 }}>({game.yearPublished})</Text>
+            <Text style={{ color: c.textMuted, fontSize: 11, marginBottom: 6 }}>({game.yearPublished})</Text>
           )}
         </View>
 
@@ -347,7 +478,7 @@ function ResultCard({ game, onPress }: { game: GameEntry; onPress: () => void })
           {game.averageWeight > 0 && <ComplexityBadge label={game.complexityLabel} />}
         </View>
 
-        <Text style={{ color: '#06B6D4', fontSize: 11, fontWeight: '600', marginTop: 6 }}>
+        <Text style={{ color: c.link, fontSize: 11, fontWeight: '600', marginTop: 6 }}>
           Tap for details →
         </Text>
       </View>
@@ -364,140 +495,13 @@ function StatBadge({ label }: { label: string }) {
 }
 
 function ComplexityBadge({ label }: { label: ComplexityLabel }) {
-  const color = COMPLEXITY_COLORS[label];
+  const theme = useAppTheme();
+  const color = complexityColor(theme, label);
   return (
-    <View className="rounded-full px-3 py-1" style={{ backgroundColor: color + '25' }}>
-      <Text style={{ color }} className="text-xs font-semibold">
-        {label}
-      </Text>
+    <View className="bg-surfaceAlt rounded-full px-3 py-1 flex-row items-center" style={{ gap: 5 }}>
+      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />
+      <Text className="text-textSecondary text-xs font-semibold">{label}</Text>
     </View>
   );
 }
 
-function RangeSlider({
-  labels,
-  lowIndex,
-  highIndex,
-  onChangeLow,
-  onChangeHigh,
-}: {
-  labels: string[];
-  lowIndex: number;
-  highIndex: number;
-  onChangeLow: (index: number) => void;
-  onChangeHigh: (index: number) => void;
-}) {
-  const trackWidth = useRef(0);
-  const dragging = useRef<'low' | 'high' | null>(null);
-  const lowRef = useRef(lowIndex);
-  const highRef = useRef(highIndex);
-  lowRef.current = lowIndex;
-  highRef.current = highIndex;
-  const onChangeLowRef = useRef(onChangeLow);
-  onChangeLowRef.current = onChangeLow;
-  const onChangeHighRef = useRef(onChangeHigh);
-  onChangeHighRef.current = onChangeHigh;
-
-  const getIdx = (x: number) =>
-    Math.max(0, Math.min(labels.length - 1, Math.round((x / trackWidth.current) * (labels.length - 1))));
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (e) => {
-        if (!trackWidth.current) return;
-        const idx = getIdx(e.nativeEvent.locationX);
-        dragging.current = Math.abs(idx - lowRef.current) <= Math.abs(idx - highRef.current) ? 'low' : 'high';
-        if (dragging.current === 'low') {
-          onChangeLowRef.current(Math.min(idx, highRef.current));
-        } else {
-          onChangeHighRef.current(Math.max(idx, lowRef.current));
-        }
-      },
-      onPanResponderMove: (e) => {
-        if (!trackWidth.current || !dragging.current) return;
-        const idx = getIdx(e.nativeEvent.locationX);
-        if (dragging.current === 'low') {
-          onChangeLowRef.current(Math.max(0, Math.min(idx, highRef.current)));
-        } else {
-          onChangeHighRef.current(Math.max(lowRef.current, Math.min(idx, labels.length - 1)));
-        }
-      },
-      onPanResponderRelease: () => { dragging.current = null; },
-    })
-  ).current;
-
-  const lowPct = lowIndex / (labels.length - 1);
-  const highPct = highIndex / (labels.length - 1);
-
-  return (
-    <View style={{ marginBottom: 16 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
-        {labels.map((label, i) => (
-          <Text
-            key={i}
-            style={{
-              fontSize: 10,
-              color: i >= lowIndex && i <= highIndex ? '#06B6D4' : '#737373',
-              fontWeight: (i === lowIndex || i === highIndex) ? '700' : '400',
-            }}
-          >
-            {label}
-          </Text>
-        ))}
-      </View>
-      <View
-        style={{ height: 28, justifyContent: 'center' }}
-        onLayout={(e) => { trackWidth.current = e.nativeEvent.layout.width; }}
-        {...panResponder.panHandlers}
-      >
-        <View style={{ height: 3, backgroundColor: '#2A2A2A', borderRadius: 2 }} />
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            left: `${lowPct * 100}%` as any,
-            width: `${(highPct - lowPct) * 100}%` as any,
-            height: 3,
-            backgroundColor: '#06B6D4',
-          }}
-        />
-        <View style={{ position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-between' }}>
-          {labels.map((_, i) => (
-            <View
-              key={i}
-              style={{
-                width: 2, height: 6,
-                backgroundColor: i >= lowIndex && i <= highIndex ? '#06B6D4' : '#3A3A3A',
-                borderRadius: 1,
-              }}
-            />
-          ))}
-        </View>
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            left: `${lowPct * 100}%` as any,
-            transform: [{ translateX: -9 }],
-            width: 18, height: 18, borderRadius: 9,
-            backgroundColor: '#06B6D4',
-            borderWidth: 2, borderColor: '#1A1A1A',
-          }}
-        />
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            left: `${highPct * 100}%` as any,
-            transform: [{ translateX: -9 }],
-            width: 18, height: 18, borderRadius: 9,
-            backgroundColor: '#06B6D4',
-            borderWidth: 2, borderColor: '#1A1A1A',
-          }}
-        />
-      </View>
-    </View>
-  );
-}

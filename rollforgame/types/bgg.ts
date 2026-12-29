@@ -5,7 +5,7 @@ export type ComplexityLabel =
   | 'Medium Heavy'
   | 'Heavy';
 
-export type GameSource = 'own' | 'friend';
+export type GameSource = 'own' | 'friend' | 'custom';
 
 export type PlayerPollEntry = {
   numPlayers: string;
@@ -32,6 +32,7 @@ export type GameEntry = {
   parentGameId?: string;
   parentGameTitle?: string;
   expansionIds: string[];
+  mechanisms?: string[];
   enabled: boolean;
   source: GameSource;
   friendUsername?: string;
