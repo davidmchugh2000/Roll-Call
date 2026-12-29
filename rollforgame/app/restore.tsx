@@ -3,9 +3,11 @@ import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Heading, cardShape, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
+import { Toggle } from '@/components/Toggle';
 import { BackupError, copyDateText, countBackup } from '@/services/backup';
 import { normalizeUsername } from '@/services/cache';
 import { restoreCopy, useBackupStore } from '@/stores/backup';
+import { useFriendsStore } from '@/stores/friendsStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 
@@ -16,6 +18,8 @@ export default function RestoreScreen() {
   // Kept for as long as the screen is open.
   const [copy] = useState(() => useBackupStore.getState().picked);
   const [phoneUser] = useState(() => useSettingsStore.getState().bggUsername);
+  const [phoneFriends] = useState(() => useFriendsStore.getState().friends.map((f) => normalizeUsername(f.username)));
+  const [switchUser, setSwitchUser] = useState(false);
   const [step, setStep] = useState<'ask' | 'restoring' | 'done'>('ask');
   const [problem, setProblem] = useState<string | null>(null);
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
@@ -27,7 +31,7 @@ export default function RestoreScreen() {
     setStep('restoring');
     setProblem(null);
     try {
-      await restoreCopy(copy);
+      await restoreCopy(copy, { switchUser });
       setStep('done');
     } catch (err) {
       if (!(err instanceof BackupError)) console.warn('[backup] restoring failed:', err);
@@ -37,7 +41,10 @@ export default function RestoreScreen() {
   };
 
   const username = typeof copy?.data.settings.bggUsername === 'string' ? copy.data.settings.bggUsername : '';
-  const newUser = username && phoneUser && normalizeUsername(username) !== normalizeUsername(phoneUser);
+  const otherUser = !!username && !!phoneUser && normalizeUsername(username) !== normalizeUsername(phoneUser);
+  // Only then is there a collection to load; otherwise the phone has it already.
+  const usesCopyUser = !!username && (!phoneUser || (otherUser && switchUser));
+  const newFriends = copy?.data.friends.some((f) => !phoneFriends.includes(normalizeUsername(f)));
   const counts = copy ? countBackup(copy.data) : null;
   const rows: [string, string][] = counts
     ? [
@@ -61,7 +68,10 @@ export default function RestoreScreen() {
           ) : step === 'done' ? (
             <Message
               title="Copy restored"
-              text={username || copy.data.friends.length ? 'Collections from BGG are loading by themselves.' : 'Everything in the copy is on this phone.'}
+              text={
+                (usesCopyUser || newFriends ? 'Collections from BGG are loading by themselves.' : 'The copy was added to what is on this phone.') +
+                (otherUser ? ` Your BGG username is ${switchUser ? 'now' : 'still'} ${switchUser ? username : phoneUser}.` : '')
+              }
             />
           ) : (
             <>
@@ -85,10 +95,29 @@ export default function RestoreScreen() {
                   </View>
                 ))}
               </View>
+              {otherUser ? (
+                <View className="bg-surface p-4 border-border mb-4 flex-row items-center justify-between" style={cardShape(theme)}>
+                  <View className="flex-1 pr-3">
+                    <Text className="text-textPrimary font-semibold">Switch to {username}</Text>
+                    <Text className="text-textMuted text-xs mt-0.5">
+                      Games added by hand belong to a BGG username and show while it is in use. Those under{' '}
+                      {switchUser ? phoneUser : username} wait until you use that username. Games hidden in the copy are
+                      hidden under both.
+                    </Text>
+                  </View>
+                  <Toggle
+                    value={switchUser}
+                    onValueChange={() => setSwitchUser(!switchUser)}
+                    accessibilityLabel={`Switch to ${username}`}
+                    disabled={step === 'restoring'}
+                  />
+                </View>
+              ) : null}
               <Text className="text-textSecondary text-sm mb-5">
-                This adds to what is on this phone and deletes nothing. Where they disagree, the copy wins.
-                {newUser ? ` Your BGG username changes from ${phoneUser} to ${username}.` : ''}
-                {username ? ' Your BGG collection loads again by itself.' : ''}
+                This adds to what is on this phone and deletes nothing. For prices, the newer one is kept. For preferences,
+                switches, settings and the theme, the copy wins, even where the phone's are newer. The wishlist and
+                collection worth switches stay as they are.
+                {usesCopyUser ? ' Your BGG collection loads by itself.' : ''}
               </Text>
             </>
           )}

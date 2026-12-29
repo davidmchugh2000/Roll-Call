@@ -16,7 +16,7 @@ import { applyAppIcon, themeIcon } from '@/services/appIcon';
 import { KEYS, loadFriendCollection, overlayKey, saveFriendCollection } from '@/services/cache';
 import { dataEpoch, isCurrentEpoch, startNewDataEpoch } from '@/services/dataEpoch';
 import { OWN_PRICES_KEY, parseOwnPrices } from '@/services/ownPrices';
-import { parsePlays, PLAYS_KEY } from '@/services/plays';
+import { MAX_PLAYED_GAMES, parsePlays, PLAYS_KEY } from '@/services/plays';
 import { isPlainObject, logFailure, parseSaved } from '@/services/safeStorage';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { FRIENDS_KEY, savedFriendNames, useFriendsStore } from '@/stores/friendsStore';
@@ -32,7 +32,7 @@ import { isThemeChoice } from '@/theme/themes';
  * touches the network; the file goes where the person sends it.
  */
 
-/** When a copy was last saved (ms). About this phone, so not in the copy itself. */
+/** When a copy was last saved (ms), where the phone says so (not on Android). About this phone, so not in the copy itself. */
 export const LAST_COPY_KEY = '@rfg/lastCopySaved';
 
 type BackupState = {
@@ -57,7 +57,7 @@ export const useBackupStore = create<BackupState>((set) => ({
   },
 }));
 
-/** Every saved setting with its default. New settings join the copy by themselves. */
+/** Every saved setting with its default. New settings join the copy by themselves, unless listed in NOT_COPIED (services/backup.ts). */
 export function settingDefaults(): Record<string, unknown> {
   const { loaded: _loaded, unsaved: _unsaved, ...state } = useSettingsStore.getInitialState();
   return Object.fromEntries(Object.entries(state).filter(([, v]) => typeof v !== 'function'));
@@ -284,9 +284,10 @@ async function reloadStores(): Promise<void> {
 /**
  * Adds a copy to what is on this phone (see mergeBackup). Syncs running now
  * are dropped first and nothing is written unless everything could be read.
+ * A BGG username already on this phone stays unless `switchUser` is set.
  * Throws a BackupError saying what happened when it fails.
  */
-export async function restoreCopy({ data: copy }: Backup): Promise<void> {
+export async function restoreCopy({ data: copy }: Backup, { switchUser = false }: { switchUser?: boolean } = {}): Promise<void> {
   await finishLoading();
   startNewDataEpoch();
   const epoch = dataEpoch();
@@ -298,7 +299,15 @@ export async function restoreCopy({ data: copy }: Backup): Promise<void> {
       console.warn('[backup] could not read the saved data:', err);
       throw new BackupError("The data on this phone couldn't be read just now, so nothing was changed. Try again.");
     }
-    const pairs = changes(phone, mergeBackup(phone.data, copy));
+    const merged = mergeBackup(phone.data, copy);
+    const phoneUser = phone.data.settings.bggUsername;
+    if (phoneUser && !switchUser) merged.settings.bggUsername = phoneUser;
+    if (Object.keys(merged.plays).length > MAX_PLAYED_GAMES) {
+      throw new BackupError(
+        `This copy and this phone have more than ${MAX_PLAYED_GAMES.toLocaleString()} played games together, which is more than the app can keep. Nothing was changed.`
+      );
+    }
+    const pairs = changes(phone, merged);
     if (Platform.OS === 'android' && pairs.some(([, value]) => byteLength(value) > MAX_ANDROID_VALUE)) {
       throw new BackupError('This copy and the data on this phone are too much to keep together. Nothing was changed.');
     }

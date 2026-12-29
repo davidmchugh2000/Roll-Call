@@ -101,11 +101,12 @@ describe('ownership helpers', () => {
   it('builds an own entry from BGG details, or from a friend copy when there is one', () => {
     const fromDetails = collectionEntryFor('13', { details: catan });
     expect(fromDetails).toMatchObject({ bggId: '13', title: 'Catan', minPlayers: 3, maxPlayers: 4, source: 'own', enabled: true, mechanisms: ['Trading'] });
-    const copy = game('13', { title: 'Catan', source: 'friend', friendUsername: 'Sam', enabled: false, playerPollData: [{ numPlayers: '4', best: 9, recommended: 1, notRecommended: 0 }] });
+    const copy = game('13', { title: 'Catan', source: 'friend', friendUsername: 'Sam', userRating: 9, enabled: false, playerPollData: [{ numPlayers: '4', best: 9, recommended: 1, notRecommended: 0 }] });
     const fromFriend = collectionEntryFor('13', { details: catan, friendGame: copy });
     expect(fromFriend.source).toBe('own');
     expect(fromFriend.enabled).toBe(true);
     expect(fromFriend.friendUsername).toBeUndefined();
+    expect(fromFriend).not.toHaveProperty('userRating');
     expect(fromFriend.playerPollData).toHaveLength(1);
     expect(collectionEntryFor('77', { name: 'Mystery' }).title).toBe('Mystery');
   });
