@@ -141,3 +141,12 @@ describe('Roll 3 and vote', () => {
     expect(textOf(tree)).toContain('Root');
   });
 });
+
+it('shows no player count for a game whose count is not known', async () => {
+  const bare = game('9', { title: 'Catan', minPlayers: 0, maxPlayers: 0 });
+  const tree = await render(sheet({ pool: [bare] }).props);
+  await press(byText(tree, 'Start voting'));
+  expect(textOf(tree)).toContain('Catan');
+  expect(textOf(tree)).not.toContain('0p');
+  await act(() => tree.unmount());
+});

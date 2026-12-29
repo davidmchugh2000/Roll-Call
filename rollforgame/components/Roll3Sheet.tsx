@@ -294,7 +294,7 @@ function CandidateRow({
 }) {
   const theme = useAppTheme();
   const c = theme.colors;
-  const players = game.minPlayers === game.maxPlayers ? `${game.minPlayers}p` : `${game.minPlayers}–${game.maxPlayers}p`;
+  const players = !game.maxPlayers ? '' : game.minPlayers === game.maxPlayers ? `${game.minPlayers}p` : `${game.minPlayers}–${game.maxPlayers}p`;
   const time = game.maxPlaytime ? `${game.minPlaytime && game.minPlaytime !== game.maxPlaytime ? `${game.minPlaytime}–` : ''}${game.maxPlaytime} min` : '';
   return (
     <View

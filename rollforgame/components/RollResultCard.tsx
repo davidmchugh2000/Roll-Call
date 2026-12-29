@@ -108,6 +108,8 @@ export function RollResultCard({
 }
 
 function StatBadge({ label, accessibilityLabel }: { label: string; accessibilityLabel?: string }) {
+  // A game added while BGG couldn't be reached has no player count or time yet.
+  if (/^(Unknown|0p|0 players)$/.test(label)) return null;
   return (
     <View className="bg-surfaceAlt rounded-full px-3 py-1" accessible={!!accessibilityLabel} accessibilityLabel={accessibilityLabel}>
       <Text className="text-textSecondary text-xs">{label}</Text>
