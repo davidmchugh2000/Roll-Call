@@ -1,4 +1,5 @@
 import React from 'react';
+import { Platform } from 'react-native';
 import CollectionScreen from '@/app/(tabs)/collection';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -82,9 +83,9 @@ describe('Collection screen', () => {
     expect(textOf(tree!)).not.toContain('Azul');
   });
 
-  it('leaves the clear button to iPhone, which draws its own', async () => {
+  it('leaves the clear button to iPhone, which draws its own; Android gets one', async () => {
     await type('a');
-    expect(byLabel('Clear search')).toHaveLength(0);
+    expect(byLabel('Clear search').length > 0).toBe(Platform.OS === 'android');
     const input = tree!.root.findAll((n) => n.props.accessibilityLabel === 'Search games' && 'onChangeText' in n.props)[0];
     expect(input.props.clearButtonMode).toBe('while-editing');
   });

@@ -120,8 +120,8 @@ describe('player-count fit hint (B1)', () => {
     expect(playerCountFit(polled, 4)).toBe('best');
     expect(playerCountFit(polled, 2)).toBe('ok');
     expect(playerCountFit(polled, 5)).toBe('poor');
-    expect(playerCountFitLabel('best', 4)).toBe('Best at 4');
-    expect(playerCountFitLabel('ok', 2)).toBe('OK at 2');
+    expect(playerCountFitLabel('best', 4)).toBe('Best with 4');
+    expect(playerCountFitLabel('ok', 2)).toBe('OK with 2');
   });
 
   it('says nothing without a count, a poll entry, or enough votes', () => {

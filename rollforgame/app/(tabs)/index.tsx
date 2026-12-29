@@ -11,6 +11,7 @@ import {
   Modal,
   TextInput,
   FlatList,
+  type ViewStyle,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -28,12 +29,14 @@ import {
   playerChipLabel,
   playerChipSpoken,
   playerCountForPeople,
+  playerCountMeansAtLeast,
   suggestExpansion,
 } from '@/services/rollFilter';
 import type { GameEntry, ComplexityLabel } from '@/types/bgg';
 import { useBringIntoView } from '@/hooks/useBringIntoView';
 import { useRollPool } from '@/hooks/useRollPool';
-import { RollResultCard } from '@/components/RollResultCard';
+import { LARGE_ART_MIN, RollResultCard } from '@/components/RollResultCard';
+import { RollFilterSummary, rollFilterSummary } from '@/components/RollFilterSummary';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
 import { Heading, cardShape, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
@@ -62,7 +65,7 @@ function revealHaptic() {
   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 }
 
-/** The card appears below the button, where a screen reader wouldn't notice it. */
+/** A screen reader wouldn't notice the card appearing. */
 function announceRolled(title: string) {
   AccessibilityInfo.announceForAccessibility?.(`Rolled ${title}`);
 }
@@ -75,6 +78,7 @@ export default function RollScreen() {
   const setBggUsername = useSettingsStore((s) => s.setBggUsername);
 
   const playerCount = useFilterStore((s) => s.playerCount);
+  const playerCountManual = useFilterStore((s) => s.playerCountManual);
   const complexityLabels = useFilterStore((s) => s.complexityLabels);
   const minTime = useFilterStore((s) => s.minTime);
   const maxTime = useFilterStore((s) => s.maxTime);
@@ -84,6 +88,7 @@ export default function RollScreen() {
   const playingFriends = useFilterStore((s) => s.playingFriends);
   const hasActiveFilters = useFilterStore((s) => s.hasActiveFilters());
   const setPlayerCount = useFilterStore((s) => s.setPlayerCount);
+  const bringBackPollLeftOut = useFilterStore((s) => s.bringBackPollLeftOut);
   const togglePlaying = useFilterStore((s) => s.togglePlaying);
   const toggleComplexityLabel = useFilterStore((s) => s.toggleComplexityLabel);
   const setAllComplexity = useFilterStore((s) => s.setAllComplexity);
@@ -111,6 +116,8 @@ export default function RollScreen() {
 
   const [result, setResult] = useState<GameEntry | null>(null);
   const [rolling, setRolling] = useState(false);
+  // "Change" opened the filters over a rolled game; the next roll folds them again.
+  const [filtersOpen, setFiltersOpen] = useState(false);
   // Guards against a second tap before state catches up; the animation is kept
   // so it can be stopped on unmount.
   const rollingRef = useRef(false);
@@ -146,6 +153,7 @@ export default function RollScreen() {
         setResult(null);
         setAddOn(null);
         setRolling(false);
+        setFiltersOpen(false);
         setStartedOver(false);
         setSetup('idle');
         setMechSearch('');
@@ -186,7 +194,7 @@ export default function RollScreen() {
 
   // The games a roll picks from (who's playing, minus removed friends, and
   // the filters); also drives the count on the Roll button.
-  const { pool, hasAnyGames, who, playerGames } = useRollPool();
+  const { pool, hasAnyGames, leftOutByPoll, who, playerGames } = useRollPool();
   // Several people ticked while Players is on Any: offer to roll for that many.
   const headcount = playerCountForPeople(who) ?? 1;
   const offerHeadcount = playerCount === null && headcount > 1;
@@ -205,16 +213,6 @@ export default function RollScreen() {
     setStartedOver(false);
   }, [poolKey]);
 
-  // Filters or who's playing changed so that the game on the card no longer
-  // fits: take it away. Only then: a sync, or a game edited or switched off,
-  // also changes the pool, but shouldn't pull the card from under a reader.
-  // `rolling` covers a change made while the dice were tumbling.
-  useEffect(() => {
-    if (rolling || !result || pool.some((g) => g.bggId === result.bggId)) return;
-    setResult(null);
-    setAddOn(null);
-  }, [playerCount, complexityLabels, minTime, maxTime, includeExpansions, mechanismFilter, meIsPlaying, playingFriends, rolling]);
-
   // Rolls a game not shown yet this session; veto passes on the one on screen.
   const handleRoll = useCallback(
     (veto = false) => {
@@ -226,6 +224,7 @@ export default function RollScreen() {
       });
       session.current = next.session;
       setStartedOver(next.restarted);
+      setFiltersOpen(false);
 
       const land = () => {
         setResult(next.pick);
@@ -348,6 +347,90 @@ export default function RollScreen() {
   // Nothing matches: the Roll button clears the filters instead, if any are set.
   const offerClear = pool.length === 0 && hasAnyGames && hasFiltersToClear;
 
+  // A rolled game takes over the screen: the filters fold into one line until "Change".
+  const folded = (rolling || !!result) && !filtersOpen;
+  const summary = rollFilterSummary({
+    who, playerCount, playerCountAtLeast: playerCountMeansAtLeast(playerCount, playerCountManual),
+    minTime, maxTime, complexityLabels, includeExpansions, mechanismFilter,
+  });
+
+  // "We played this" and "Not this one": buttons under the large card, links under the small one.
+  const actionStyle: ViewStyle = folded
+    ? { flexGrow: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 10 }
+    : { paddingVertical: 10, paddingHorizontal: 16 };
+  const linkText = { color: c.link, fontSize: 13, fontWeight: '600' } as const;
+
+  // Under the filters, or under the rolled game once they are folded.
+  const rollControls = (
+    <>
+      {/* Roll button: shows how many games match; when none do, it clears the filters. Quieter under a rolled game. */}
+      <TouchableOpacity
+        className={`${folded ? 'py-3' : 'py-4'} items-center mb-3`}
+        style={
+          pool.length > 0 && !folded
+            ? [{ backgroundColor: c.primary }, primaryButtonShape(theme)]
+            : [controlShape(theme), { backgroundColor: c.surface, borderColor: c.border }]
+        }
+        onPress={offerClear ? clearFilters : () => handleRoll()}
+        disabled={rolling || (pool.length === 0 && !offerClear)}
+        activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityLabel={
+          pool.length > 0
+            ? `${result || rolling ? 'Roll again' : 'Roll'}, ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`
+            : offerClear ? 'No matches. Clear filters' : 'No games to roll yet'
+        }
+        accessibilityHint={offerClear ? "Keeps who's playing" : undefined}
+        accessibilityState={{ disabled: rolling || (pool.length === 0 && !offerClear), busy: rolling }}
+      >
+        {pool.length > 0 && folded ? (
+          <Text className="text-textPrimary text-base font-semibold">
+            {`Roll again · ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`}
+          </Text>
+        ) : pool.length > 0 ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12 }}>
+            <DiceIcon size={24} color={c.onPrimary} />
+            <Text className="text-onPrimary text-xl font-bold" style={{ flexShrink: 1 }}>
+              {`${result ? 'Roll again' : 'Roll'} · ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`}
+            </Text>
+          </View>
+        ) : (
+          <Text className={`${offerClear ? 'text-link' : 'text-textSecondary'} text-base font-semibold`}>
+            {offerClear ? 'No matches. Clear filters' : 'No games to roll yet'}
+          </Text>
+        )}
+      </TouchableOpacity>
+
+      {/* A quiet reminder when the roll leans (Settings › Roll Settings) */}
+      {styleCaption && pool.length > 1 && (
+        <Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center', marginTop: -6, marginBottom: 6 }}>
+          {styleCaption}
+        </Text>
+      )}
+
+      {/* Roll 3 and vote (pass and play) */}
+      {pool.length >= 2 && (
+        <TouchableOpacity
+          onPress={() => setShowRoll3(true)}
+          disabled={rolling}
+          accessibilityRole="button"
+          accessibilityLabel="Roll 3 and vote"
+          accessibilityHint="Rolls three games for everyone to vote on, passing the phone around"
+          hitSlop={8}
+          style={{ alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 16, marginTop: -4, marginBottom: 6 }}
+        >
+          <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Roll 3 and vote</Text>
+        </TouchableOpacity>
+      )}
+
+      {startedOver && !rolling && (
+        <Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center', marginBottom: 8 }}>
+          Seen everything, starting over
+        </Text>
+      )}
+    </>
+  );
+
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScrollView
@@ -360,15 +443,19 @@ export default function RollScreen() {
           {/* Header */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Heading className="text-textPrimary text-2xl mb-0.5">Roll For Game</Heading>
-            {hasActiveFilters && (
+            {hasActiveFilters && !folded && (
               <TouchableOpacity onPress={resetFilters} hitSlop={TEXT_LINK_HIT_SLOP} accessibilityRole="button" accessibilityLabel="Reset filters">
                 <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Reset</Text>
               </TouchableOpacity>
             )}
           </View>
-          <Text className="text-textSecondary text-xs mb-4">
-            {fetchStatus === 'loading' ? 'Syncing collection…' : 'Pick a game for tonight'}
-          </Text>
+          {folded ? (
+            <View style={{ height: 8 }} />
+          ) : (
+            <Text className="text-textSecondary text-xs mb-4">
+              {fetchStatus === 'loading' ? 'Syncing collection…' : 'Pick a game for tonight'}
+            </Text>
+          )}
 
           {/* Sync failed: keep rolling from saved games, say so quietly */}
           {fetchStatus === 'error' && !!bggUsername && !errorDismissed && (
@@ -396,143 +483,167 @@ export default function RollScreen() {
             </View>
           )}
 
-          {/* Who's playing (Game Night): whose games are rolled; Players stays as set */}
-          {friends.length > 0 && (
-            <View style={{ marginBottom: 12 }}>
+          {folded ? (
+            <RollFilterSummary text={summary} onChange={() => setFiltersOpen(true)} disabled={rolling} />
+          ) : (
+            <>
+              {/* Who's playing (Game Night): whose games are rolled; Players stays as set */}
+              {friends.length > 0 && (
+                <View style={{ marginBottom: 12 }}>
+                  <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
+                    Who's playing
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                    {[{ key: null as string | null, label: 'You', on: meIsPlaying }]
+                      .concat(friends.map((f) => ({ key: f.username, label: f.username, on: playingFriends.includes(f.username) })))
+                      .map(({ key, label, on }) => (
+                        <Chip
+                          key={key ?? '@me'}
+                          label={label}
+                          selected={on}
+                          onPress={() => togglePlaying(key, friendNames)}
+                          accessibilityLabel={key === null ? 'You are playing' : `${label} is playing`}
+                        />
+                      ))}
+                  </ScrollView>
+                </View>
+              )}
+
+              {/* Player count */}
               <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
-                Who's playing
+                Players
               </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {[{ key: null as string | null, label: 'You', on: meIsPlaying }]
-                  .concat(friends.map((f) => ({ key: f.username, label: f.username, on: playingFriends.includes(f.username) })))
-                  .map(({ key, label, on }) => (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingRight: 8 }}
+                style={{ flexGrow: 0, marginBottom: 12 }}
+              >
+                {PLAYER_CHIPS.map((chip) => {
+                  const active = playerChipActive(chip, playerCount);
+                  return (
                     <Chip
-                      key={key ?? '@me'}
-                      label={label}
-                      selected={on}
-                      onPress={() => togglePlaying(key, friendNames)}
-                      accessibilityLabel={key === null ? 'You are playing' : `${label} is playing`}
+                      key={chip ?? 'any'}
+                      label={playerChipLabel(chip)}
+                      role="radio"
+                      selected={active}
+                      idleBackground="surface"
+                      accessibilityLabel={playerChipSpoken(chip)}
+                      onPress={() => setPlayerCount(chip === null || active ? null : chip)}
                     />
-                  ))}
+                  );
+                })}
               </ScrollView>
-            </View>
-          )}
+              {offerHeadcount && (
+                <TouchableOpacity
+                  onPress={() => setPlayerCount(headcount)}
+                  // Less above than below, so it doesn't cover the chips.
+                  hitSlop={{ ...TEXT_LINK_HIT_SLOP, top: 8 }}
+                  accessibilityRole="button"
+                  accessibilityHint="Sets Players to this number"
+                  style={{ alignSelf: 'flex-start', marginTop: -4, marginBottom: 12 }}
+                >
+                  <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>
+                    {`${headcount} playing. Only games for ${headcount}?`}
+                  </Text>
+                </TouchableOpacity>
+              )}
 
-          {/* Player count */}
-          <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
-            Players
-          </Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 8, paddingRight: 8 }}
-            style={{ flexGrow: 0, marginBottom: 12 }}
-          >
-            {PLAYER_CHIPS.map((chip) => {
-              const active = playerChipActive(chip, playerCount);
-              return (
-                <Chip
-                  key={chip ?? 'any'}
-                  label={playerChipLabel(chip)}
-                  role="radio"
-                  selected={active}
-                  idleBackground="surface"
-                  accessibilityLabel={playerChipSpoken(chip)}
-                  onPress={() => setPlayerCount(chip === null || active ? null : chip)}
-                />
-              );
-            })}
-          </ScrollView>
-          {offerHeadcount && (
-            <TouchableOpacity
-              onPress={() => setPlayerCount(headcount)}
-              // Less above than below, so it doesn't cover the chips.
-              hitSlop={{ ...TEXT_LINK_HIT_SLOP, top: 8 }}
-              accessibilityRole="button"
-              accessibilityHint="Sets Players to this number"
-              style={{ alignSelf: 'flex-start', marginTop: -4, marginBottom: 12 }}
-            >
-              <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>
-                {`${headcount} playing. Only games for ${headcount}?`}
+              {/* Games the BGG poll says to skip at this count */}
+              {leftOutByPoll > 0 && (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, marginTop: -4, marginBottom: 12 }}>
+                  <Text style={{ color: c.textMuted, fontSize: 13 }}>
+                    {`${leftOutByPoll} left out: not great with ${playerCount}`}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={bringBackPollLeftOut}
+                    // Less above than below, so it doesn't cover the chips.
+                    hitSlop={{ ...TEXT_LINK_HIT_SLOP, top: 8 }}
+                    accessibilityRole="button"
+                    accessibilityHint="Rolls them too, until you change the number of players"
+                  >
+                    <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Bring back</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {/* Complexity */}
+              <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
+                Complexity
               </Text>
-            </TouchableOpacity>
-          )}
-
-          {/* Complexity */}
-          <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
-            Complexity
-          </Text>
-          <View className="flex-row flex-wrap gap-2 mb-1.5">
-            {(['Any', ...ALL_COMPLEXITY_LABELS] as const).map((item) => {
-              const isAny = item === 'Any';
-              const active = isAny
-                ? complexityLabels.length === ALL_COMPLEXITY_LABELS.length
-                : complexityLabels.length < ALL_COMPLEXITY_LABELS.length && complexityLabels.includes(item as ComplexityLabel);
-              return (
-                <Chip
-                  key={item}
-                  label={item}
-                  selected={active}
-                  dotColor={isAny ? undefined : complexityColor(theme, item as ComplexityLabel)}
-                  accessibilityLabel={isAny ? 'Any complexity' : `${item} complexity`}
-                  onPress={() => {
-                    if (isAny) {
-                      setAllComplexity();
-                    } else {
-                      toggleComplexityLabel(item as ComplexityLabel);
-                    }
-                  }}
-                />
-              );
-            })}
-          </View>
-
-
-          {/* Play time */}
-          <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
-            Play Time
-          </Text>
-          <TimeRangeSlider
-            minTime={minTime}
-            maxTime={maxTime}
-            onChange={(minTime, maxTime) => {
-              setMinTime(minTime);
-              setMaxTime(maxTime);
-            }}
-          />
-
-
-          {/* Expansions + Mechanism on one row */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                {/* Include expansions */}
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Text className="text-textSecondary text-sm">Expansions</Text>
-                  <Chip
-                    label={includeExpansions ? 'On' : 'Off'}
-                    role="switch"
-                    size="sm"
-                    selected={includeExpansions}
-                    accessibilityLabel="Include expansions"
-                    onPress={() => setIncludeExpansions(!includeExpansions)}
-                  />
-                </View>
-
-                {/* Mechanism */}
-                {allMechanisms.length > 0 && (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Text className="text-textSecondary text-sm">Mechanism</Text>
-                  <Chip
-                    label={mechanismFilter.length > 0 ? `${mechanismFilter.length} selected` : 'Any'}
-                    role="button"
-                    size="sm"
-                    selected={mechanismFilter.length > 0}
-                    accessibilityLabel={`Mechanism: ${mechanismFilter.length > 0 ? `${mechanismFilter.length} selected` : 'any'}`}
-                    accessibilityHint="Opens the mechanism list"
-                    onPress={() => { setMechSearch(''); setShowMechModal(true); }}
-                  />
-                </View>
-                )}
+              <View className="flex-row flex-wrap gap-2 mb-1.5">
+                {(['Any', ...ALL_COMPLEXITY_LABELS] as const).map((item) => {
+                  const isAny = item === 'Any';
+                  const active = isAny
+                    ? complexityLabels.length === ALL_COMPLEXITY_LABELS.length
+                    : complexityLabels.length < ALL_COMPLEXITY_LABELS.length && complexityLabels.includes(item as ComplexityLabel);
+                  return (
+                    <Chip
+                      key={item}
+                      label={item}
+                      selected={active}
+                      dotColor={isAny ? undefined : complexityColor(theme, item as ComplexityLabel)}
+                      accessibilityLabel={isAny ? 'Any complexity' : `${item} complexity`}
+                      onPress={() => {
+                        if (isAny) {
+                          setAllComplexity();
+                        } else {
+                          toggleComplexityLabel(item as ComplexityLabel);
+                        }
+                      }}
+                    />
+                  );
+                })}
               </View>
+
+
+              {/* Play time */}
+              <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
+                Play Time
+              </Text>
+              <TimeRangeSlider
+                minTime={minTime}
+                maxTime={maxTime}
+                onChange={(minTime, maxTime) => {
+                  setMinTime(minTime);
+                  setMaxTime(maxTime);
+                }}
+              />
+
+
+              {/* Expansions + Mechanism on one row */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                    {/* Include expansions */}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Text className="text-textSecondary text-sm">Expansions</Text>
+                      <Chip
+                        label={includeExpansions ? 'On' : 'Off'}
+                        role="switch"
+                        size="sm"
+                        selected={includeExpansions}
+                        accessibilityLabel="Include expansions"
+                        onPress={() => setIncludeExpansions(!includeExpansions)}
+                      />
+                    </View>
+
+                    {/* Mechanism */}
+                    {allMechanisms.length > 0 && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Text className="text-textSecondary text-sm">Mechanism</Text>
+                      <Chip
+                        label={mechanismFilter.length > 0 ? `${mechanismFilter.length} selected` : 'Any'}
+                        role="button"
+                        size="sm"
+                        selected={mechanismFilter.length > 0}
+                        accessibilityLabel={`Mechanism: ${mechanismFilter.length > 0 ? `${mechanismFilter.length} selected` : 'any'}`}
+                        accessibilityHint="Opens the mechanism list"
+                        onPress={() => { setMechSearch(''); setShowMechModal(true); }}
+                      />
+                    </View>
+                    )}
+                  </View>
+            </>
+          )}
 
           {allMechanisms.length > 0 && (
             <>
@@ -611,60 +722,7 @@ export default function RollScreen() {
             </>
           )}
 
-          {/* Roll button: shows how many games match; when none do, it is quieter and clears the filters */}
-          <TouchableOpacity
-            className="py-4 items-center mb-3"
-            style={
-              pool.length > 0
-                ? [{ backgroundColor: c.primary }, primaryButtonShape(theme)]
-                : [controlShape(theme), { backgroundColor: c.surface, borderColor: c.border }]
-            }
-            onPress={offerClear ? clearFilters : () => handleRoll()}
-            disabled={rolling || (pool.length === 0 && !offerClear)}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel={
-              pool.length > 0
-                ? `${result ? 'Roll again' : 'Roll'}, ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`
-                : offerClear ? 'No matches. Clear filters' : 'No games to roll yet'
-            }
-            accessibilityHint={offerClear ? "Keeps who's playing" : undefined}
-            accessibilityState={{ disabled: rolling || (pool.length === 0 && !offerClear), busy: rolling }}
-          >
-            {pool.length > 0 ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12 }}>
-                <DiceIcon size={24} color={c.onPrimary} />
-                <Text className="text-onPrimary text-xl font-bold" style={{ flexShrink: 1 }}>
-                  {`${result ? 'Roll again' : 'Roll'} · ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`}
-                </Text>
-              </View>
-            ) : (
-              <Text className={`${offerClear ? 'text-link' : 'text-textSecondary'} text-base font-semibold`}>
-                {offerClear ? 'No matches. Clear filters' : 'No games to roll yet'}
-              </Text>
-            )}
-          </TouchableOpacity>
-
-          {/* A quiet reminder when the roll leans (Settings › Roll Settings) */}
-          {styleCaption && pool.length > 1 && (
-            <Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center', marginTop: -6, marginBottom: 6 }}>
-              {styleCaption}
-            </Text>
-          )}
-
-          {/* Roll 3 and vote (pass and play) */}
-          {pool.length >= 2 && !rolling && (
-            <TouchableOpacity
-              onPress={() => setShowRoll3(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Roll 3 and vote"
-              accessibilityHint="Rolls three games for everyone to vote on, passing the phone around"
-              hitSlop={8}
-              style={{ alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 16, marginTop: -4, marginBottom: 6 }}
-            >
-              <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Roll 3 and vote</Text>
-            </TouchableOpacity>
-          )}
+          {!folded && rollControls}
           <Roll3Sheet
             visible={showRoll3}
             pool={pool}
@@ -677,6 +735,7 @@ export default function RollScreen() {
             onChoose={(g, opts) => {
               setShowRoll3(false);
               setStartedOver(false);
+              setFiltersOpen(false);
               setResult(g);
               setAddOn(suggestExpansion(g, playerGames));
               reveal.setValue(1);
@@ -688,15 +747,9 @@ export default function RollScreen() {
             }}
           />
 
-          {startedOver && !rolling && (
-            <Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center', marginBottom: 8 }}>
-              Seen everything, starting over
-            </Text>
-          )}
-
           {/* Dice tumble while rolling (skipped with Reduce Motion) */}
           {rolling && (
-            <View style={{ height: 120, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="Rolling">
+            <View style={{ flexGrow: 1, minHeight: LARGE_ART_MIN, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="Rolling">
               <Animated.View
                 style={{
                   transform: [
@@ -705,58 +758,69 @@ export default function RollScreen() {
                   ],
                 }}
               >
-                <DiceIcon size={56} color={c.primary} />
+                <DiceIcon size={80} color={c.primary} />
               </Animated.View>
             </View>
           )}
 
-          {/* Result card */}
+          {/* Result card: as large as the screen allows, or a small one under the open filters */}
           {result && !rolling && (
             <Animated.View
               {...blockProps}
               style={{
+                flexGrow: folded ? 1 : 0,
                 opacity: reveal,
                 transform: [{ scale: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }) }],
               }}
             >
-              <View>
+              <View style={{ flexGrow: folded ? 1 : 0 }}>
                 <RollResultCard
+                  large={folded}
                   game={result}
                   playerCount={playerCount}
                   addOn={addOn}
                   onPress={() => router.push(`/game/${result.bggId}`)}
                 />
                 {/* A sibling, not inside the card, so a screen reader reaches it. */}
-                <ShareGameButton name={result.title} id={result.bggId} style={{ position: 'absolute', top: 6, right: 6 }} />
+                <ShareGameButton name={result.title} id={result.bggId} style={{ position: 'absolute', right: 6, ...(folded ? { bottom: 6 } : { top: 6 }) }} />
               </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 4 }}>
+              <View
+                style={
+                  folded
+                    ? { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12, marginBottom: 10 }
+                    : { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 4 }
+                }
+              >
                 {daysSincePlayed(plays, result.bggId, Date.now()) === 0 ? (
-                  <Text style={{ color: c.textMuted, fontSize: 13, paddingVertical: 10, paddingHorizontal: 16 }}>Played today ✓</Text>
+                  <View style={actionStyle}>
+                    <Text style={{ color: c.textMuted, fontSize: folded ? 15 : 13 }}>Played today ✓</Text>
+                  </View>
                 ) : (
                   <TouchableOpacity
                     onPress={() => logPlay(result.bggId, result.title)}
                     accessibilityRole="button"
                     accessibilityHint="Logs a play of this game on this phone"
-                    hitSlop={8}
-                    style={{ paddingVertical: 10, paddingHorizontal: 16 }}
+                    hitSlop={folded ? undefined : 8}
+                    style={[actionStyle, folded && primaryButtonShape(theme), folded && { backgroundColor: c.primary }]}
                   >
-                    <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>We played this</Text>
+                    <Text style={folded ? { color: c.onPrimary, fontSize: 16, fontWeight: '700' } : linkText}>We played this</Text>
                   </TouchableOpacity>
                 )}
-                {pool.length > 1 && (
+                {pool.some((g) => g.bggId !== result.bggId) && (
                   <TouchableOpacity
                     onPress={() => handleRoll(true)}
                     accessibilityRole="button"
                     accessibilityHint="Rolls a different game"
-                    hitSlop={8}
-                    style={{ paddingVertical: 10, paddingHorizontal: 16 }}
+                    hitSlop={folded ? undefined : 8}
+                    style={[actionStyle, folded && controlShape(theme), folded && { backgroundColor: c.surface, borderColor: c.border }]}
                   >
-                    <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>Not this one</Text>
+                    <Text style={folded ? { color: c.textPrimary, fontSize: 16, fontWeight: '600' } : linkText}>Not this one</Text>
                   </TouchableOpacity>
                 )}
               </View>
             </Animated.View>
           )}
+          {folded && rollControls}
         </View>
       </ScrollView>
       <PlayUndoBar />

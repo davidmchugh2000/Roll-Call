@@ -48,7 +48,7 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 
 ## Game page: Roll something similar
 - [ ] A game with mechanics or a weight (searched, owned, a friend's) shows a small "Roll something similar" text link with a shuffle icon under its facts; a custom game with no weight has none
-- [ ] Tapping it shows a roll result card (same look as Roll) with a reason line such as "Shares Engine Building and Hand Management · similar weight"; the pick feels close to the game (try Wingspan, Catan, a heavy game)
+- [ ] Tapping it shows a roll result card (the small one, as on Roll with the filters open) with a reason line such as "Shares Engine Building and Hand Management · similar weight"; the pick feels close to the game (try Wingspan, Catan, a heavy game)
 - [ ] Tapping again ("Roll another similar") gives a different game among the closest few, and does not repeat until they were all shown
 - [ ] Tapping the card opens that game's page on top
 - [ ] It draws from the Roll pool: with Roll filters set (e.g. 6 players) it respects them; with a friend picked in Who's playing, that friend's games can come up

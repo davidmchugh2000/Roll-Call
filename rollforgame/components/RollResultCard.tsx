@@ -14,11 +14,20 @@ function formatTime(min: number, max: number): string {
   return `${min}–${max} min`;
 }
 
+function playersText({ minPlayers: min, maxPlayers: max }: GameEntry): string {
+  if (min !== max) return `${min}–${max} players`;
+  return min === 1 ? '1 player' : `${min} players`;
+}
+
+/** The least the large picture gets, on small phones and with large text. */
+export const LARGE_ART_MIN = 96;
+
 /**
  * A rolled game: picture, name, players, time and complexity, and how well
  * it plays at the chosen count. Tapping it opens the game page. `reason`
  * adds a line saying why it was picked (Roll something similar); `addOn`
- * suggests an owned expansion ("Add Seafarers?").
+ * suggests an owned expansion ("Add Seafarers?"). `large` is the Roll tab's
+ * result: the whole box on top, as tall as the space around it allows.
  */
 export function RollResultCard({
   game,
@@ -26,12 +35,14 @@ export function RollResultCard({
   onPress,
   reason,
   addOn,
+  large = false,
 }: {
   game: GameEntry;
   playerCount: number | null;
   onPress: () => void;
   reason?: string;
   addOn?: string | null;
+  large?: boolean;
 }) {
   const theme = useAppTheme();
   const c = theme.colors;
@@ -41,6 +52,55 @@ export function RollResultCard({
   // The badge goes by the same weight the Roll filter used: your own rating, else BGG's.
   const pref = useCollectionStore((s) => s.gamePrefs[game.bggId]);
   const weight = effectiveWeight(game, pref);
+
+  if (large) {
+    const time = formatTime(game.minPlaytime, game.maxPlaytime);
+    const facts = [
+      game.yearPublished > 0 ? String(game.yearPublished) : null,
+      fit && playerCount != null ? playerCountFitLabel(fit, playerCount) : null,
+    ].filter(Boolean);
+    return (
+      <TouchableOpacity
+        style={{ flexGrow: 1, backgroundColor: c.surface, ...cardShape(theme), borderColor: c.border, overflow: 'hidden' }}
+        onPress={onPress}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityHint="Opens the game page"
+      >
+        {/* The die shows until the picture has loaded, and when there is none. */}
+        <View style={{ flexGrow: 1, minHeight: LARGE_ART_MIN, backgroundColor: c.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
+          <DiceIcon size={64} color={c.textMuted} />
+          {game.image ? (
+            <Image
+              source={{ uri: game.image }}
+              style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+              resizeMode="contain"
+            />
+          ) : null}
+        </View>
+
+        <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12 }}>
+          <Heading style={{ color: c.textPrimary, fontSize: 24 }} numberOfLines={3}>
+            {game.title}
+          </Heading>
+          {facts.length > 0 && (
+            <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 2 }}>{facts.join(' · ')}</Text>
+          )}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+            <StatBadge label={playersText(game)} />
+            {time !== 'Unknown' && <StatBadge label={time} />}
+            {rating && <StatBadge label={`★ ${rating}`} accessibilityLabel={`BGG rating ${rating} out of 10`} />}
+          </View>
+          {reason ? <Text style={{ color: c.textSecondary, fontSize: 13, marginTop: 8 }}>{reason}</Text> : null}
+          {addOn ? <Text style={{ color: c.textMuted, fontSize: 13, marginTop: 8 }}>Add {addOn}?</Text> : null}
+          <Text style={{ color: c.link, fontSize: 13, fontWeight: '600', marginTop: 8, paddingRight: 32 }}>
+            Tap for details →
+          </Text>
+        </View>
+      </TouchableOpacity>
+    );
+  }
+
   return (
     <TouchableOpacity
       style={{ flexDirection: 'row', backgroundColor: c.surface, ...cardShape(theme), borderColor: c.border, overflow: 'hidden' }}
