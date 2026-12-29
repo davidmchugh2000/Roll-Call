@@ -21,6 +21,7 @@ import { isPlainObject, logFailure, parseSaved } from '@/services/safeStorage';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { FRIENDS_KEY, savedFriendNames, useFriendsStore } from '@/stores/friendsStore';
 import { useOwnPricesStore } from '@/stores/ownPricesStore';
+import { useBggPlaysStore } from '@/stores/bggPlaysStore';
 import { usePlaysStore } from '@/stores/playsStore';
 import { STORAGE_KEY as SETTINGS_KEY, useSettingsStore } from '@/stores/settingsStore';
 import { THEME_STORAGE_KEY, useThemeStore } from '@/stores/themeStore';
@@ -277,6 +278,7 @@ async function reloadStores(): Promise<void> {
   // In the background, yours first (joins the sync the root layout starts for a new username).
   void logFailure('Syncing after a restore', async () => {
     await useCollectionStore.getState().syncCollection(bggUsername);
+    void useBggPlaysStore.getState().refresh();
     await useFriendsStore.getState().syncAllFriends();
   });
 }

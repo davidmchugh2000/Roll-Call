@@ -26,6 +26,9 @@ export type PlayEntry = {
 
 export type PlayLog = Record<string, PlayEntry>;
 
+/** What sorting, rolling and the summary line need; also made from the phone's and BGG's plays together (services/bggPlays.ts). */
+export type PlayTimes = Record<string, Pick<PlayEntry, 'count' | 'last'> & { recent?: number[] }>;
+
 /** The saved shape: versioned so a later change can migrate it. */
 type SavedPlays = { v: 1; games: PlayLog };
 
@@ -132,7 +135,7 @@ export function daysAgoText(days: number): string {
 }
 
 /** The game page's quiet line: "Played 3 times · last 12 days ago", "Played once · yesterday", or "Not played yet". */
-export function playSummary(entry: PlayEntry | undefined, now: number): string {
+export function playSummary(entry: PlayTimes[string] | undefined, now: number): string {
   if (!entry || entry.count <= 0) return 'Not played yet';
   const times = entry.count === 1 ? 'once' : entry.count === 2 ? 'twice' : `${entry.count} times`;
   if (!entry.last) return `Played ${times}`;
@@ -143,7 +146,7 @@ export function playSummary(entry: PlayEntry | undefined, now: number): string {
  * Days since `id` was last played, or null when it never was (or the date is
  * unknown). Used by the "Not played lately" sort and the "Favor unplayed" roll style.
  */
-export function daysSincePlayed(log: PlayLog, id: string, now: number): number | null {
+export function daysSincePlayed(log: PlayTimes, id: string, now: number): number | null {
   const last = log[id]?.last;
   return last ? daysBetween(last, now) : null;
 }
@@ -152,7 +155,7 @@ export function daysSincePlayed(log: PlayLog, id: string, now: number): number |
  * Sort order for "Not played lately": never played first (keeping the input
  * order among them), then the longest since last played.
  */
-export function byNotPlayedLately<T>(items: T[], idOf: (t: T) => string, log: PlayLog): T[] {
+export function byNotPlayedLately<T>(items: T[], idOf: (t: T) => string, log: PlayTimes): T[] {
   const lastOf = (t: T) => log[idOf(t)]?.last ?? 0;
   return items
     .map((t, i) => ({ t, i, last: lastOf(t) }))

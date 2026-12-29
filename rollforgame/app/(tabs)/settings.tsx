@@ -19,6 +19,7 @@ import { loadCollection, normalizeUsername } from '@/services/cache';
 import { dataEpoch, isCurrentEpoch } from '@/services/dataEpoch';
 import { useRouter } from 'expo-router';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useBggPlaysStore } from '@/stores/bggPlaysStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { AppearancePicker } from '@/components/AppearancePicker';
@@ -51,6 +52,9 @@ export default function SettingsScreen() {
   const setShowCollectionWorth = useSettingsStore((s) => s.setShowCollectionWorth);
   const showWishlist = useSettingsStore((s) => s.showWishlist);
   const setShowWishlist = useSettingsStore((s) => s.setShowWishlist);
+  const useBggPlays = useSettingsStore((s) => s.useBggPlays);
+  const setUseBggPlays = useSettingsStore((s) => s.setUseBggPlays);
+  const refreshPlays = useBggPlaysStore((s) => s.refresh);
 
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
@@ -123,7 +127,13 @@ export default function SettingsScreen() {
       'Re-fetches your collection from BGG now. Your enabled/disabled states are kept.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Sync', onPress: () => syncCollection(bggUsername, true) },
+        {
+          text: 'Sync',
+          onPress: async () => {
+            await syncCollection(bggUsername, true);
+            void refreshPlays(true);
+          },
+        },
       ]
     );
   };
@@ -207,6 +217,22 @@ export default function SettingsScreen() {
                 value={showWishlist}
                 onValueChange={() => setShowWishlist(!showWishlist)}
                 accessibilityLabel="Show wishlist"
+              />
+            </View>
+            <View className="flex-row items-center justify-between mt-4 pt-4 border-t border-border">
+              <View className="flex-1 pr-3">
+                <Text className="text-textPrimary font-semibold">Use my BGG plays</Text>
+                <Text className="text-textMuted text-xs mt-0.5">
+                  Counts plays you logged on BGG too. A play in both places counts once.
+                </Text>
+              </View>
+              <Toggle
+                value={useBggPlays}
+                onValueChange={() => {
+                  setUseBggPlays(!useBggPlays);
+                  void refreshPlays();
+                }}
+                accessibilityLabel="Use my BGG plays"
               />
             </View>
           </View>

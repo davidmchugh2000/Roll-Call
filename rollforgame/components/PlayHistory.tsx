@@ -3,7 +3,9 @@ import { Alert, Text, TouchableOpacity, View } from 'react-native';
 import { MIN_TARGET } from '@/components/IconButton';
 import { PlayDaySheet, playDateText } from '@/components/PlayDaySheet';
 import { cardShape } from '@/components/Themed';
-import { playSummary, type PlayEntry } from '@/services/plays';
+import { useBggPlayGames } from '@/hooks/usePlayTimes';
+import { dayOfTime, playRows } from '@/services/bggPlays';
+import { playSummary, type PlayTimes } from '@/services/plays';
 import { usePlaysStore } from '@/stores/playsStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 
@@ -11,7 +13,8 @@ import { useAppTheme } from '@/theme/useAppTheme';
  * The game page's play line: "Played 3 times · last today ▸ · Log a play".
  * Tapping the summary lists the recent play dates, each with Remove (after a confirm) for a
  * play logged by mistake, and "Add an earlier play". Plays older than the recent dates kept are only
- * counted, so they can't be listed.
+ * counted, so they can't be listed. Plays that are only on BGG are listed as
+ * such; they can be changed there, not here.
  */
 export function PlayHistory({
   id,
@@ -21,7 +24,8 @@ export function PlayHistory({
 }: {
   id: string;
   title: string;
-  entry: PlayEntry | undefined;
+  /** Counted from the phone and BGG together. */
+  entry: PlayTimes[string] | undefined;
   onLogPlay: () => void;
 }) {
   const theme = useAppTheme();
@@ -30,8 +34,9 @@ export function PlayHistory({
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
   const summary = playSummary(entry, Date.now());
-  const dates = entry?.recent ?? [];
-  const older = Math.max(0, (entry?.count ?? 0) - dates.length);
+  const onPhone = usePlaysStore((s) => s.plays[id]);
+  const rows = playRows(onPhone, useBggPlayGames()[id] ?? [], dayOfTime(Date.now()));
+  const older = Math.max(0, (entry?.count ?? 0) - rows.reduce((n, r) => n + r.times, 0));
 
   const confirmRemove = (at: number) =>
     Alert.alert('Remove this play?', `${title}, ${playDateText(at)}`, [
@@ -39,7 +44,7 @@ export function PlayHistory({
       { text: 'Remove', style: 'destructive', onPress: () => removePlayAt(id, at) },
     ]);
 
-  const listable = dates.length > 0;
+  const listable = rows.length > 0;
 
   return (
     <View className="mb-4" style={{ marginTop: -8 }}>
@@ -71,24 +76,28 @@ export function PlayHistory({
       </View>
       {open && listable && (
         <View className="bg-surface border-border mt-2" style={cardShape(theme)} testID="play-history">
-          {dates.map((at, i) => (
+          {rows.map(({ at, times, bgg }, i) => (
             <View
-              key={at}
+              key={`${at}${bgg}`}
               className={`px-4 ${i > 0 ? 'border-t border-border' : ''}`}
               style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
             >
               <Text className="text-textPrimary text-sm">{playDateText(at)}</Text>
-              <TouchableOpacity
-                onPress={() => confirmRemove(at)}
-                accessibilityRole="button"
-                accessibilityLabel={`Remove the play on ${playDateText(at)}`}
-                hitSlop={8}
-                style={{ paddingVertical: 8, paddingLeft: 12 }}
-              >
-                <Text style={{ color: theme.colors.danger }} className="text-sm font-semibold">
-                  Remove
-                </Text>
-              </TouchableOpacity>
+              {bgg ? (
+                <Text className="text-textMuted text-sm">{times === 1 ? 'On BGG' : `${times} on BGG`}</Text>
+              ) : (
+                <TouchableOpacity
+                  onPress={() => confirmRemove(at)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove the play on ${playDateText(at)}`}
+                  hitSlop={8}
+                  style={{ paddingVertical: 8, paddingLeft: 12 }}
+                >
+                  <Text style={{ color: theme.colors.danger }} className="text-sm font-semibold">
+                    Remove
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
           ))}
           {older > 0 && (

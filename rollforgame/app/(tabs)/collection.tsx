@@ -23,9 +23,10 @@ import { formatPlayers } from '@/services/catalogDetails';
 import { ownedBaseIds } from '@/services/expansions';
 import { thumbUri } from '@/services/expansionThumbs';
 import { buildGameIndex, searchGames, sortTitle } from '@/services/search';
-import { byNotPlayedLately, daysAgoText, daysBetween, type PlayLog } from '@/services/plays';
+import { byNotPlayedLately, daysAgoText, daysBetween, type PlayTimes } from '@/services/plays';
 import { effectiveWeight } from '@/services/rollFilter';
-import { usePlaysStore } from '@/stores/playsStore';
+import { useBggPlaysStore } from '@/stores/bggPlaysStore';
+import { usePlayTimes } from '@/hooks/usePlayTimes';
 import type { GameEntry, GamePref, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { EmptyState } from '@/components/EmptyState';
@@ -52,7 +53,7 @@ const SORT_SPOKEN: Record<SortKey, string> = {
 };
 
 /** "never played" / "played 12 days ago", shown on rows while sorting by "Not played lately". */
-function playedNote(plays: PlayLog, id: string, now: number): string {
+function playedNote(plays: PlayTimes, id: string, now: number): string {
   const last = plays[id]?.last;
   return last ? `played ${daysAgoText(daysBetween(last, now))}` : 'never played';
 }
@@ -72,7 +73,7 @@ export default function CollectionScreen() {
   const setEnabledForAll = useCollectionStore((s) => s.setEnabledForAll);
   const addCustomGame = useCollectionStore((s) => s.addCustomGame);
   const gamePrefs = useCollectionStore((s) => s.gamePrefs);
-  const plays = usePlaysStore((s) => s.plays);
+  const plays = usePlayTimes();
 
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('name');
@@ -149,6 +150,7 @@ export default function CollectionScreen() {
     } finally {
       setPulling(false);
     }
+    void useBggPlaysStore.getState().refresh(true);
   };
 
   const ownedCount = games.filter((g) => !g.isExpansion).length;

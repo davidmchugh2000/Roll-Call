@@ -13,6 +13,7 @@ import { useFriendsStore } from '@/stores/friendsStore';
 import { THEME_STORAGE_KEY, useThemeStore } from '@/stores/themeStore';
 import { FILTERS_STORAGE_KEY, useFilterStore } from '@/stores/filterStore';
 import { usePlaysStore } from '@/stores/playsStore';
+import { useBggPlaysStore } from '@/stores/bggPlaysStore';
 import { useOwnPricesStore } from '@/stores/ownPricesStore';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { ThemeRoot } from '@/theme/ThemeRoot';
@@ -71,6 +72,7 @@ export default function RootLayout() {
   async function backgroundRefresh() {
     const username = useSettingsStore.getState().bggUsername;
     if (username) await syncCollection(username);
+    void useBggPlaysStore.getState().refresh();
     await useFriendsStore.getState().refreshStaleFriends();
   }
 
@@ -85,6 +87,7 @@ export default function RootLayout() {
         await Promise.all([
           friendsLoaded,
           usePlaysStore.getState().loadPlays(),
+          useBggPlaysStore.getState().load(),
           useOwnPricesStore.getState().loadPrices(),
           useRollHistoryStore.getState().loadHistory(),
           // With no username this still loads hand-added and custom games (review M4).

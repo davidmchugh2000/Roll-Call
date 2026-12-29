@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { parseSaved } from './safeStorage';
 import { dataEpoch } from './dataEpoch';
 import type { GameEntry } from '@/types/bgg';
-import { daysSincePlayed, type PlayLog } from '@/services/plays';
+import { daysSincePlayed, type PlayTimes } from '@/services/plays';
 
 /**
  * Roll style (B4): how the Roll button leans. Pure random is the default; the
@@ -84,7 +84,7 @@ export function addToRollHistory(history: string[], id: string): string[] {
 }
 
 export type RollStyleContext = {
-  plays: PlayLog;
+  plays: PlayTimes;
   /** Your own ratings by game id (from your collection), used for friends' copies too. */
   myRatings: ReadonlyMap<string, number>;
   history: string[];

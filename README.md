@@ -11,6 +11,7 @@ A React Native app (iOS-first) that pulls your BoardGameGeek collection and rand
 - **Random Roll**: filter your collection by player count, complexity, and play time, then pick a random game
 - **Chip + slider filters**: player count and complexity use quick-tap chips; play time uses a two-handle range slider
 - **Backup without a server**: Settings > Backup saves what you made in the app (plays, prices, preferences, added and hidden games, friends' names, settings) as one file, and restores it on iPhone or Android. The app's data is also part of the phone's own backup
+- **Your BGG plays**: plays you logged on BGG count along with those logged in the app, for "Not played lately" and Favor unplayed. Read only, for your own username; Settings has a switch
 - **Per-game preferences**: set preferred player counts, a preferred play time, and a manual complexity weight per game; these override BGG data when filtering
 - **BGG poll awareness**: uses BGG's community "Best / Recommended / Not Recommended" poll per player count to skip poorly rated counts (threshold is adjustable in Settings)
 - **Local-first**: your collection is cached on-device and loads instantly; it re-syncs in the background once the cache is more than 24 hours old
@@ -132,6 +133,7 @@ Roll For Game uses the [BGG XML API 2](https://boardgamegeek.com/wiki/page/BGG_X
 **Fetch flow:**
 1. `GET /collection?username=X&excludesubtype=boardgameexpansion&stats=1` and `GET /collection?username=X&subtype=boardgameexpansion&stats=1` fetch base games and expansions; only owned items are kept. BGG may answer 202 / "request accepted" while it queues the collection; that, 429s, 5xx errors and network failures are retried with exponential backoff and jitter (about 2 s doubling to a 30 s cap, 7 retries); while nothing is saved yet, a sync gives up after about 12 s of failures in a row (waiting on a 202 or 429 does not count). BGG `<errors>` bodies and other 4xx responses fail immediately instead of being read as an empty collection.
 2. `GET /thing?id=...&stats=1` in batches of 20, 500ms apart, fetches complexity weight, player-count poll data, descriptions, and expansion links.
+   After it, at most once a day, `GET /plays?username=X&page=N` (100 plays a page, at most 100 pages) reads the plays you logged on BGG; after the first time only the last 30 days and what is new (`mindate`), and everything again once a month or on a forced sync.
 3. Everything is cached in AsyncStorage (in chunks of 200 games, descriptions stored separately and capped at 2000 characters) and treated as stale after 24 hours. A failed sync never replaces a saved collection with an empty one; if some `/thing` batches fail, the previous details are kept and the cache stays stale so the next launch retries. Hand-added and removed games are stored separately and applied on top of every sync. **Settings → Force Sync Collection** refreshes it on demand.
 
 A `401` means the token is missing or wrong. An HTML response usually means Cloudflare blocked the request.
