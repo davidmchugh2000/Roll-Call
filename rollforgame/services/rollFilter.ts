@@ -58,6 +58,16 @@ export function preferredPlayerCounts(pref: GamePref | undefined): number[] | nu
 export type PlayerRange = { min: number; max: number };
 
 /**
+ * The weight the Roll filter, the result card and the collection sort go by:
+ * your own complexity rating when you set one, else BGG's. 0 means unknown
+ * (no weight, or a bad value such as a missing or non-numeric one).
+ */
+export function effectiveWeight(game: Pick<GameEntry, 'averageWeight'>, pref: GamePref | undefined): number {
+  const known = (w: number | null | undefined) => (typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : 0);
+  return known(pref?.manualWeight) || known(game.averageWeight);
+}
+
+/**
  * Whether a single game passes the roll filters (complexity, play time,
  * player count). Does not look at enabled / expansion / source / mechanism
  * flags. `range` overrides the game's own player range (see effectivePlayerRange).
@@ -72,11 +82,11 @@ export function gameMatchesFilters(
 
   // Complexity: "Any" (all labels) includes unknown-weight games;
   // a specific selection excludes games with no known weight.
-  const effectiveWeight = pref?.manualWeight ?? game.averageWeight;
-  const isAnyComplexity = complexityLabels.length === COMPLEXITY_LABEL_COUNT;
+  const weight = effectiveWeight(game, pref);
+  const isAnyComplexity = new Set(complexityLabels).size >= COMPLEXITY_LABEL_COUNT;
   if (!isAnyComplexity) {
-    if (effectiveWeight === 0) return false;
-    if (!complexityLabels.includes(complexityLabel(effectiveWeight))) return false;
+    if (weight === 0) return false;
+    if (!complexityLabels.includes(complexityLabel(weight))) return false;
   }
 
   // Play time: a preferred play time overrides the BGG range.

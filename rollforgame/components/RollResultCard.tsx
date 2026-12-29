@@ -1,6 +1,7 @@
 import { Image, Text, TouchableOpacity, View } from 'react-native';
-import { playerCountFit, playerCountFitLabel } from '@/services/rollFilter';
-import { formatRating } from '@/services/xmlParser';
+import { effectiveWeight, playerCountFit, playerCountFitLabel } from '@/services/rollFilter';
+import { complexityLabel, formatRating } from '@/services/xmlParser';
+import { useCollectionStore } from '@/stores/collectionStore';
 import type { ComplexityLabel, GameEntry } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
@@ -37,6 +38,9 @@ export function RollResultCard({
   // Only from poll data already on the game; friend games often have none.
   const fit = playerCountFit(game, playerCount);
   const rating = formatRating(game.bggRating);
+  // The badge goes by the same weight the Roll filter used: your own rating, else BGG's.
+  const pref = useCollectionStore((s) => s.gamePrefs[game.bggId]);
+  const weight = effectiveWeight(game, pref);
   return (
     <TouchableOpacity
       style={{ flexDirection: 'row', backgroundColor: c.surface, ...cardShape(theme), borderColor: c.border, overflow: 'hidden' }}
@@ -69,7 +73,7 @@ export function RollResultCard({
           <StatBadge label={game.minPlayers === game.maxPlayers ? `${game.minPlayers}p` : `${game.minPlayers}–${game.maxPlayers}p`} />
           <StatBadge label={formatTime(game.minPlaytime, game.maxPlaytime)} />
           {rating && <StatBadge label={`★ ${rating}`} accessibilityLabel={`BGG rating ${rating} out of 10`} />}
-          {game.averageWeight > 0 && <ComplexityBadge label={game.complexityLabel} />}
+          {weight > 0 && <ComplexityBadge label={complexityLabel(weight)} />}
         </View>
 
         {reason ? (

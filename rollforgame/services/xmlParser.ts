@@ -29,7 +29,8 @@ export function decodeHtml(str: string): string {
 }
 
 export function complexityLabel(weight: number): ComplexityLabel {
-  if (weight < 2.0) return 'Light';
+  // A missing or non-numeric weight is unknown, not Heavy (every check below fails for NaN).
+  if (!Number.isFinite(weight) || weight < 2.0) return 'Light';
   if (weight < 2.5) return 'Medium Light';
   if (weight < 3.1) return 'Medium';
   if (weight < 3.8) return 'Medium Heavy';

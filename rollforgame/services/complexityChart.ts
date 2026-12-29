@@ -256,9 +256,13 @@ export function comparisonSentence(weight: number, nb: Neighbours): Part[] {
 
 export const sentenceText = (parts: Part[]) => parts.map((p) => p.text).join('');
 
-/** "Wingspan · 2.45 of 5 · Medium Light", under the sheet's title. */
-export function sheetSubtitle(name: string, weight: number): string {
-  return [name, `${weight.toFixed(2)} of 5`, complexityLabel(weight)].filter(Boolean).join(' · ');
+/**
+ * "Wingspan · 2.45 of 5 · Medium Light", under the sheet's title. With the
+ * player's own rating as the weight, pass BGG's too: "... · your rating (BGG 2.45)".
+ */
+export function sheetSubtitle(name: string, weight: number, bggWeight?: number): string {
+  const yours = bggWeight == null ? '' : bggWeight > 0 ? `your rating (BGG ${bggWeight.toFixed(2)})` : 'your rating';
+  return [name, `${weight.toFixed(2)} of 5`, complexityLabel(weight), yours].filter(Boolean).join(' · ');
 }
 
 /** The chart's summary for screen readers. */

@@ -57,12 +57,15 @@ export function ComplexitySheet({
   gameId,
   name,
   weight,
+  bggWeight,
 }: {
   visible: boolean;
   onClose: () => void;
   gameId: string;
   name: string;
   weight: number;
+  /** Set when `weight` is the player's own rating: BGG's weight (0 when unknown), named under the title. */
+  bggWeight?: number;
 }) {
   const theme = useAppTheme();
   return (
@@ -79,14 +82,14 @@ export function ComplexitySheet({
         style={{ borderTopLeftRadius: theme.shape.radius, borderTopRightRadius: theme.shape.radius, maxHeight: '85%' }}
       >
         <SafeAreaView edges={['bottom']}>
-          {visible && <SheetBody gameId={gameId} name={name} weight={weight} onClose={onClose} />}
+          {visible && <SheetBody gameId={gameId} name={name} weight={weight} bggWeight={bggWeight} onClose={onClose} />}
         </SafeAreaView>
       </View>
     </Modal>
   );
 }
 
-function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: string; weight: number; onClose: () => void }) {
+function SheetBody({ gameId, name, weight, bggWeight, onClose }: { gameId: string; name: string; weight: number; bggWeight?: number; onClose: () => void }) {
   const theme = useAppTheme();
   const c = theme.colors;
   const games = useCollectionStore((s) => s.games);
@@ -146,7 +149,7 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
           <Heading className="text-textPrimary text-xl" accessibilityRole="header">
             Complexity
           </Heading>
-          <Text className="text-textSecondary text-sm">{sheetSubtitle(name, weight)}</Text>
+          <Text className="text-textSecondary text-sm">{sheetSubtitle(name, weight, bggWeight)}</Text>
         </View>
         <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Close complexity" testID="complexity-done" className="py-0.5 pl-2">
           <Text className="text-link text-base font-semibold">Done</Text>
