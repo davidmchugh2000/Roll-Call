@@ -210,6 +210,7 @@ describe('screens', () => {
     expect(view.props.accessibilityState).toMatchObject({ expanded: false });
     await act(() => view.props.onClick());
     expect(byLabel(tree, "Include all of bob's games").props.accessibilityRole).toBe('switch');
+    expect(tree.root.findAll((n) => n.props.children === 'Enable all').length).toBeGreaterThan(0);
     expect(byLabel(tree, 'Include Root in rolls').props.accessibilityState).toMatchObject({ checked: true });
     expect(byLabel(tree, 'Remove Root').props.accessibilityRole).toBe('button');
   });

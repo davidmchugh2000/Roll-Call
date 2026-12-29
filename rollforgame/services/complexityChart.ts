@@ -291,7 +291,9 @@ const lead = (s: string) => s.split(/\s*(?::|\s[–—-]\s)\s*/)[0].trim();
  * "Star Wars: X-Wing Miniatures Game" -> "X-Wing" (the part after the colon
  * is the more specific one), "Pandemic Legacy: Season 1" -> "Pandemic
  * Legacy" (a subtitle that is only an edition or a season is dropped),
- * "Ticket to Ride: Europe" -> "Ticket to Ride" (the prefix is the longer).
+ * "Ticket to Ride: Europe" -> "Ticket to Ride" (the prefix is the longer),
+ * "Brass: Birmingham" -> "Brass" (a one-word name before the colon is the one
+ * people know).
  * When another name in the chart shares the prefix, the part after the colon
  * is used so the labels differ, even when it is only an edition or a season. A leading "The" goes; an ellipsis is the last
  * resort, for what is still longer than max.
@@ -309,7 +311,7 @@ export function shortName(name: string, max = 15, others: string[] = []): string
     // ("Season 1", "Season 2") so the labels differ (review L17).
     base = restGeneric
       ? shared ? rest || m[2].trim() : prefix
-      : shared || m[2].length > m[1].length ? rest : prefix;
+      : shared || (m[2].length > m[1].length && m[1].trim().includes(' ')) ? rest : prefix;
   } else {
     base = clean(noParens);
   }
