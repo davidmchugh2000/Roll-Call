@@ -28,12 +28,24 @@ export function decodeHtml(str: string): string {
   return decodeEntityRefs(str.replace(/&amp;/g, '&'));
 }
 
+/**
+ * Where each complexity label starts (BGG weight). The Roll chips, the badges
+ * and the game page's Complexity chart all split here, so they always agree.
+ */
+export const COMPLEXITY_CUTOFFS: readonly { label: ComplexityLabel; from: number }[] = [
+  { label: 'Light', from: 1 },
+  { label: 'Medium Light', from: 2.0 },
+  { label: 'Medium', from: 2.5 },
+  { label: 'Medium Heavy', from: 3.1 },
+  { label: 'Heavy', from: 3.8 },
+];
+
 export function complexityLabel(weight: number): ComplexityLabel {
-  if (weight < 2.0) return 'Light';
-  if (weight < 2.5) return 'Medium Light';
-  if (weight < 3.1) return 'Medium';
-  if (weight < 3.8) return 'Medium Heavy';
-  return 'Heavy';
+  // A missing or non-numeric weight is unknown, not Heavy (every check below fails for NaN).
+  if (!Number.isFinite(weight)) return 'Light';
+  let label: ComplexityLabel = 'Light';
+  for (const c of COMPLEXITY_CUTOFFS) if (weight >= c.from) label = c.label;
+  return label;
 }
 
 export function parseCollection(xml: string): BGGCollectionItem[] {
@@ -95,6 +107,11 @@ export function formatRating(rating: number | undefined): string | null {
   return rating !== undefined && Number.isFinite(rating) && rating >= 1 && rating <= 10 ? rating.toFixed(1) : null;
 }
 
+/** Your own BGG rating for display, whole numbers plain: 8 -> "8", 7.5 -> "7.5". */
+export function ownRating(rating: number): string {
+  return String(Math.round(rating * 10) / 10);
+}
+
 export function parseThings(xml: string): BGGThingItem[] {
   const parsed = parser.parse(xml);
   const items = parsed?.items?.item;
@@ -104,7 +121,8 @@ export function parseThings(xml: string): BGGThingItem[] {
     const links: BGGLink[] = (item.link ?? []).map((l: any): BGGLink => ({
       type: String(l._type ?? ''),
       id: String(l._id ?? ''),
-      value: String(l._value ?? ''),
+      // Mechanic and base-game names are shown as they are, so decode here.
+      value: decodeHtml(String(l._value ?? '')),
       inbound: l._inbound === 'true',
     }));
 

@@ -37,7 +37,7 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] A game in your collection (from the Collection tab, a roll result, or Search) opens the same page with the same Deals, plus one "Your preferences" row and an "Include in rolls" switch
 - [ ] "Your preferences" shows a one-line summary (e.g. "3, 4 players · 60 min · Medium") or "None set"; tapping it opens a sheet; Save updates the summary and the Collection list's ★ line; Cancel changes nothing; "Clear all" empties them
 - [ ] The "Include in rolls" switch matches the Collection tab's toggle both ways
-- [ ] "Remove from collection…" (small red text near the bottom) asks Remove (this session) / Always Exclude and goes back
+- [ ] "Hide from collection…" (small text near the bottom) asks once, says it can be brought back in Settings, and goes back; Settings > Hidden games lists it and Restore brings it back
 - [ ] A custom game opens with its typed-in players, time and complexity, a "Custom game" tag, no Deals and no BGG link; "Delete this game…" deletes it after asking
 - [ ] A friend's game (Friends tab) shows "<name>'s game", Deals, and no preferences
 - [ ] Airplane mode: a collection game still shows its players, time and complexity from the saved collection (no error box)
@@ -127,7 +127,7 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 ## Settings: privacy and deleting data
 - [ ] About shows "Privacy policy (coming soon)" in grey, not tappable, until `PRIVACY_POLICY_URL` is set; once set, "Privacy policy" is a link that opens the browser
 - [ ] "Delete all my data" is the last row of Settings, in red, alone
-- [ ] Tapping it asks "Delete all my data?" with "This removes your username, saved collections, friends, play log, recent searches, preferences, exclusions and cached prices from this phone. It can't be undone." and Cancel / Delete (red on iOS)
+- [ ] Tapping it asks "Delete all my data?" with "This removes your username, saved collections, friends, play log, recent searches, preferences, your own prices, hidden games and cached prices from this phone. It can't be undone." and Cancel / Delete (red on iOS)
 - [ ] Cancel changes nothing
 - [ ] Delete lands on Roll's first-run username field; Collection and Friends are empty; Search shows no recent searches; the play log is empty; Settings shows no username; the theme is back to Midnight; Roll filters are reset
 - [ ] Force-quit and reopen after Delete: still first-run, nothing comes back (no old collection, friends, exclusions or preferences)

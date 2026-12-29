@@ -23,11 +23,12 @@ import { deviceLocale } from '@/services/prices';
 import { shortPrice } from '@/services/priceMemory';
 import { ownPriceText } from '@/services/ownPrices';
 import { BOARDGAMEPRICES_URL } from '@/components/CollectionWorthLine';
+import { ClearTextButton, CLEAR_TEXT_ROOM } from '@/components/ClearTextButton';
 import { EmptyState } from '@/components/EmptyState';
 import { IconButton, TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
 import { WishlistFilterSheet } from '@/components/WishlistFilterSheet';
 import { UnpricedSheet } from '@/components/UnpricedSheet';
-import { Heading, controlShape } from '@/components/Themed';
+import { Heading, controlShape, readableColumn } from '@/components/Themed';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { DiceIcon } from '@/components/DiceIcon';
 
@@ -35,8 +36,8 @@ import { DiceIcon } from '@/components/DiceIcon';
  * The user's BGG wishlist, grouped by BGG's priorities (Must have first).
  * Opened from the gift button on the Collection tab (Settings > Show wishlist).
  * Each row opens the game page, which has the full Deals list; the price on
- * a row is today's cheapest offer, as Collection worth counts it, or the
- * user's own price when they set one. Search is by name; sorting and filters
+ * a row is the best offer found, as Collection worth counts it, or the
+ * user's own price when they set one; "Sold out" when no offer is in stock. Search is by name; sorting and filters
  * sit behind one button (WishlistFilterSheet). Sorted by anything but
  * priority, the list is one group.
  */
@@ -47,13 +48,14 @@ export default function WishlistScreen() {
   const { load, refresh } = useWishlist(username);
   const items = useMemo(() => (load.status === 'ready' ? load.items : []), [load]);
   const ids = useMemo(() => items.map((i) => i.bggId), [items]);
-  const { prices, own, checked, currency, pricing } = useTopPrices(
+  const { prices, own, soldOut, checked, currency, pricing } = useTopPrices(
     ids,
     load.status === 'ready' ? load.savedAt : 0,
     (id) => items.find((i) => i.bggId === id)?.title
   );
-  // Credit BoardGamePrices only when a price shown is theirs.
+  // Credit BoardGamePrices only when a price or "Sold out" shown is theirs.
   const hasStorePrices = items.some((i) => prices.has(i.bggId) && !own.has(i.bggId));
+  const hasSoldOut = items.some((i) => soldOut.has(i.bggId));
   const [listOpen, setListOpen] = useState(false);
   // Only once pricing is done: before that "unpriced" includes games not looked up yet.
   const unpriced = useMemo(
@@ -128,7 +130,7 @@ export default function WishlistScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background">
-      <View className="px-4 pt-4 pb-3">
+      <View className="px-4 pt-4 pb-3" style={readableColumn}>
         <TouchableOpacity
           onPress={back}
           accessibilityRole="button"
@@ -151,11 +153,11 @@ export default function WishlistScreen() {
             )}
           </View>
         )}
-        {(hasStorePrices || unpriced.length > 0) && (
+        {(hasStorePrices || hasSoldOut || unpriced.length > 0) && (
           <Text className="text-textMuted text-xs mt-1">
-            {hasStorePrices && (
+            {(hasStorePrices || hasSoldOut) && (
               <>
-                Cheapest offer today via{' '}
+                {hasStorePrices ? 'Best offer found' : 'Stock checked'} via{' '}
                 <Text
                   className="text-link font-semibold"
                   accessibilityRole="link"
@@ -168,7 +170,7 @@ export default function WishlistScreen() {
             )}
             {unpriced.length > 0 && (
               <>
-                {hasStorePrices && ' · '}
+                {(hasStorePrices || hasSoldOut) && ' · '}
                 <Text
                   className="text-link font-semibold"
                   accessibilityRole="button"
@@ -184,20 +186,23 @@ export default function WishlistScreen() {
         {!!statusNote && <Text className="text-textMuted text-xs mt-1">{statusNote}</Text>}
         {items.length > 0 && (
           <View className="flex-row items-center mt-3" style={{ gap: 12 }}>
-            <TextInput
-              className="flex-1 bg-surface text-textPrimary px-4 py-3 border-border"
-              style={controlShape(theme)}
-              placeholder="Search wishlist…"
-              placeholderTextColor={theme.colors.textMuted}
-              accessibilityLabel="Search wishlist"
-              value={search}
-              onChangeText={setSearch}
-              autoCorrect={false}
-              spellCheck={false}
-              autoComplete="off"
-              autoCapitalize="none"
-              clearButtonMode="while-editing"
-            />
+            <View className="flex-1">
+              <TextInput
+                className="bg-surface text-textPrimary px-4 py-3 border-border"
+                style={[controlShape(theme), CLEAR_TEXT_ROOM]}
+                placeholder="Search wishlist…"
+                placeholderTextColor={theme.colors.textMuted}
+                accessibilityLabel="Search wishlist"
+                value={search}
+                onChangeText={setSearch}
+                autoCorrect={false}
+                spellCheck={false}
+                autoComplete="off"
+                autoCapitalize="none"
+                clearButtonMode="while-editing"
+              />
+              <ClearTextButton value={search} onClear={() => setSearch('')} label="Clear search" />
+            </View>
             <IconButton
               accessibilityLabel={`Sort and filter${filterCount > 0 ? `, ${filterCount} ${filterCount === 1 ? 'filter' : 'filters'} on` : ''}`}
               onPress={() => {
@@ -250,7 +255,7 @@ export default function WishlistScreen() {
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, flexGrow: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, flexGrow: 1, ...readableColumn }}
         refreshControl={
           username ? (
             <RefreshControl
@@ -280,6 +285,7 @@ export default function WishlistScreen() {
                 : null
             }
             isOwn={own.has(item.bggId)}
+            soldOut={soldOut.has(item.bggId)}
             note={sortNote(item, sort, weights)}
             onPress={() => router.push({ pathname: '/game/[id]', params: { id: item.bggId, name: item.title, from: 'wishlist' } })}
           />
@@ -324,6 +330,7 @@ function WishlistRow({
   item,
   price,
   isOwn,
+  soldOut,
   note,
   onPress,
 }: {
@@ -331,6 +338,8 @@ function WishlistRow({
   price: string | null;
   /** The price is the user's own, not a store's. */
   isOwn: boolean;
+  /** No offer is in stock, so there is no price to show. */
+  soldOut: boolean;
   /** What the list is sorted by, when the row doesn't show it anyway. */
   note: string | null;
   onPress: () => void;
@@ -344,7 +353,7 @@ function WishlistRow({
       onPress={onPress}
       activeOpacity={0.7}
       accessibilityRole="button"
-      accessibilityLabel={`${item.title}${item.year ? `, ${item.year}` : ''}${note ? `, ${note}` : ''}${price ? `, ${isOwn ? 'your price' : 'from'} ${price}` : ''}`}
+      accessibilityLabel={`${item.title}${item.year ? `, ${item.year}` : ''}${note ? `, ${note}` : ''}${price ? `, ${isOwn ? 'your price' : 'from'} ${price}` : soldOut ? ', sold out' : ''}`}
       accessibilityHint="Opens the game page"
       style={{
         backgroundColor: theme.colors.surface,
@@ -379,6 +388,7 @@ function WishlistRow({
           {isOwn && <Text className="text-textMuted text-xs">your price</Text>}
         </View>
       )}
+      {soldOut && <Text className="text-textMuted text-xs pr-3">Sold out</Text>}
     </TouchableOpacity>
   );
 }

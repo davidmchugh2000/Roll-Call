@@ -1,4 +1,4 @@
-import { isMinorExpansion, mergeExpansions, orderExpansions, stripBasePrefix } from '@/services/expansions';
+import { isMinorExpansion, mergeExpansions, orderExpansions, ownedBaseIds, stripBasePrefix } from '@/services/expansions';
 import { game } from './helpers/fixtures';
 
 const exp = (id: string, title: string, over = {}) => game(id, { title, isExpansion: true, parentGameId: '13', ...over });
@@ -99,5 +99,22 @@ describe('orderExpansions', () => {
     const rows = [row('old', { year: 2015 }), row('new', { year: 2024 })];
     expect(orderExpansions(rows, {}).map((r) => r.id)).toEqual(['new', 'old']);
     expect(orderExpansions([row('x'), row('y')], { x: { ratings: 0, year: 2010 }, y: { ratings: 0, year: 2020 } }).map((r) => r.id)).toEqual(['y', 'x']);
+  });
+});
+
+describe('ownedBaseIds', () => {
+  const base = (id: string, over = {}) => game(id, over);
+  const ex = (id: string, over = {}) => game(id, { isExpansion: true, ...over });
+
+  it('uses the saved parent when it is owned, else a base game that lists the expansion', () => {
+    const m = ownedBaseIds([base('13'), base('14', { expansionIds: ['2'] }), ex('1', { parentGameId: '13' }), ex('2', { parentGameId: '99' }), ex('3', { parentGameId: '99' }), ex('4')]);
+    expect([...m]).toEqual([['1', '13'], ['2', '14']]);
+  });
+  it('puts an expansion of an expansion under the base game, and survives a loop', () => {
+    const m = ownedBaseIds([base('13'), ex('1', { parentGameId: '13' }), ex('2', { parentGameId: '1' }), ex('5', { parentGameId: '6' }), ex('6', { parentGameId: '5' })]);
+    expect([...m]).toEqual([['1', '13'], ['2', '13']]);
+  });
+  it('copes with rows saved without expansionIds', () => {
+    expect(ownedBaseIds([base('13', { expansionIds: undefined }), ex('1', { expansionIds: undefined })]).size).toBe(0);
   });
 });

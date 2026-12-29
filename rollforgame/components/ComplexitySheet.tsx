@@ -24,7 +24,7 @@ import {
 import { getCatalogGame } from '@/services/search';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading } from '@/components/Themed';
+import { Heading, readableColumn } from '@/components/Themed';
 
 /** Chart geometry, after the mockup: ramp from y 24 (weight 5) down to the line at 170. */
 const PAD = 12;
@@ -57,12 +57,15 @@ export function ComplexitySheet({
   gameId,
   name,
   weight,
+  bggWeight,
 }: {
   visible: boolean;
   onClose: () => void;
   gameId: string;
   name: string;
   weight: number;
+  /** Set when `weight` is the player's own rating: BGG's weight (0 when unknown), named under the title. */
+  bggWeight?: number;
 }) {
   const theme = useAppTheme();
   return (
@@ -79,14 +82,14 @@ export function ComplexitySheet({
         style={{ borderTopLeftRadius: theme.shape.radius, borderTopRightRadius: theme.shape.radius, maxHeight: '85%' }}
       >
         <SafeAreaView edges={['bottom']}>
-          {visible && <SheetBody gameId={gameId} name={name} weight={weight} onClose={onClose} />}
+          {visible && <SheetBody gameId={gameId} name={name} weight={weight} bggWeight={bggWeight} onClose={onClose} />}
         </SafeAreaView>
       </View>
     </Modal>
   );
 }
 
-function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: string; weight: number; onClose: () => void }) {
+function SheetBody({ gameId, name, weight, bggWeight, onClose }: { gameId: string; name: string; weight: number; bggWeight?: number; onClose: () => void }) {
   const theme = useAppTheme();
   const c = theme.colors;
   const games = useCollectionStore((s) => s.games);
@@ -100,7 +103,10 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
     () => pickDots(shelf, gameId, rankOf, undefined, { box: { width, pad: PAD, top: RAMP_TOP, base: BASE }, gameWeight: weight, minGap: DOT * 1.5 }),
     [shelf, gameId, width, weight]
   );
-  const sentence = useMemo(() => comparisonSentence(weight, neighbours(weight, shelf, gameId, rankOf)), [weight, shelf, gameId]);
+  const nb = useMemo(() => neighbours(weight, shelf, gameId, rankOf), [weight, shelf, gameId]);
+  const sentence = useMemo(() => comparisonSentence(weight, nb), [weight, nb]);
+  // With nothing on the shelf to compare, the sentence already describes the band.
+  const showBandWords = !!(nb.lighter || nb.heavier);
 
   const box: RampBox = { width, pad: PAD, top: RAMP_TOP, base: BASE };
   const paths = useMemo(() => rampPaths({ width, pad: PAD, top: RAMP_TOP, base: BASE }), [width]);
@@ -139,14 +145,14 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
   const bandX = (w: number) => rampX(w, box);
 
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 22 }}>
+    <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 22, ...readableColumn }}>
       <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: c.border, alignSelf: 'center', marginBottom: 12 }} />
       <View className="flex-row items-start mb-3" style={{ gap: 12 }}>
         <View className="flex-1">
           <Heading className="text-textPrimary text-xl" accessibilityRole="header">
             Complexity
           </Heading>
-          <Text className="text-textSecondary text-sm">{sheetSubtitle(name, weight)}</Text>
+          <Text className="text-textSecondary text-sm">{sheetSubtitle(name, weight, bggWeight)}</Text>
         </View>
         <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Close complexity" testID="complexity-done" className="py-0.5 pl-2">
           <Text className="text-link text-base font-semibold">Done</Text>
@@ -163,9 +169,9 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
       >
         {width > 0 && (
           <>
-            {/* Vector drawing: dashed band boundaries at 2 and 3.5, the ramp's tinted area and its curve, the baseline. */}
+            {/* Vector drawing: dashed band boundaries at the Roll complexity cutoffs, the ramp's tinted area and its curve, the baseline. */}
             <Svg testID="ramp" width={width} height={BASE + 1} style={{ position: 'absolute', left: 0, top: 0 }}>
-              {[2, 3.5].map((w) => (
+              {BANDS.slice(1).map((b) => b.from).map((w) => (
                 <Line key={w} x1={bandX(w) + 0.5} x2={bandX(w) + 0.5} y1={20} y2={BASE} stroke={c.border} strokeWidth={1} strokeDasharray="3 4" />
               ))}
               <Path testID="ramp-area" d={paths.area} fill={withAlpha(c.link, 0.13)} />
@@ -284,19 +290,23 @@ function SheetBody({ gameId, name, weight, onClose }: { gameId: string; name: st
               );
             })}
 
-            {/* Band words under the line. */}
+            {/* Band names under the line (short ones fit the narrow middle bands); this game's band is bold. */}
             <View style={{ position: 'absolute', left: PAD, top: BASE + 6, flexDirection: 'row' }}>
               {BANDS.map((b) => (
                 <View key={b.label} style={{ width: bandX(b.to) - bandX(b.from), alignItems: 'center' }}>
-                  <Text style={{ fontSize: 12, lineHeight: 15, fontWeight: '600', color: bandFor(weight) === b ? c.textPrimary : c.textSecondary }}>
-                    {b.label}
-                  </Text>
-                  <Text style={{ fontSize: 12, lineHeight: 15, color: c.textMuted, textAlign: 'center' }}>
-                    {b.words}
+                  <Text
+                    numberOfLines={1}
+                    accessibilityLabel={b.label}
+                    style={{ fontSize: 11, lineHeight: 15, fontWeight: bandFor(weight) === b ? '700' : '500', color: bandFor(weight) === b ? c.textPrimary : c.textMuted }}
+                  >
+                    {b.short}
                   </Text>
                 </View>
               ))}
             </View>
+            {showBandWords && <Text style={{ position: 'absolute', left: PAD, right: PAD, top: BASE + 22, fontSize: 12, lineHeight: 15, color: c.textMuted, textAlign: 'center' }}>
+              {`${bandFor(weight).label}: ${bandFor(weight).words}`}
+            </Text>}
           </>
         )}
       </View>

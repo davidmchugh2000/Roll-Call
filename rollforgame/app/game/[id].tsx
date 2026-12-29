@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Linking, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Image, Linking, Pressable, ScrollView, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   decodeEntities,
+  fullMechanics,
   formatPlaytime,
   getCachedCatalogDetails,
   getCatalogDetails,
   playerCountSummary,
   type CatalogDetails,
 } from '@/services/catalogDetails';
-import { formatRating } from '@/services/xmlParser';
+import { formatRating, ownRating } from '@/services/xmlParser';
 import { bggGameUrl } from '@/services/share';
 import { Toggle } from '@/components/Toggle';
 import { formatAge } from '@/services/deviceCache';
@@ -37,7 +38,7 @@ import { usePlaysStore } from '@/stores/playsStore';
 import { SimilarRoll } from '@/components/SimilarRoll';
 import { canFindSimilar, type SimilarSource } from '@/services/similar';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading, cardShape } from '@/components/Themed';
+import { COLUMN_WIDTH, Heading, cardShape, readableColumn } from '@/components/Themed';
 import { DiceIcon } from '@/components/DiceIcon';
 
 type Load = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; stale: boolean; savedAt: number } | { status: 'error' };
@@ -70,7 +71,6 @@ export default function GameScreen() {
   const pref = useCollectionStore((s) => s.gamePrefs[id]);
   const setGamePref = useCollectionStore((s) => s.setGamePref);
   const toggleGame = useCollectionStore((s) => s.toggleGame);
-  const removeGame = useCollectionStore((s) => s.removeGame);
   const blacklistGame = useCollectionStore((s) => s.blacklistGame);
   const removeCustomGame = useCollectionStore((s) => s.removeCustomGame);
   const friendGames = useMemo(() => friends.flatMap((f) => f.games), [friends]);
@@ -98,6 +98,8 @@ export default function GameScreen() {
     logPlay(id, name);
   };
   const [editing, setEditing] = useState(false);
+  // Box art is about square: a wider header needs more height to show as much of it.
+  const headerHeight = useWindowDimensions().width > COLUMN_WIDTH ? 390 : 224;
 
   const fetchDetails = useCallback(() => {
     if (!bgg) return undefined;
@@ -161,7 +163,7 @@ export default function GameScreen() {
   const similarSource = useMemo<SimilarSource>(
     () => ({
       id,
-      mechanisms: details?.mechanics?.length ? details.mechanics : local?.mechanisms ?? [],
+      mechanisms: fullMechanics(details, local?.mechanisms),
       weight: pref?.manualWeight ?? weight,
       minPlaytime,
       maxPlaytime,
@@ -187,18 +189,10 @@ export default function GameScreen() {
       ]);
       return;
     }
-    Alert.alert('Remove game', `What would you like to do with "${owned.title}"?`, [
+    Alert.alert('Hide from collection', `Hide "${owned.title}"? It won't show up or be rolled. You can bring it back in Settings.`, [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Remove (this session)',
-        onPress: () => {
-          removeGame(owned.bggId);
-          router.back();
-        },
-      },
-      {
-        text: 'Always Exclude',
-        style: 'destructive',
+        text: 'Hide',
         onPress: () => {
           blacklistGame(owned.bggId);
           router.back();
@@ -233,11 +227,11 @@ export default function GameScreen() {
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       {/* The price dialogs open inside this list: without "handled", the first
           tap on their buttons would only hide the keyboard. */}
-      <ScrollView contentContainerStyle={{ paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ paddingBottom: 32, ...readableColumn }} keyboardShouldPersistTaps="handled">
         {image ? (
-          <Image source={{ uri: image }} className="w-full h-56" resizeMode="cover" />
+          <Image source={{ uri: image }} className="w-full" style={{ height: headerHeight }} resizeMode="cover" />
         ) : (
-          <View className="w-full h-56 bg-surface items-center justify-center">
+          <View className="w-full bg-surface items-center justify-center" style={{ height: headerHeight }}>
             {load.status === 'loading' && !local ? null : <DiceIcon size={56} color={theme.colors.textMuted} />}
           </View>
         )}
@@ -260,6 +254,7 @@ export default function GameScreen() {
           <View className="flex-row flex-wrap items-center mb-4" style={{ gap: 8 }}>
             {year !== 0 && <Text className="text-textMuted text-sm">{year < 0 ? `${-year} BC` : year}</Text>}
             {rating && <RatingPill key={id} rating={rating} count={ratingCount} />}
+            {!!owned?.userRating && <Pill text={`You: ${ownRating(owned.userRating)}`} label={`You rated it ${ownRating(owned.userRating)} out of 10 on BoardGameGeek`} />}
             {indexed && <Pill text={`BGG rank #${indexed.rank.toLocaleString()}`} />}
             {isExpansion && <Pill text="Expansion" />}
             {isCustom && <Pill text="Custom game" />}
@@ -289,7 +284,9 @@ export default function GameScreen() {
               />
               <View className="flex-row flex-wrap" style={{ gap: 8 }}>
                 {showTime && <InfoChip label="Time" value={timeText} />}
-                {weight > 0 && <ComplexityChip gameId={id} name={name} weight={weight} />}
+                {(weight > 0 || (pref?.manualWeight ?? 0) > 0) && (
+                  <ComplexityChip gameId={id} name={name} weight={weight} yourWeight={pref?.manualWeight} />
+                )}
               </View>
             </View>
           )}
@@ -412,7 +409,11 @@ export default function GameScreen() {
 
           {owned && (owned.source === 'own' || owned.source === 'custom') && (
             <TouchableOpacity onPress={confirmRemove} accessibilityRole="button" className="py-3">
-              <Text className="text-danger text-sm">{owned.source === 'custom' ? 'Delete this game…' : 'Remove from collection…'}</Text>
+              {isCustom ? (
+                <Text className="text-danger text-sm">Delete this game…</Text>
+              ) : (
+                <Text className="text-textSecondary text-sm">Hide from collection…</Text>
+              )}
             </TouchableOpacity>
           )}
 

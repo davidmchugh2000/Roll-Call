@@ -58,6 +58,16 @@ export function preferredPlayerCounts(pref: GamePref | undefined): number[] | nu
 export type PlayerRange = { min: number; max: number };
 
 /**
+ * The weight the Roll filter, the result card and the collection sort go by:
+ * your own complexity rating when you set one, else BGG's. 0 means unknown
+ * (no weight, or a bad value such as a missing or non-numeric one).
+ */
+export function effectiveWeight(game: Pick<GameEntry, 'averageWeight'>, pref: GamePref | undefined): number {
+  const known = (w: number | null | undefined) => (typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : 0);
+  return known(pref?.manualWeight) || known(game.averageWeight);
+}
+
+/**
  * Whether a single game passes the roll filters (complexity, play time,
  * player count). Does not look at enabled / expansion / source / mechanism
  * flags. `range` overrides the game's own player range (see effectivePlayerRange).
@@ -72,11 +82,11 @@ export function gameMatchesFilters(
 
   // Complexity: "Any" (all labels) includes unknown-weight games;
   // a specific selection excludes games with no known weight.
-  const effectiveWeight = pref?.manualWeight ?? game.averageWeight;
-  const isAnyComplexity = complexityLabels.length === COMPLEXITY_LABEL_COUNT;
+  const weight = effectiveWeight(game, pref);
+  const isAnyComplexity = new Set(complexityLabels).size >= COMPLEXITY_LABEL_COUNT;
   if (!isAnyComplexity) {
-    if (effectiveWeight === 0) return false;
-    if (!complexityLabels.includes(complexityLabel(effectiveWeight))) return false;
+    if (weight === 0) return false;
+    if (!complexityLabels.includes(complexityLabel(weight))) return false;
   }
 
   // Play time: a preferred play time overrides the BGG range.
@@ -86,7 +96,9 @@ export function gameMatchesFilters(
     if (maxTime < MAX_TIME_ANY && prefPlaytime > maxTime) return false;
   } else {
     if (minTime > 0 && game.maxPlaytime > 0 && game.maxPlaytime < minTime) return false;
-    if (maxTime < MAX_TIME_ANY && game.minPlaytime > maxTime) return false;
+    // The maximum is about finishing in time, so the longest listed time counts
+    // (the shortest when BGG lists no longest).
+    if (maxTime < MAX_TIME_ANY && Math.max(game.minPlaytime, game.maxPlaytime) > maxTime) return false;
   }
 
   // Player count: preferred counts override the BGG range and poll.
@@ -132,13 +144,13 @@ export type CollectionFilterOptions = RollFilterOptions & {
   mechanismFilter?: string[];
 };
 
-/** Finds an expansion's parent: by parentGameId, else by a base game listing it in expansionIds. */
+/** Finds an expansion's parent: by parentGameId when that game is there, else by a base game listing it in expansionIds. */
 export function findParent(
   game: GameEntry,
   byId: Map<string, GameEntry>,
   parentOf: Map<string, GameEntry>
 ): GameEntry | undefined {
-  return game.parentGameId ? byId.get(game.parentGameId) : parentOf.get(game.bggId);
+  return (game.parentGameId ? byId.get(game.parentGameId) : undefined) ?? parentOf.get(game.bggId);
 }
 
 /**

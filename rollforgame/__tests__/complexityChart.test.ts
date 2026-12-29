@@ -1,3 +1,4 @@
+import { complexityLabel } from '@/services/xmlParser';
 import {
   BANDS,
   DOT_SIDES,
@@ -142,16 +143,28 @@ describe('the effort ramp', () => {
 });
 
 describe('bands', () => {
-  it('splits at 2 and 3.5, a boundary going to the heavier band', () => {
-    expect(BANDS.map((b) => `${b.label}: ${b.words}`)).toEqual(['Light: quick teach', 'Medium: one rules read', 'Heavy: an evening to learn']);
+  it("uses the Roll chips' five labels and cutoffs, a boundary going to the heavier band", () => {
+    expect(BANDS.map((b) => `${b.label}: ${b.words}`)).toEqual([
+      'Light: quick teach',
+      'Medium Light: a short teach',
+      'Medium: one rules read',
+      'Medium Heavy: a long teach',
+      'Heavy: an evening to learn',
+    ]);
+    expect(BANDS.map((b) => [b.from, b.to])).toEqual([[1, 2], [2, 2.5], [2.5, 3.1], [3.1, 3.8], [3.8, 5]]);
     expect(bandFor(1).label).toBe('Light');
     expect(bandFor(1.99).label).toBe('Light');
-    expect(bandFor(2).label).toBe('Medium');
-    expect(bandFor(3.49).label).toBe('Medium');
-    expect(bandFor(3.5).label).toBe('Heavy');
+    expect(bandFor(2).label).toBe('Medium Light');
+    expect(bandFor(3.09).label).toBe('Medium');
+    expect(bandFor(3.6).label).toBe('Medium Heavy');
+    expect(bandFor(3.8).label).toBe('Heavy');
     expect(bandFor(5).label).toBe('Heavy');
     expect(bandFor(0.5).label).toBe('Light');
     expect(bandFor(6).label).toBe('Heavy');
+  });
+
+  it('every weight gets the same word on the chart as on the Roll chips and badges', () => {
+    for (let w = 0.5; w <= 5.5; w += 0.01) expect(bandFor(w).label).toBe(complexityLabel(w));
   });
 });
 
@@ -300,7 +313,7 @@ describe('neighbours and the sentence', () => {
   });
 
   it('with nothing on the shelf, describes the band', () => {
-    expect(say(2.45, [])).toBe('Medium: one rules read.');
+    expect(say(2.45, [])).toBe('Medium Light: a short teach.');
     expect(say(4.2, shelf([['x', 'Only me', 4.2]]), 'x')).toBe('Heavy: an evening to learn.');
   });
 });
@@ -312,7 +325,7 @@ describe('labels and text', () => {
 
   it('summarises the chart for screen readers', () => {
     expect(chartSummary('Wingspan', 2.45, shelf([['13', 'Catan', 2.29]]))).toBe(
-      'Effort to learn rises steeply with BGG complexity. Wingspan sits at 2.45, low on the curve: one rules read. Your games: Catan 2.3.'
+      'Effort to learn rises steeply with BGG complexity. Wingspan sits at 2.45, low on the curve: a short teach. Your games: Catan 2.3.'
     );
     expect(chartSummary('Brass', 3.87, [])).toMatch(/partway up the curve: an evening to learn\.$/);
     expect(chartSummary('Mage Knight', 4.3, [])).toMatch(/high on the curve/);
@@ -326,7 +339,9 @@ describe('labels and text', () => {
     expect(shortName('Pandemic Legacy: Season 1')).toBe('Pandemic Legacy');
     expect(shortName('The Lord of the Rings: The Card Game', 20)).toBe('Lord of the Rings');
     expect(shortName('Ticket to Ride: Europe')).toBe('Ticket to Ride');
-    expect(shortName('Brass: Birmingham')).toBe('Birmingham');
+    expect(shortName('Brass: Birmingham')).toBe('Brass');
+    expect(shortName('Heat: Pedal to the Metal')).toBe('Heat');
+    expect(shortName('Brass: Birmingham', 15, ['Brass: Birmingham', 'Brass: Lancashire'])).toBe('Birmingham');
     expect(shortName('Catan (2015 Edition)')).toBe('Catan');
     expect(shortName('Carcassonne – The Board Game')).toBe('Carcassonne');
     expect(shortName('Wingspan - Oceania')).toBe('Wingspan');

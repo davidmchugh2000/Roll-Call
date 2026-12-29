@@ -9,8 +9,8 @@
  * with k = STEEPNESS. Steepness and band words are guesses. Pure functions; the
  * sheet is components/ComplexitySheet.tsx.
  */
-import { complexityLabel } from './xmlParser';
-import type { GameEntry, GamePref } from '@/types/bgg';
+import { COMPLEXITY_CUTOFFS, complexityLabel } from './xmlParser';
+import type { ComplexityLabel, GameEntry, GamePref } from '@/types/bgg';
 
 export const WEIGHT_MIN = 1;
 export const WEIGHT_MAX = 5;
@@ -53,14 +53,27 @@ export function rampHeight(weight: number, k = STEEPNESS): number {
 /** A ramp height as drawn: lifted off the floor by VISUAL_LIFT, still 0–1 and strictly rising. */
 export const drawnHeight = (h: number) => VISUAL_LIFT + (1 - VISUAL_LIFT) * h;
 
-export type Band = { label: 'Light' | 'Medium' | 'Heavy'; words: string; from: number; to: number };
+export type Band = { label: ComplexityLabel; short: string; words: string; from: number; to: number };
 
-/** Axis bands under the ramp, split at 2 and 3.5. Words are guesses. */
-export const BANDS: readonly Band[] = [
-  { label: 'Light', words: 'quick teach', from: 1, to: 2 },
-  { label: 'Medium', words: 'one rules read', from: 2, to: 3.5 },
-  { label: 'Heavy', words: 'an evening to learn', from: 3.5, to: 5 },
-];
+const BAND_TEXT: Record<ComplexityLabel, { short: string; words: string }> = {
+  Light: { short: 'Light', words: 'quick teach' },
+  'Medium Light': { short: 'Med L', words: 'a short teach' },
+  Medium: { short: 'Medium', words: 'one rules read' },
+  'Medium Heavy': { short: 'Med H', words: 'a long teach' },
+  Heavy: { short: 'Heavy', words: 'an evening to learn' },
+};
+
+/**
+ * Axis bands under the ramp: the same five labels and cutoffs as the Roll
+ * complexity chips (COMPLEXITY_CUTOFFS), so the chart and Roll always agree.
+ * `short` fits the narrow middle bands on the axis. Words are guesses.
+ */
+export const BANDS: readonly Band[] = COMPLEXITY_CUTOFFS.map((c, i) => ({
+  label: c.label,
+  ...BAND_TEXT[c.label],
+  from: c.from,
+  to: COMPLEXITY_CUTOFFS[i + 1]?.from ?? WEIGHT_MAX,
+}));
 
 /** The band a weight is in; a boundary weight goes to the heavier band. */
 export function bandFor(weight: number): Band {
@@ -256,9 +269,13 @@ export function comparisonSentence(weight: number, nb: Neighbours): Part[] {
 
 export const sentenceText = (parts: Part[]) => parts.map((p) => p.text).join('');
 
-/** "Wingspan · 2.45 of 5 · Medium Light", under the sheet's title. */
-export function sheetSubtitle(name: string, weight: number): string {
-  return [name, `${weight.toFixed(2)} of 5`, complexityLabel(weight)].filter(Boolean).join(' · ');
+/**
+ * "Wingspan · 2.45 of 5 · Medium Light", under the sheet's title. With the
+ * player's own rating as the weight, pass BGG's too: "... · your rating (BGG 2.45)".
+ */
+export function sheetSubtitle(name: string, weight: number, bggWeight?: number): string {
+  const yours = bggWeight == null ? '' : bggWeight > 0 ? `your rating (BGG ${bggWeight.toFixed(2)})` : 'your rating';
+  return [name, `${weight.toFixed(2)} of 5`, complexityLabel(weight), yours].filter(Boolean).join(' · ');
 }
 
 /** The chart's summary for screen readers. */
@@ -291,7 +308,9 @@ const lead = (s: string) => s.split(/\s*(?::|\s[–—-]\s)\s*/)[0].trim();
  * "Star Wars: X-Wing Miniatures Game" -> "X-Wing" (the part after the colon
  * is the more specific one), "Pandemic Legacy: Season 1" -> "Pandemic
  * Legacy" (a subtitle that is only an edition or a season is dropped),
- * "Ticket to Ride: Europe" -> "Ticket to Ride" (the prefix is the longer).
+ * "Ticket to Ride: Europe" -> "Ticket to Ride" (the prefix is the longer),
+ * "Brass: Birmingham" -> "Brass" (a one-word name before the colon is the one
+ * people know).
  * When another name in the chart shares the prefix, the part after the colon
  * is used so the labels differ, even when it is only an edition or a season. A leading "The" goes; an ellipsis is the last
  * resort, for what is still longer than max.
@@ -309,7 +328,7 @@ export function shortName(name: string, max = 15, others: string[] = []): string
     // ("Season 1", "Season 2") so the labels differ (review L17).
     base = restGeneric
       ? shared ? rest || m[2].trim() : prefix
-      : shared || m[2].length > m[1].length ? rest : prefix;
+      : shared || (m[2].length > m[1].length && m[1].trim().includes(' ')) ? rest : prefix;
   } else {
     base = clean(noParens);
   }

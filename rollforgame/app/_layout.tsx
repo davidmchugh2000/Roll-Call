@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { Stack } from 'expo-router';
 import { useFonts } from 'expo-font';
-import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
-import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces';
-import { Fredoka_600SemiBold } from '@expo-google-fonts/fredoka';
-import { Cinzel_700Bold } from '@expo-google-fonts/cinzel';
+import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk/700Bold';
+import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces/600SemiBold';
+import { Fredoka_600SemiBold } from '@expo-google-fonts/fredoka/600SemiBold';
+import { Cinzel_700Bold } from '@expo-google-fonts/cinzel/700Bold';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
@@ -114,8 +114,12 @@ export default function RootLayout() {
   // user's cached collection if needed, then sync in the background.
   useEffect(() => {
     if (!dataReady) return;
-    if (!bggUsername) hydratedUser.current = null;
-    else if (bggUsername !== hydratedUser.current) {
+    if (!bggUsername) {
+      hydratedUser.current = null;
+      // "Change username": hand-added games are kept under no username again.
+      // After "Delete all my data" there is no active user and nothing to load.
+      if (useCollectionStore.getState().activeUser) loadFromCache('');
+    } else if (bggUsername !== hydratedUser.current) {
       hydratedUser.current = bggUsername;
       loadFromCache(bggUsername);
     }

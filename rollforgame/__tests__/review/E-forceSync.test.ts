@@ -14,6 +14,7 @@ import {
   loadEnabledStates,
   loadManualAdds,
   loadRemovedIds,
+  saveRemovedIds,
   loadBlacklist,
   loadGamePrefs,
   saveFriendCollection,
@@ -40,10 +41,10 @@ const ids = () => useCollectionStore.getState().games.map((g) => g.bggId).sort()
 
 async function setUpUserData() {
   await saveCollection(USER, [game('1'), game('2'), game('3'), game('10', { isExpansion: true, parentGameId: '1' })]);
+  await saveRemovedIds(['2'], USER);
   await useCollectionStore.getState().loadFromCache(USER);
   const s = useCollectionStore.getState();
   await s.toggleGame('1'); // 1 off
-  await s.removeGame('2');
   await s.addGame(game('99', { title: 'Hand added' }));
   await s.blacklistGame('3');
   await s.setGamePref('1', { preferredPlayerCounts: [3] });

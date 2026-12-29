@@ -257,7 +257,7 @@ describe('review fixes', () => {
     const p = { 'withShipping|local': 30, 'withShipping|all': 30, 'withoutShipping|local': 30, 'withoutShipping|all': 30 };
     await AsyncStorage.setItem(
       '@rfg/collectionWorth',
-      JSON.stringify({ v: 1, region: 'USD|US|US', entries: { '13': { at, currency: 'USD', p } } })
+      JSON.stringify({ v: 2, region: 'USD|US|US', entries: { '13': { at, currency: 'USD', p } } })
     );
     fetchMock.mockImplementation(async () => ({ ok: true, status: 200, json: async () => ({ currency: 'USD', items: [] }) }));
     useOwnPricesStore.getState().setPrice('822', 5, 'USD');

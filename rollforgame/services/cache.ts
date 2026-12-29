@@ -3,6 +3,7 @@ import type { GameEntry, GamePref } from '@/types/bgg';
 import { decodeHtml } from './xmlParser';
 import { isPlainObject, parseSaved, readSaved } from './safeStorage';
 import { dataEpoch, isCurrentEpoch } from './dataEpoch';
+import { serialised } from './deviceCache';
 
 // Collection keys use the trimmed, lower-cased username: BGG usernames are
 // not case-sensitive, so "Alice" and "alice" share one cache (review L4).
@@ -285,6 +286,17 @@ async function removeChunked(prefix: string, legacyKey: string): Promise<void> {
   await AsyncStorage.multiRemove([metaKey(prefix), legacyKey, ...keys]);
 }
 
+/**
+ * Loads, saves and removals of one collection run one at a time, in the order
+ * they were asked for. Two overlapping saves would pick the same generation
+ * and each remove the other's chunks as leftovers, losing the collection.
+ * Work still waiting when "Delete all my data" runs is dropped (undefined).
+ */
+function inOrder<T>(prefix: string, work: () => Promise<T>): Promise<T | undefined> {
+  const epoch = dataEpoch();
+  return serialised(prefix, async () => (isCurrentEpoch(epoch) ? work() : undefined));
+}
+
 type CacheKind = 'collection' | 'friend';
 // Spellings already checked this run ("collection:Alice").
 const caseChecked = new Set<string>();
@@ -331,18 +343,23 @@ export async function saveCollection(
   games: GameEntry[],
   markFresh = true
 ): Promise<void> {
-  await moveCaseKeys('collection', username);
-  await saveChunked(KEYS.collectionV2(username), KEYS.collection(username), games);
-  if (markFresh) {
-    await AsyncStorage.setItem(KEYS.collectionTimestamp(username), Date.now().toString());
-  } else {
-    await AsyncStorage.removeItem(KEYS.collectionTimestamp(username));
-  }
+  await inOrder(KEYS.collectionV2(username), async () => {
+    await moveCaseKeys('collection', username);
+    await saveChunked(KEYS.collectionV2(username), KEYS.collection(username), games);
+    if (markFresh) {
+      await AsyncStorage.setItem(KEYS.collectionTimestamp(username), Date.now().toString());
+    } else {
+      await AsyncStorage.removeItem(KEYS.collectionTimestamp(username));
+    }
+  });
 }
 
 export async function loadCollection(username: string): Promise<GameEntry[] | null> {
-  await moveCaseKeys('collection', username);
-  return loadChunkedOrResync(KEYS.collectionV2(username), KEYS.collection(username), KEYS.collectionTimestamp(username));
+  const games = await inOrder(KEYS.collectionV2(username), async () => {
+    await moveCaseKeys('collection', username);
+    return loadChunkedOrResync(KEYS.collectionV2(username), KEYS.collection(username), KEYS.collectionTimestamp(username));
+  });
+  return games ?? null;
 }
 
 /**
@@ -373,7 +390,8 @@ export async function getCollectionAge(username: string): Promise<number | null>
 /**
  * Characters all saved collections (yours and friends') may take together
  * before a friend's is no longer kept offline (review M3). Android caps an
- * app's AsyncStorage at 6 MB, and an atomic save (M1) briefly needs room for
+ * app's AsyncStorage (plugins/withAndroidStorageLimit.js; 6 MB in older builds),
+ * and an atomic save (M1) briefly needs room for
  * the old and the new copy, so this leaves space for that, for your own
  * collection (which is never capped) and for everything else the app saves.
  */
@@ -421,32 +439,39 @@ export async function saveFriendCollection(
   games: GameEntry[],
   markFresh: boolean | 'keep' = true
 ): Promise<void> {
-  await moveCaseKeys('friend', username);
   const prefix = KEYS.friendCollectionV2(username);
-  const encoded = encodeChunks(games);
-  if ((await savedCollectionBytes(prefix)) + encoded.bytes > FRIEND_STORAGE_BUDGET) {
-    throw new StorageFullError(`${username}'s ${games.length} games are too many to keep on this phone with your other collections.`);
-  }
-  await saveChunked(prefix, KEYS.friendCollection(username), games, encoded);
-  // 'keep': an edit (toggle, remove, restore), not a download, so the sync
-  // time stays as it was; a half-downloaded collection stays stale (M5).
-  if (markFresh === 'keep') return;
-  if (markFresh) {
-    await AsyncStorage.setItem(KEYS.friendTimestamp(username), Date.now().toString());
-  } else {
-    await AsyncStorage.removeItem(KEYS.friendTimestamp(username));
-  }
+  await inOrder(prefix, async () => {
+    await moveCaseKeys('friend', username);
+    const encoded = encodeChunks(games);
+    if ((await savedCollectionBytes(prefix)) + encoded.bytes > FRIEND_STORAGE_BUDGET) {
+      throw new StorageFullError(`${username}'s ${games.length} games are too many to keep on this phone with your other collections.`);
+    }
+    await saveChunked(prefix, KEYS.friendCollection(username), games, encoded);
+    // 'keep': an edit (toggle, remove, restore), not a download, so the sync
+    // time stays as it was; a half-downloaded collection stays stale (M5).
+    if (markFresh === 'keep') return;
+    if (markFresh) {
+      await AsyncStorage.setItem(KEYS.friendTimestamp(username), Date.now().toString());
+    } else {
+      await AsyncStorage.removeItem(KEYS.friendTimestamp(username));
+    }
+  });
 }
 
 export async function loadFriendCollection(username: string): Promise<GameEntry[] | null> {
-  await moveCaseKeys('friend', username);
-  return loadChunkedOrResync(KEYS.friendCollectionV2(username), KEYS.friendCollection(username), KEYS.friendTimestamp(username));
+  const games = await inOrder(KEYS.friendCollectionV2(username), async () => {
+    await moveCaseKeys('friend', username);
+    return loadChunkedOrResync(KEYS.friendCollectionV2(username), KEYS.friendCollection(username), KEYS.friendTimestamp(username));
+  });
+  return games ?? null;
 }
 
 export async function clearFriendCollection(username: string): Promise<void> {
-  await moveCaseKeys('friend', username);
-  await removeChunked(KEYS.friendCollectionV2(username), KEYS.friendCollection(username));
-  await AsyncStorage.removeItem(KEYS.friendTimestamp(username));
+  await inOrder(KEYS.friendCollectionV2(username), async () => {
+    await moveCaseKeys('friend', username);
+    await removeChunked(KEYS.friendCollectionV2(username), KEYS.friendCollection(username));
+    await AsyncStorage.removeItem(KEYS.friendTimestamp(username));
+  });
 }
 
 /** Ms since a friend's collection was last fully synced, or null if never. */
@@ -484,7 +509,7 @@ export async function saveGamePrefs(prefs: Record<string, GamePref>): Promise<vo
 }
 
 export async function loadGamePrefs(): Promise<Record<string, GamePref>> {
-  return (await readSaved<Record<string, GamePref>>(KEYS.gamePrefs, isPlainObject)) ?? {};
+  return (await loadGameChoices()).gamePrefs;
 }
 
 export async function saveBlacklist(ids: string[]): Promise<void> {
@@ -492,7 +517,7 @@ export async function saveBlacklist(ids: string[]): Promise<void> {
 }
 
 export async function loadBlacklist(): Promise<string[]> {
-  return (await readSaved<string[]>(KEYS.blacklist, isStringArray)) ?? [];
+  return (await loadGameChoices()).blacklistedIds;
 }
 
 // Copies kept for restoring/hand-added games cap descriptions like the main
@@ -513,7 +538,29 @@ export async function saveBlacklistInfo(info: BlacklistInfo): Promise<void> {
 }
 
 export async function loadBlacklistInfo(): Promise<BlacklistInfo> {
-  return (await readSaved<BlacklistInfo>(KEYS.blacklistInfo, isPlainObject)) ?? {};
+  return (await loadGameChoices()).blacklistedGames;
+}
+
+/** What the user set for games, shared by all usernames. */
+export type GameChoices = {
+  gamePrefs: Record<string, GamePref>;
+  blacklistedIds: string[];
+  blacklistedGames: BlacklistInfo;
+};
+
+/** Loads preferences and exclusions; `complete` is false when a read failed: don't write over them then. */
+export async function loadGameChoices(): Promise<GameChoices & { complete: boolean }> {
+  const [prefs, ids, info] = await Promise.all([
+    readChecked<GameChoices['gamePrefs']>(KEYS.gamePrefs, isPlainObject),
+    readChecked<string[]>(KEYS.blacklist, isStringArray),
+    readChecked<BlacklistInfo>(KEYS.blacklistInfo, isPlainObject),
+  ]);
+  return {
+    gamePrefs: prefs.value ?? {},
+    blacklistedIds: ids.value ?? [],
+    blacklistedGames: info.value ?? {},
+    complete: prefs.ok && ids.ok && info.ok,
+  };
 }
 
 /**
@@ -632,6 +679,27 @@ export async function loadOverlays(username?: string | null): Promise<Overlays> 
     console.warn('[storage] Moving saved hand-added/removed games failed:', err instanceof Error ? err.message : err);
   }
   return { manualAdds: slimMap(manualAdds), removedIds, complete };
+}
+
+/**
+ * Called when leaving a username BGG says doesn't exist (a typo, most likely):
+ * its hand-added and removed games go back to "no username", so the next
+ * username gets them; otherwise correcting a typo would leave them behind.
+ * A username with a saved collection always keeps its own.
+ */
+export async function releaseOverlays(username: string): Promise<void> {
+  const epoch = dataEpoch();
+  try {
+    const collection = await AsyncStorage.multiGet([metaKey(KEYS.collectionV2(username)), KEYS.collection(username)]);
+    if (collection.some(([, saved]) => saved != null)) return;
+    const { manualAdds, removedIds, complete } = await loadOverlays(username);
+    if (!complete || !isCurrentEpoch(epoch)) return;
+    if (!Object.keys(manualAdds).length && !removedIds.length) return;
+    await Promise.all([saveManualAdds(manualAdds), saveRemovedIds(removedIds)]);
+    await AsyncStorage.multiRemove([overlayKey('manualAdds', username), overlayKey('removedIds', username)]);
+  } catch (err) {
+    console.warn('[storage] Passing on hand-added games failed:', err instanceof Error ? err.message : err);
+  }
 }
 
 // Friend games the user removed, per friend username. The full entry is kept

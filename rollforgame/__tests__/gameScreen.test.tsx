@@ -246,10 +246,10 @@ describe('game page for a game in the collection', () => {
     expect(text).toContain('Your preferences');
     expect(text).toContain('3, 4 players · 60 min');
     expect(text).toContain('Include in rolls');
-    expect(text).toContain('Remove from collection…');
+    expect(text).toContain('Hide from collection…');
   });
 
-  it('puts preferences below deals and the description, above the remove link', async () => {
+  it('puts preferences below deals and the description, above the hide link', async () => {
     await act(async () => useCollectionStore.setState({ games: [owned] }));
     const text = textOf(await render());
     const at = (s: string) => text.indexOf(s);
@@ -257,7 +257,7 @@ describe('game page for a game in the collection', () => {
     expect(at('Store in the US')).toBeLessThan(at('Your preferences'));
     expect(at('About game 13')).toBeLessThan(at('Your preferences'));
     expect(at('Your preferences')).toBeLessThan(at('Include in rolls'));
-    expect(at('Include in rolls')).toBeLessThan(at('Remove from collection…'));
+    expect(at('Include in rolls')).toBeLessThan(at('Hide from collection…'));
   });
 
   it('shows a collapsed Expansions row above Deals from the collection and BGG links', async () => {
@@ -275,6 +275,13 @@ describe('game page for a game in the collection', () => {
     expect(text).toContain('Expansions (2)▸');
     expect(text).not.toContain('Cities');
     expect(text.indexOf('Expansions (2)')).toBeLessThan(text.indexOf('Store in the US'));
+  });
+
+  it('shows your own BGG rating beside the average, only when you rated it', async () => {
+    await act(async () => useCollectionStore.setState({ games: [{ ...owned, userRating: 8 }] }));
+    expect(textOf(await render())).toContain('You: 8');
+    await act(async () => useCollectionStore.setState({ games: [{ ...owned, userRating: undefined }] }));
+    expect(textOf(await render())).not.toContain('You:');
   });
 
   it('says when no preferences are set', async () => {
@@ -350,13 +357,18 @@ describe('game page for a game in the collection', () => {
     expect(chip('Complexity Medium Heavy').props.accessibilityRole).toBe('button');
   });
 
-  it('asks before removing', async () => {
+  it('hides after asking, and says where to bring it back', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await act(async () => useCollectionStore.setState({ games: [owned] }));
     const tree = await render();
-    await act(async () => pressByText(tree, 'Remove from collection…'));
+    await act(async () => pressByText(tree, 'Hide from collection…'));
     const buttons = alert.mock.calls[0][2]!.map((b) => b.text);
-    expect(buttons).toEqual(['Cancel', 'Remove (this session)', 'Always Exclude']);
+    expect(buttons).toEqual(['Cancel', 'Hide']);
+    expect(alert.mock.calls[0][1]).toContain('bring it back in Settings');
+    await act(async () => alert.mock.calls[0][2]![1].onPress!());
+    expect(useCollectionStore.getState().games).toEqual([]);
+    expect(useCollectionStore.getState().blacklistedGames['13'].title).toBe(owned.title);
+    expect(mockRouter.back).toHaveBeenCalled();
     alert.mockRestore();
   });
 });

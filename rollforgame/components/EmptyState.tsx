@@ -12,12 +12,14 @@ export type EmptyStateAction = {
 
 /**
  * One look for "nothing here" (and "couldn't load") across the app: a muted
- * icon, one sentence, and at most one action.
+ * icon, one sentence, and at most one action, or two when there are two ways
+ * to fill the screen.
  */
 export function EmptyState({
   icon,
   message,
   action,
+  secondAction,
   compact = false,
   style,
   testID,
@@ -25,6 +27,7 @@ export function EmptyState({
   icon: ComponentProps<typeof Ionicons>['name'];
   message: string;
   action?: EmptyStateAction | null;
+  secondAction?: EmptyStateAction | null;
   /** Smaller, for inside a card (Deals). */
   compact?: boolean;
   style?: ViewStyle;
@@ -47,17 +50,18 @@ export function EmptyState({
         />
         <Text style={{ color: c.textSecondary, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>{message}</Text>
       </View>
-      {action ? (
+      {[action, secondAction].map((a) => a ? (
         <TouchableOpacity
-          onPress={action.onPress}
+          key={a.label}
+          onPress={a.onPress}
           accessibilityRole="button"
-          accessibilityLabel={action.accessibilityLabel ?? action.label}
+          accessibilityLabel={a.accessibilityLabel ?? a.label}
           hitSlop={8}
           style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginTop: compact ? 0 : 4 }}
         >
-          <Text style={{ color: c.link, fontSize: 14, fontWeight: '600' }}>{action.label}</Text>
+          <Text style={{ color: c.link, fontSize: 14, fontWeight: '600' }}>{a.label}</Text>
         </TouchableOpacity>
-      ) : null}
+      ) : null)}
     </View>
   );
 }

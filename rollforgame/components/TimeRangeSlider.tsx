@@ -5,6 +5,8 @@ import { useAppTheme } from '@/theme/useAppTheme';
 
 export { TIME_STEPS };
 const TIME_STEP_LABELS = ['', '30m', '45m', '1h', '90m', '2h', '3h', '4h', '6h', 'Any'];
+/** The library's thumb width. A thumb's middle stops half of it short of each end of the track. */
+const THUMB = 20;
 
 export type TimeRangeAction = 'increment' | 'decrement' | 'longerMinimum' | 'shorterMinimum';
 
@@ -83,20 +85,28 @@ export function TimeRangeSlider({
       testID="time-range"
     >
       <View
-        style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 2 }}
+        style={{ marginHorizontal: THUMB / 2, marginBottom: 2 }}
         importantForAccessibility="no-hide-descendants"
         accessibilityElementsHidden
       >
         {TIME_STEP_LABELS.map((label, i) => (
           <Text
             key={i}
+            // One step wide, centered on its step; larger text shrinks to fit rather than overlap.
+            numberOfLines={1}
+            adjustsFontSizeToFit
             style={{
+              // The first label is empty; it stays in the flow to give the row its height.
+              position: i === 0 ? 'relative' : 'absolute',
+              left: `${((i - 0.5) / last) * 100}%`,
+              width: `${100 / last}%`,
+              textAlign: 'center',
               fontSize: 12,
               color: i >= lo && i <= hi ? c.primaryText : c.textMuted,
               fontWeight: i === lo || i === hi ? '700' : '400',
             }}
           >
-            {label}
+            {label || '\u00A0'}
           </Text>
         ))}
       </View>

@@ -106,12 +106,22 @@ describe('Roll screen', () => {
     expect(textOf(tree!)).toContain("Who's playing");
   });
 
-  it('softens the button with a hint when nothing matches', async () => {
+  it('turns the button into "Clear filters" when nothing matches, keeping who is playing', async () => {
+    useFriendsStore.setState({ friends: [{ username: 'bob', lastUpdated: null, fetchStatus: 'idle', games: [] }] });
     await render();
+    await act(() => pressable(tree!, (l) => l === 'bob').props.onPress());
     await act(() => useFilterStore.getState().setPlayerCount(6));
-    expect(textOf(tree!)).toContain('No matches. Loosen filters');
-    const button = pressable(tree!, (l) => l.includes('No matches'));
-    expect(button.props.disabled).toBe(true);
+    const button = pressable(tree!, (l) => l === 'No matches. Clear filters');
+    expect(button.props.disabled).toBe(false);
+    await act(() => button.props.onPress());
+    expect(useFilterStore.getState()).toMatchObject({ playerCount: null, meIsPlaying: true, playingFriends: ['bob'] });
+    expect(textOf(tree!)).toContain('Roll · 2 games');
+  });
+
+  it('offers nothing to clear when there are no games and no filters', async () => {
+    useCollectionStore.setState({ games: [game('1', { enabled: false })] });
+    await render();
+    expect(pressable(tree!, (l) => l === 'No games to roll yet').props.disabled).toBe(true);
   });
 
   it('shows a dismissible banner over saved games when a sync fails', async () => {
@@ -148,6 +158,19 @@ describe('Roll screen', () => {
     expect(textOf(tree!)).toContain('Mechanism');
   });
 
+  it('"Clear" on the mechanism sheet clears and leaves the sheet open', async () => {
+    useCollectionStore.setState({ games: [game('1', { mechanisms: ['Deck Building'] })] });
+    useFilterStore.getState().toggleMechanism('Deck Building');
+    await render();
+    const sheet = () => tree!.root.findAll((n) => n.props.visible !== undefined && n.props.onRequestClose !== undefined);
+    await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Mechanism: 1 selected' && !!n.props.onPress)[0].props.onPress());
+    const open = () => sheet().filter((n) => n.props.visible).length;
+    expect(open()).toBeGreaterThan(0);
+    await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Clear mechanisms' && !!n.props.onPress)[0].props.onPress());
+    expect(useFilterStore.getState().mechanismFilter).toEqual([]);
+    expect(open()).toBeGreaterThan(0);
+  });
+
   it('has Players chips 1 to 8+ and 8+ lights up for 9 (I5)', async () => {
     await render();
     const chips = tree!.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel?.includes('player'));
@@ -158,6 +181,30 @@ describe('Roll screen', () => {
     await act(() => useFilterStore.getState().setPlayerCount(9));
     const eight = tree!.root.findAll((n) => n.props.accessibilityLabel === '8 or more players' && n.props.accessibilityState)[0];
     expect(eight.props.accessibilityState.checked).toBe(true);
+  });
+
+  it('offers to set Players to the number of people playing, only while Players is on Any', async () => {
+    const friend = (username: string) => ({ username, lastUpdated: null, fetchStatus: 'idle' as const, games: [] });
+    useFriendsStore.setState({ friends: [friend('bob'), friend('ann')] });
+    await render();
+    const hint = '3 playing. Only games for 3?';
+    expect(textOf(tree!)).not.toContain('playing. Only');
+    await act(() => pressable(tree!, (l) => l === 'bob').props.onPress());
+    await act(() => pressable(tree!, (l) => l === 'ann').props.onPress());
+    expect(useFilterStore.getState().playerCount).toBeNull();
+    expect(textOf(tree!)).toContain(hint);
+
+    await act(() => pressable(tree!, (l) => l === hint).props.onPress());
+    expect(useFilterStore.getState().playerCount).toBe(3);
+    expect(textOf(tree!)).not.toContain('playing. Only');
+
+    // One person playing: nothing to offer, whoever it is.
+    await act(() => useFilterStore.getState().setPlayerCount(null));
+    expect(textOf(tree!)).toContain(hint);
+    await act(async () => {
+      useFilterStore.setState({ meIsPlaying: false, playingFriends: ['bob'] });
+    });
+    expect(textOf(tree!)).not.toContain('playing. Only');
   });
 
   it('suggests one owned expansion on the result card (I17)', async () => {
@@ -229,6 +276,97 @@ describe('Roll screen', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+  });
+
+  describe('seeing and hearing the result', () => {
+    const roll = () => act(() => pressable(tree!, (l) => /^Roll( again)? · /.test(l)).props.onPress());
+    const shown = () => ['Game 1', 'Game 2'].filter((t) => textOf(tree!).includes(t));
+    // The two games on their own: 2 to 4 players, and solo.
+    const rollGame1 = async () => {
+      await act(() => useFilterStore.getState().setPlayerCount(3));
+      await roll();
+      expect(shown()).toEqual(['Game 1']);
+    };
+
+    beforeEach(() => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    });
+
+    it('announces every rolled game', async () => {
+      const spy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+      await render();
+      spy.mockClear();
+      await rollGame1();
+      expect(spy).toHaveBeenLastCalledWith('Rolled Game 1');
+      await roll();
+      expect(spy).toHaveBeenCalledTimes(2);
+    });
+
+    it('scrolls just enough to show a card that is cut off, and not when it fits', async () => {
+      jest.useFakeTimers();
+      try {
+        const { ScrollView } = jest.requireActual('react-native');
+        await render();
+        const main = () => tree!.root.findAll((n) => (n as any).type === ScrollView && n.props.scrollEventThrottle === 16)[0] as any;
+        const scrollTo = jest.fn();
+        main().props.ref.current.scrollTo = scrollTo;
+        const layout = (n: ReactTestInstance, y: number, height: number) =>
+          act(() => n.props.onLayout({ nativeEvent: { layout: { x: 0, y, width: 320, height } } }));
+        const card = () => tree!.root.findAll((n) => typeof n.props.onLayout === 'function' && /Tap for details/.test(text(n)) && !/Complexity/.test(text(n)))[0];
+        await layout(main(), 0, 500);
+
+        await roll();
+        await layout(card(), 450, 170);
+        expect(scrollTo).toHaveBeenCalledTimes(1);
+        expect(scrollTo).toHaveBeenCalledWith({ y: 128, animated: false });
+
+        // Scrolled there: the next roll already fits. Nothing is measured again
+        // when the new card has the same size.
+        await act(() => main().props.onScroll({ nativeEvent: { contentOffset: { y: 128 } } }));
+        await roll();
+        await act(() => { jest.advanceTimersByTime(200); });
+        expect(scrollTo).toHaveBeenCalledTimes(1);
+
+        // Scrolled back up: the same card is cut off again.
+        await act(() => main().props.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }));
+        await roll();
+        await act(() => { jest.advanceTimersByTime(200); });
+        expect(scrollTo).toHaveBeenCalledTimes(2);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('takes the result away when a filter change rules it out', async () => {
+      await render();
+      await rollGame1();
+      await act(() => useFilterStore.getState().setPlayerCount(4));
+      expect(shown()).toEqual(['Game 1']);
+      await act(() => useFilterStore.getState().setPlayerCount(6));
+      expect(shown()).toEqual([]);
+      expect(textOf(tree!)).toContain('No matches. Clear filters');
+    });
+
+    it("takes a friend's game away when that friend stops playing", async () => {
+      useCollectionStore.setState({ games: [game('5', { minPlayers: 1, maxPlayers: 1 })] });
+      useFriendsStore.setState({
+        friends: [{ username: 'bob', lastUpdated: null, fetchStatus: 'idle', games: [game('1', { source: 'friend', friendUsername: 'bob' })] }],
+      });
+      await render();
+      await act(() => pressable(tree!, (l) => l === 'bob').props.onPress());
+      await rollGame1();
+      await act(() => pressable(tree!, (l) => l === 'bob').props.onPress());
+      expect(shown()).toEqual([]);
+    });
+
+    it('keeps the result when a sync or logging a play changes things', async () => {
+      await render();
+      await rollGame1();
+      await act(() => pressable(tree!, (l) => l === 'We played this').props.onPress());
+      expect(shown()).toEqual(['Game 1']);
+      await act(() => useCollectionStore.setState({ games: [game('2', { minPlayers: 1, maxPlayers: 1 })] }));
+      expect(shown()).toEqual(['Game 1']);
     });
   });
 

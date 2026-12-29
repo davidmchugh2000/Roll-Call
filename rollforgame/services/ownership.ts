@@ -23,7 +23,7 @@ export function ownersLine(names: string[], youOwnIt: boolean): string | null {
 /**
  * The entry saved when a game is added from its page. A friend's copy is
  * the best source (it has BGG's player poll); otherwise BGG's details;
- * otherwise just the name, which the next look at the page or sync fills in.
+ * otherwise just the name, which the game page fills in once BGG answers.
  */
 export function collectionEntryFor(
   bggId: string,
@@ -46,14 +46,14 @@ export function collectionEntryFor(
     maxPlaytime: details?.maxPlaytime ?? 0,
     averageWeight: weight,
     complexityLabel: complexityLabel(weight),
-    playerPollData: [],
+    playerPollData: details?.playerPollData ?? [],
     yearPublished: details?.year || sources.year || 0,
     description: details?.description ?? '',
     isExpansion: details?.isExpansion ?? false,
     parentGameId: details?.baseGame?.id,
     parentGameTitle: details?.baseGame?.name,
     expansionIds: [],
-    mechanisms: details?.mechanics ?? [],
+    mechanisms: details?.allMechanics ?? details?.mechanics ?? [],
     enabled: true,
     source: 'own',
   };

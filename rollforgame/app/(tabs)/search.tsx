@@ -17,7 +17,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { SearchResultRow } from '@/components/SearchResultRow';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading, controlShape } from '@/components/Themed';
+import { Heading, controlShape, readableColumn } from '@/components/Themed';
 import { TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
@@ -132,7 +132,7 @@ export default function SearchScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
-      <View className="px-4 pt-6 pb-3">
+      <View className="px-4 pt-6 pb-3" style={readableColumn}>
         <Heading className="text-textPrimary text-2xl mb-1">Search</Heading>
         <Text className="text-textMuted text-xs mb-4">Find any ranked game on BoardGameGeek</Text>
         <View className="flex-row items-center bg-surface border-border" style={controlShape(theme)}>
@@ -175,7 +175,7 @@ export default function SearchScreen() {
         keyExtractor={(item) => item.id}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, ...readableColumn }}
         renderItem={({ item }) => (
           <SearchResultRow
             name={item.name}

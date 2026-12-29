@@ -14,7 +14,7 @@ A React Native app (iOS-first) that pulls your BoardGameGeek collection and rand
 - **BGG poll awareness**: uses BGG's community "Best / Recommended / Not Recommended" poll per player count to skip poorly rated counts (threshold is adjustable in Settings)
 - **Local-first**: your collection is cached on-device and loads instantly; it re-syncs in the background once the cache is more than 24 hours old
 - **Friends**: add a friend's BGG username to include their collection in your rolls; toggle per friend and per game
-- **Collection management**: toggle games in or out of the roll pool, exclude games permanently, and restore excluded games from Settings
+- **Collection management**: toggle games in or out of the roll pool, hide games you never want rolled, and bring hidden games back from Settings
 - **Expansion handling**: expansions are grouped under their base game and never rolled on their own
 - **Manual game add**: search BGG and add any game that is not in your owned collection
 - **Game search**: as-you-type, typo-tolerant search over the top 20,000 ranked BGG games, bundled in the app (works offline)
@@ -49,7 +49,7 @@ rollforgame/
 │   │   ├── index.tsx        # Roll screen (filters + random pick)
 │   │   ├── collection.tsx   # Collection list, expansions, manual add
 │   │   ├── friends.tsx      # Friends + per-game toggles
-│   │   └── settings.tsx     # BGG username, poll threshold, force sync, excluded games
+│   │   └── settings.tsx     # BGG username, poll threshold, force sync, hidden games
 │   ├── game/[id].tsx        # Game detail + per-game preferences
 │   └── catalog/[id].tsx     # Any BGG game (from Search): details + deals
 ├── components/              # Small shared UI pieces (deals list, result row, BGG attribution)
@@ -129,7 +129,7 @@ The tests cover the roll filtering rules, the filter store, BGG response handlin
 Roll For Game uses the [BGG XML API 2](https://boardgamegeek.com/wiki/page/BGG_XML_API2), calling `https://boardgamegeek.com/xmlapi2` directly with an `Authorization: Bearer <token>` header. No proxy is involved.
 
 **Fetch flow:**
-1. `GET /collection?username=X&excludesubtype=boardgameexpansion&stats=1` and `GET /collection?username=X&subtype=boardgameexpansion&stats=1` fetch base games and expansions; only owned items are kept. BGG may answer 202 / "request accepted" while it queues the collection; that, 429s, 5xx errors and network failures are retried with exponential backoff and jitter (about 2 s doubling to a 30 s cap, 7 retries). BGG `<errors>` bodies and other 4xx responses fail immediately instead of being read as an empty collection.
+1. `GET /collection?username=X&excludesubtype=boardgameexpansion&stats=1` and `GET /collection?username=X&subtype=boardgameexpansion&stats=1` fetch base games and expansions; only owned items are kept. BGG may answer 202 / "request accepted" while it queues the collection; that, 429s, 5xx errors and network failures are retried with exponential backoff and jitter (about 2 s doubling to a 30 s cap, 7 retries); while nothing is saved yet, a sync gives up after about 12 s of failures in a row (waiting on a 202 or 429 does not count). BGG `<errors>` bodies and other 4xx responses fail immediately instead of being read as an empty collection.
 2. `GET /thing?id=...&stats=1` in batches of 20, 500ms apart, fetches complexity weight, player-count poll data, descriptions, and expansion links.
 3. Everything is cached in AsyncStorage (in chunks of 200 games, descriptions stored separately and capped at 2000 characters) and treated as stale after 24 hours. A failed sync never replaces a saved collection with an empty one; if some `/thing` batches fail, the previous details are kept and the cache stays stale so the next launch retries. Hand-added and removed games are stored separately and applied on top of every sync. **Settings → Force Sync Collection** refreshes it on demand.
 
@@ -180,7 +180,7 @@ Game details on that page come from BGG `/thing` and are cached for a week (up t
 |---|---|
 | Player count | Chips (Any / 1–6+). Keeps games where `minPlayers ≤ count ≤ maxPlayers`, then checks the BGG poll: if at least 10 people voted on that count and the "Not Recommended" share is at or above the threshold (default 40%, adjustable 20–60% in Settings), the game is dropped. Per-game preferred player counts replace both the range and the poll check. |
 | Complexity | Chips for Light (< 2.0), Medium Light (< 2.5), Medium (< 3.1), Medium Heavy (< 3.8), Heavy. "Any" includes games with no known weight; picking specific labels excludes them. A per-game manual weight overrides BGG's weight. |
-| Play time | Two-handle range slider (30m, 45m, 1h, 90m, 2h, 3h, 4h, 6h, Any). The top step "Any" (480) means no maximum; saved filters from before the 4h and 6h stops, where Any was 240, are migrated. Drops games whose max play time is under the minimum, or whose min play time is over the maximum. A per-game preferred play time overrides the BGG range. |
+| Play time | Two-handle range slider (30m, 45m, 1h, 90m, 2h, 3h, 4h, 6h, Any). The top step "Any" (480) means no maximum; saved filters from before the 4h and 6h stops, where Any was 240, are migrated. Drops games whose max play time is under the minimum, or whose max play time is over the maximum (the min play time when BGG lists no max), so what is rolled can be finished in time; games with no listed time stay in. A per-game preferred play time overrides the BGG range. |
 | Friends | Chips per friend to include their collection. Friend games use the same rules, except the BGG poll check. |
 
 Disabled games, excluded games, and expansions are never rolled.

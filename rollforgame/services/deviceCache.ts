@@ -24,10 +24,11 @@ export type DeviceCache<T> = {
 
 // Index updates per namespace run one at a time: two set() calls that read the
 // index together would each write it back without the other's key, and that
-// entry would never be evicted (review L6).
+// entry would never be evicted (review L6). services/cache.ts queues each
+// collection's saves the same way.
 const indexQueues = new Map<string, Promise<unknown>>();
 
-function serialised<R>(prefix: string, work: () => Promise<R>): Promise<R> {
+export function serialised<R>(prefix: string, work: () => Promise<R>): Promise<R> {
   const run = (indexQueues.get(prefix) ?? Promise.resolve()).catch(() => undefined).then(work);
   const tail = run.catch(() => undefined);
   indexQueues.set(prefix, tail);

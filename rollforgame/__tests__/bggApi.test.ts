@@ -2,6 +2,7 @@ import {
   checkBGGResponse,
   backoffMs,
   BGGError,
+  collectionErrorText,
   fetchCollection,
   fetchThingDetails,
   searchGames,
@@ -104,6 +105,44 @@ describe('fetchWithRetry via fetchCollection', () => {
     await assertion;
   });
 
+  /** How long (fake) until fetchCollection rejects, and with what. */
+  async function timeToFail(options: Parameters<typeof fetchCollection>[1]) {
+    jest.useFakeTimers();
+    const start = Date.now();
+    const failed = fetchCollection('alice', options).then(
+      () => null,
+      (err: Error) => ({ ms: Date.now() - start, err })
+    );
+    await jest.runAllTimersAsync();
+    return (await failed)!;
+  }
+
+  it('gives up on network errors after giveUpAfterMs, and only then', async () => {
+    global.fetch = jest.fn(() => Promise.reject(new TypeError('Network request failed'))) as unknown as typeof fetch;
+    const quick = await timeToFail({ giveUpAfterMs: 12000 });
+    expect(quick.ms).toBeGreaterThanOrEqual(12000);
+    expect(quick.ms).toBeLessThan(15000);
+    expect((await timeToFail({})).ms).toBeGreaterThan(45000);
+  });
+
+  it('giveUpAfterMs leaves the wait for a collection BGG is preparing alone', async () => {
+    global.fetch = jest.fn(() => respond(202, '')) as unknown as typeof fetch;
+    const { ms, err } = await timeToFail({ giveUpAfterMs: 12000 });
+    expect(ms).toBeGreaterThan(45000);
+    expect(err.message).toMatch(/still queued/);
+  });
+
+  it('stops asking once the request is cancelled', async () => {
+    let cancelled = false;
+    const fetchMock = jest.fn(() => {
+      cancelled = true;
+      return respond(202, '');
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    await timeToFail({ isCancelled: () => cancelled });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('does not retry a bad username', async () => {
     const fetchMock = jest.fn(() =>
       respond(200, '<errors><error><message>Invalid username specified</message></error></errors>')
@@ -114,6 +153,17 @@ describe('fetchWithRetry via fetchCollection', () => {
   });
 });
 
+describe('collectionErrorText', () => {
+  it('tells a wrong username from no connection, a busy BGG and a slow one', () => {
+    const text = (err: unknown) => collectionErrorText(err, 'colector');
+    expect(text(new BGGError('BGG error: Invalid username specified', 200))).toBe('BGG has no user called colector. Check the spelling.');
+    expect(text(new BGGError('Network request failed', undefined, true))).toMatch(/^Can't reach BoardGameGeek\./);
+    expect(text(new BGGError('BGG server error (503)', 503, true))).toMatch(/having trouble/);
+    expect(text(new BGGError('still queued', 202))).toMatch(/still preparing/);
+    expect(text(new Error('BGG returned no base games. Keeping your saved games.'))).toMatch(/Keeping your saved games/);
+  });
+});
+
 describe('mergeCollectionWithDetails', () => {
   it('keeps previous details when the /thing batch for a game failed', () => {
     const existing = new Map([['1', game('1', { averageWeight: 3.5, complexityLabel: 'Medium Heavy', enabled: false })]]);
@@ -121,6 +171,17 @@ describe('mergeCollectionWithDetails', () => {
     expect(merged.averageWeight).toBe(3.5);
     expect(merged.complexityLabel).toBe('Medium Heavy');
     expect(merged.enabled).toBe(false);
+  });
+
+  it('gives an expansion a parent that is in the collection, else the first link', () => {
+    const links = [
+      { type: 'boardgameexpansion', id: '99', value: 'Not owned', inbound: true },
+      { type: 'boardgameexpansion', id: '13', value: 'Catan', inbound: true },
+    ];
+    const items = [colItem('13'), colItem('5', { subtype: 'boardgameexpansion' })];
+    const merge = (cols: typeof items) => mergeCollectionWithDetails(cols, [thingItem('5', { links })], 'own').find((g) => g.bggId === '5');
+    expect(merge(items)).toMatchObject({ parentGameId: '13', parentGameTitle: 'Catan' });
+    expect(merge([items[1]])).toMatchObject({ parentGameId: '99', parentGameTitle: 'Not owned' });
   });
 
   it('uses fresh /thing details when present', () => {

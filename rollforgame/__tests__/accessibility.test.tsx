@@ -152,6 +152,19 @@ describe('step slider and label sizes', () => {
   });
 });
 
+describe('play time label positions', () => {
+  it('centers every label over its slider step, one step wide', async () => {
+    const tree = await render(<TimeRangeSlider minTime={0} maxTime={240} onChange={() => {}} />);
+    const labels = tree.root.findAll((n) => n.type === 'Text').map((n) => n.props.style);
+    const step = 100 / (TIME_STEPS.length - 1);
+    labels.forEach((style, i) => {
+      expect(parseFloat(style.width)).toBeCloseTo(step);
+      expect(parseFloat(style.left) + parseFloat(style.width) / 2).toBeCloseTo(i * step);
+      expect(style.textAlign).toBe('center');
+    });
+  });
+});
+
 describe('screens', () => {
   const collection = useCollectionStore.getState();
   const friendsInitial = useFriendsStore.getState();
@@ -210,8 +223,9 @@ describe('screens', () => {
     expect(view.props.accessibilityState).toMatchObject({ expanded: false });
     await act(() => view.props.onClick());
     expect(byLabel(tree, "Include all of bob's games").props.accessibilityRole).toBe('switch');
+    expect(tree.root.findAll((n) => n.props.children === 'Enable all').length).toBeGreaterThan(0);
     expect(byLabel(tree, 'Include Root in rolls').props.accessibilityState).toMatchObject({ checked: true });
-    expect(byLabel(tree, 'Remove Root').props.accessibilityRole).toBe('button');
+    expect(byLabel(tree, 'Hide Root').props.accessibilityRole).toBe('button');
   });
 
   it('Friends: pull to refresh syncs every friend (P1)', async () => {

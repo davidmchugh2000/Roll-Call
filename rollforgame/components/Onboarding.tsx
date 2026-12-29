@@ -1,29 +1,32 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useCollectionStore } from '@/stores/collectionStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, controlShape, primaryButtonShape } from '@/components/Themed';
 import type { SyncProgress } from '@/stores/collectionStore';
-import { DiceIcon } from '@/components/DiceIcon';
+import { HexLogo } from '@/components/StartupView';
 
 /**
  * First run on Roll: a BGG username field and Go, right here instead of a
- * trip to Settings.
+ * trip to Settings, and a way to start without a BGG account.
  */
-export function InlineSetup({ onSubmit }: { onSubmit: (username: string) => void }) {
+export function InlineSetup({ onSubmit, onAddYourself }: { onSubmit: (username: string) => void; onAddYourself: () => void }) {
   const theme = useAppTheme();
-  const [name, setName] = useState('');
+  // After "Change username": the old one, to correct rather than retype.
+  const [name, setName] = useState(() => useCollectionStore.getState().leftUsername);
   const trimmed = name.trim();
   const go = () => {
     if (trimmed) onSubmit(trimmed);
   };
   return (
     <View style={{ width: '100%', maxWidth: 420, alignItems: 'center' }}>
-      <DiceIcon size={56} color={theme.colors.primary} style={{ marginBottom: 16 }} />
+      <View style={{ marginBottom: 16 }}><HexLogo size={96} /></View>
       <Heading className="text-textPrimary text-2xl mb-2" accessibilityRole="header">
         Roll For Game
       </Heading>
       <Text className="text-textSecondary text-center mb-5">
-        What's your BoardGameGeek username? We'll load the games you own.
+        What's your BoardGameGeek username? We'll load the games you own. BoardGameGeek (BGG) is a free website where people
+        list their board games.
       </Text>
       <View style={{ flexDirection: 'row', gap: 8, alignSelf: 'stretch' }}>
         <TextInput
@@ -52,6 +55,14 @@ export function InlineSetup({ onSubmit }: { onSubmit: (username: string) => void
           <Text className="text-onPrimary font-semibold text-base">Go</Text>
         </TouchableOpacity>
       </View>
+      <TouchableOpacity
+        onPress={onAddYourself}
+        accessibilityRole="button"
+        accessibilityHint="Opens Search"
+        style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginTop: 12 }}
+      >
+        <Text className="text-link text-sm font-semibold text-center">No BGG account? Add games yourself</Text>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -74,10 +85,24 @@ export function syncProgressText(progress: SyncProgress | null, username: string
   }
 }
 
+/** BGG usually answers sooner; past this, say that we're still waiting. */
+const SLOW_ANSWER_MS = 10000;
+
 /** Shown while the first sync runs and nothing is saved yet. */
 export function FirstSyncProgress({ progress, username }: { progress: SyncProgress | null; username: string }) {
   const theme = useAppTheme();
-  const { title, detail } = syncProgressText(progress, username);
+  const { title, detail: known } = syncProgressText(progress, username);
+  const waiting = !progress || progress.step === 'collection';
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_ANSWER_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [waiting]);
+  const detail = known ?? (slow && waiting ? 'Still waiting for BoardGameGeek to answer. Check your internet connection.' : null);
   return (
     <View style={{ alignItems: 'center' }} accessible accessibilityLiveRegion="polite" accessibilityLabel={detail ? `${title} ${detail}` : title}>
       <ActivityIndicator color={theme.colors.primary} size="large" />

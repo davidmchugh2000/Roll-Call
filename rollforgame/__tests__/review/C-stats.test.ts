@@ -98,8 +98,8 @@ describe('C: complexityChart edge cases', () => {
     expect(s.map((g) => [g.id, g.weight, g.userRated])).toEqual([['1', 4, true], ['2', 3, false]]);
   });
   it('bands boundary + subtitle + summary never NaN', () => {
-    expect(bandFor(2).label).toBe('Medium');
-    expect(bandFor(3.5).label).toBe('Heavy');
+    expect(bandFor(2).label).toBe('Medium Light'); // same cutoffs as Roll's chips
+    expect(bandFor(3.8).label).toBe('Heavy');
     expect(bandFor(NaN).label).toBe('Heavy'); // NaN falls to last band
     expect(sheetSubtitle('', 0)).not.toMatch(/NaN/);
     expect(chartSummary('G', 5, [])).not.toMatch(/NaN/);

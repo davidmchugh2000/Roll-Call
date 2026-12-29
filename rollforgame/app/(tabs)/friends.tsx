@@ -20,11 +20,12 @@ import { SHARE_ICON } from '@/components/ShareGameButton';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { GameEntry } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { Heading, cardShape, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { IconButton } from '@/components/IconButton';
 import { EmptyState } from '@/components/EmptyState';
 import { Toggle } from '@/components/Toggle';
 import { formatAge } from '@/services/deviceCache';
+import { ownedBaseIds } from '@/services/expansions';
 import { searchGames } from '@/services/search';
 import { thumbUri } from '@/services/expansionThumbs';
 import { DiceIcon } from '@/components/DiceIcon';
@@ -65,7 +66,7 @@ export default function FriendsScreen() {
       await addFriend(username);
       setInput('');
     } catch {
-      Alert.alert('Error', `Couldn't load collection for "${username}". Check the username and try again.`);
+      Alert.alert("Couldn't add friend", `Couldn't load collection for "${username}". Check the username and try again.`);
     } finally {
       setAdding(false);
     }
@@ -99,7 +100,7 @@ export default function FriendsScreen() {
       <FlatList
         data={friends}
         keyExtractor={(item) => item.username}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, ...readableColumn }}
         refreshControl={
           friends.length > 0 ? (
             <RefreshControl
@@ -180,8 +181,9 @@ export default function FriendsScreen() {
           // their expansions, like Collection's "Enable N shown" (review L23).
           const searching = search.trim().length > 0;
           const shownIds = new Set(filtered.map((g) => g.bggId));
-          const toggleGames = searching
-            ? item.games.filter((g) => shownIds.has(g.bggId) || (g.parentGameId != null && shownIds.has(g.parentGameId)))
+          const baseIds = searching ? ownedBaseIds(item.games) : null;
+          const toggleGames = baseIds
+            ? item.games.filter((g) => shownIds.has(g.bggId) || shownIds.has(baseIds.get(g.bggId) ?? ''))
             : item.games;
           const toggleAllOn = toggleGames.length > 0 && toggleGames.every((g) => g.enabled);
 
@@ -250,7 +252,8 @@ export default function FriendsScreen() {
               {/* Expanded game list */}
               {isExpanded && (
                 <View className="mt-1">
-                  <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 6 }}>
+                  <View className="flex-row items-center justify-between" style={{ marginBottom: 6 }}>
+                    <Text className="text-textSecondary text-sm">{searching ? `Enable ${filtered.length} shown` : 'Enable all'}</Text>
                     <Toggle
                       accessibilityLabel={
                         searching
@@ -307,11 +310,11 @@ function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry
 
   const handleRemove = () => {
     Alert.alert(
-      'Remove game',
-      `Remove "${game.title}" from ${username}'s games?`,
+      'Hide game',
+      `Hide "${game.title}" from ${username}'s games? You can bring it back in Settings.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: onRemove },
+        { text: 'Hide', onPress: onRemove },
       ]
     );
   };
@@ -354,7 +357,7 @@ function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry
       </TouchableOpacity>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 10, gap: 10 }}>
         <Toggle accessibilityLabel={`Include ${game.title} in rolls`} value={game.enabled} onValueChange={onToggle} />
-        <IconButton accessibilityLabel={`Remove ${game.title}`} onPress={handleRemove} size={28}>
+        <IconButton accessibilityLabel={`Hide ${game.title}`} onPress={handleRemove} size={28}>
           <Text style={{ color: theme.colors.danger, fontSize: 14 }}>✕</Text>
         </IconButton>
       </View>

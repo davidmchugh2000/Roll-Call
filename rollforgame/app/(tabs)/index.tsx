@@ -1,5 +1,6 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
   Platform,
@@ -26,15 +27,18 @@ import {
   playerChipActive,
   playerChipLabel,
   playerChipSpoken,
+  playerCountForPeople,
   suggestExpansion,
 } from '@/services/rollFilter';
 import type { GameEntry, ComplexityLabel } from '@/types/bgg';
+import { useBringIntoView } from '@/hooks/useBringIntoView';
 import { useRollPool } from '@/hooks/useRollPool';
 import { RollResultCard } from '@/components/RollResultCard';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
-import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { Heading, cardShape, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { Chip } from '@/components/Chip';
+import { ClearTextButton, CLEAR_TEXT_ROOM } from '@/components/ClearTextButton';
 import { IconButton, TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
 import { TimeRangeSlider } from '@/components/TimeRangeSlider';
 import { FirstSyncProgress, InlineSetup } from '@/components/Onboarding';
@@ -56,6 +60,11 @@ const REVEAL_MS = 150;
 function revealHaptic() {
   if (Platform.OS === 'web') return;
   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+}
+
+/** The card appears below the button, where a screen reader wouldn't notice it. */
+function announceRolled(title: string) {
+  AccessibilityInfo.announceForAccessibility?.(`Rolled ${title}`);
 }
 
 export default function RollScreen() {
@@ -84,11 +93,15 @@ export default function RollScreen() {
   const toggleMechanism = useFilterStore((s) => s.toggleMechanism);
   const clearMechanismFilter = useFilterStore((s) => s.clearMechanismFilter);
   const resetFilters = useFilterStore((s) => s.resetFilters);
+  const clearFilters = useFilterStore((s) => s.clearFilters);
+  const hasFiltersToClear = useFilterStore((s) => s.hasFiltersToClear());
   const games = useCollectionStore((s) => s.games);
   const syncCollection = useCollectionStore((s) => s.syncCollection);
   const friends = useFriendsStore((s) => s.friends);
   const fetchStatus = useCollectionStore((s) => s.fetchStatus);
   const errorMessage = useCollectionStore((s) => s.errorMessage);
+  const noSuchUser = useCollectionStore((s) => s.noSuchUser);
+  const dropSyncs = useCollectionStore((s) => s.dropSyncs);
   const syncProgress = useCollectionStore((s) => s.syncProgress);
   const plays = usePlaysStore((s) => s.plays);
   const logPlay = usePlaysStore((s) => s.logPlay);
@@ -138,7 +151,6 @@ export default function RollScreen() {
         setMechSearch('');
         setShowMechModal(false);
         setShowRoll3(false);
-        scrollToResult.current = false;
       }),
     [spin, reveal]
   );
@@ -153,8 +165,7 @@ export default function RollScreen() {
   // First run: 'started' after Go, 'syncing' once the sync is under way;
   // when it succeeds the screen rolls once by itself.
   const [setup, setSetup] = useState<'idle' | 'started' | 'syncing'>('idle');
-  const scrollRef = useRef<ScrollView>(null);
-  const scrollToResult = useRef(false);
+  const { bringIntoView, scrollProps, blockProps } = useBringIntoView(reduceMotion);
 
   // A new sync attempt brings the banner back if that one fails too.
   useEffect(() => {
@@ -176,6 +187,9 @@ export default function RollScreen() {
   // The games a roll picks from (who's playing, minus removed friends, and
   // the filters); also drives the count on the Roll button.
   const { pool, hasAnyGames, who, playerGames } = useRollPool();
+  // Several people ticked while Players is on Any: offer to roll for that many.
+  const headcount = playerCountForPeople(who) ?? 1;
+  const offerHeadcount = playerCount === null && headcount > 1;
   // Roll style (Settings › Roll Settings): weights for the pick, none for Pure random.
   const myRatings = useMemo(() => ratingsOf(games), [games]);
   const weight = useMemo(
@@ -190,6 +204,16 @@ export default function RollScreen() {
     session.current = EMPTY_SESSION;
     setStartedOver(false);
   }, [poolKey]);
+
+  // Filters or who's playing changed so that the game on the card no longer
+  // fits: take it away. Only then: a sync, or a game edited or switched off,
+  // also changes the pool, but shouldn't pull the card from under a reader.
+  // `rolling` covers a change made while the dice were tumbling.
+  useEffect(() => {
+    if (rolling || !result || pool.some((g) => g.bggId === result.bggId)) return;
+    setResult(null);
+    setAddOn(null);
+  }, [playerCount, complexityLabels, minTime, maxTime, includeExpansions, mechanismFilter, meIsPlaying, playingFriends, rolling]);
 
   // Rolls a game not shown yet this session; veto passes on the one on screen.
   const handleRoll = useCallback(
@@ -210,6 +234,8 @@ export default function RollScreen() {
         rollingRef.current = false;
         setRolling(false);
         revealHaptic();
+        if (next.pick) announceRolled(next.pick.title);
+        bringIntoView();
       };
       if (reduceMotion) {
         reveal.setValue(1);
@@ -239,7 +265,7 @@ export default function RollScreen() {
         anim.current.start();
       });
     },
-    [pool, result, playerGames, reduceMotion, spin, reveal, weight, noteRoll]
+    [pool, result, playerGames, reduceMotion, spin, reveal, weight, noteRoll, bringIntoView]
   );
 
   // First run: follow the sync started from the inline setup, then land on a roll.
@@ -248,20 +274,9 @@ export default function RollScreen() {
     else if (setup === 'syncing' && fetchStatus === 'error') setSetup('idle');
     else if (setup === 'syncing' && fetchStatus === 'success') {
       setSetup('idle');
-      if (pool.length > 0) {
-        scrollToResult.current = true;
-        handleRoll();
-      }
+      if (pool.length > 0) handleRoll();
     }
   }, [setup, fetchStatus, pool.length, handleRoll]);
-
-  // Bring that first result into view once it lands.
-  useEffect(() => {
-    if (result && scrollToResult.current) {
-      scrollToResult.current = false;
-      scrollRef.current?.scrollToEnd?.({ animated: true });
-    }
-  }, [result]);
 
   const startSetup = useCallback(
     (username: string) => {
@@ -272,20 +287,38 @@ export default function RollScreen() {
     [setBggUsername, syncCollection]
   );
 
-  // No username yet: ask for it right here.
-  if (!bggUsername) {
+  // Nothing to roll and no username yet: ask for it right here. Games added
+  // by hand, or friends' games, roll without one.
+  if (!bggUsername && !hasAnyGames) {
     return (
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
-        <InlineSetup onSubmit={startSetup} />
+        <InlineSetup onSubmit={startSetup} onAddYourself={() => router.push('/search')} />
       </SafeAreaView>
     );
   }
+
+  const changeUsernameLink = (
+    <TouchableOpacity
+      className="py-3 mt-2"
+      hitSlop={8}
+      onPress={() => {
+        // The old username's sync must not land after this.
+        dropSyncs(bggUsername);
+        setSetup('idle');
+        setBggUsername('');
+      }}
+      accessibilityRole="button"
+    >
+      <Text className="text-link text-sm">Change username</Text>
+    </TouchableOpacity>
+  );
 
   // The first sync is running and nothing is saved yet.
   if (games.length === 0 && (fetchStatus === 'loading' || setup === 'started')) {
     return (
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
         <FirstSyncProgress progress={syncProgress} username={bggUsername} />
+        {changeUsernameLink}
       </SafeAreaView>
     );
   }
@@ -295,41 +328,35 @@ export default function RollScreen() {
     return (
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
         <Text className="text-textPrimary text-lg font-semibold mb-2">Couldn't load collection</Text>
-        <Text className="text-textSecondary text-sm text-center mb-2">
-          Check your internet connection and your BGG username.
-        </Text>
-        {errorMessage ? (
-          <Text className="text-danger text-xs text-center mb-4 font-mono">{errorMessage}</Text>
-        ) : null}
-        <TouchableOpacity
-          className="bg-surface border-border px-6 py-3 mt-2"
-          style={[controlShape(theme), { minHeight: 44, justifyContent: 'center' }]}
-          onPress={() => syncCollection(bggUsername, true)}
-          accessibilityRole="button"
-        >
-          <Text className="text-link font-semibold">Retry</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          className="py-3 mt-2"
-          hitSlop={8}
-          onPress={() => setBggUsername('')}
-          accessibilityRole="button"
-        >
-          <Text className="text-link text-sm">Change username</Text>
-        </TouchableOpacity>
+        <Text className="text-textSecondary text-sm text-center mb-2">{errorMessage}</Text>
+        {/* Asking again won't help a username BGG doesn't know. */}
+        {!noSuchUser && (
+          <TouchableOpacity
+            className="bg-surface border-border px-6 py-3 mt-2"
+            style={[controlShape(theme), { minHeight: 44, justifyContent: 'center' }]}
+            onPress={() => syncCollection(bggUsername, true)}
+            accessibilityRole="button"
+          >
+            <Text className="text-link font-semibold">Retry</Text>
+          </TouchableOpacity>
+        )}
+        {changeUsernameLink}
       </SafeAreaView>
     );
   }
 
+  // Nothing matches: the Roll button clears the filters instead, if any are set.
+  const offerClear = pool.length === 0 && hasAnyGames && hasFiltersToClear;
+
   return (
     <SafeAreaView className="flex-1 bg-background">
       <ScrollView
-        ref={scrollRef}
+        {...scrollProps}
         contentContainerStyle={{ flexGrow: 1 }}
         className="flex-1"
         keyboardShouldPersistTaps="handled"
       >
-        <View className="flex-1 px-4 pt-3 pb-4">
+        <View className="flex-1 px-4 pt-3 pb-4" style={readableColumn}>
           {/* Header */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Heading className="text-textPrimary text-2xl mb-0.5">Roll For Game</Heading>
@@ -344,7 +371,7 @@ export default function RollScreen() {
           </Text>
 
           {/* Sync failed: keep rolling from saved games, say so quietly */}
-          {fetchStatus === 'error' && !errorDismissed && (
+          {fetchStatus === 'error' && !!bggUsername && !errorDismissed && (
             <View
               style={{
                 flexDirection: 'row', alignItems: 'center', gap: 12,
@@ -353,7 +380,7 @@ export default function RollScreen() {
               }}
             >
               <Text style={{ flex: 1, color: c.textSecondary, fontSize: 12 }}>
-                Couldn't sync with BGG. Rolling from your saved games.
+                {noSuchUser && errorMessage ? errorMessage : "Couldn't sync with BGG. Rolling from your saved games."}
               </Text>
               <TouchableOpacity
                 onPress={() => syncCollection(bggUsername, true)}
@@ -416,6 +443,20 @@ export default function RollScreen() {
               );
             })}
           </ScrollView>
+          {offerHeadcount && (
+            <TouchableOpacity
+              onPress={() => setPlayerCount(headcount)}
+              // Less above than below, so it doesn't cover the chips.
+              hitSlop={{ ...TEXT_LINK_HIT_SLOP, top: 8 }}
+              accessibilityRole="button"
+              accessibilityHint="Sets Players to this number"
+              style={{ alignSelf: 'flex-start', marginTop: -4, marginBottom: 12 }}
+            >
+              <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>
+                {`${headcount} playing. Only games for ${headcount}?`}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           {/* Complexity */}
           <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
@@ -501,11 +542,12 @@ export default function RollScreen() {
                 presentationStyle="pageSheet"
                 onRequestClose={() => setShowMechModal(false)}
               >
-                <View style={{ flex: 1, backgroundColor: c.background }}>
+                {/* Android draws a sheet under the status and navigation bars; an iPhone sheet starts below them. */}
+                <SafeAreaView style={{ flex: 1, backgroundColor: c.background }} edges={Platform.OS === 'android' ? ['top', 'bottom'] : []}>
                   {/* Header */}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: c.border }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: c.border, ...readableColumn }}>
                     <TouchableOpacity
-                      onPress={() => { clearMechanismFilter(); setShowMechModal(false); }}
+                      onPress={clearMechanismFilter}
                       hitSlop={TEXT_LINK_HIT_SLOP}
                       accessibilityRole="button"
                       accessibilityLabel="Clear mechanisms"
@@ -519,19 +561,20 @@ export default function RollScreen() {
                   </View>
 
                   {/* Search */}
-                  <View style={{ padding: 12, borderBottomWidth: 1, borderBottomColor: c.border }}>
+                  <View style={{ padding: 12, borderBottomWidth: 1, borderBottomColor: c.border, ...readableColumn }}>
                     <TextInput
                       value={mechSearch}
                       onChangeText={setMechSearch}
                       placeholder="Search mechanisms…"
                       placeholderTextColor={c.textMuted}
-                      style={{ backgroundColor: c.surface, color: c.textPrimary, ...controlShape(theme), paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, borderColor: c.border }}
+                      style={{ backgroundColor: c.surface, color: c.textPrimary, ...controlShape(theme), paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, borderColor: c.border, ...CLEAR_TEXT_ROOM }}
                       autoCorrect={false}
                       spellCheck={false}
                       autoComplete="off"
                       autoCapitalize="none"
                       clearButtonMode="while-editing"
                     />
+                    <ClearTextButton value={mechSearch} onClear={() => setMechSearch('')} label="Clear mechanism search" right={12} />
                   </View>
 
                   {/* List */}
@@ -539,6 +582,7 @@ export default function RollScreen() {
                     data={allMechanisms.filter((m) => m.toLowerCase().includes(mechSearch.toLowerCase()))}
                     keyExtractor={(item) => item}
                     keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={readableColumn}
                     renderItem={({ item }) => {
                       const active = mechanismFilter.includes(item);
                       return (
@@ -562,12 +606,12 @@ export default function RollScreen() {
                       ) : null
                     }
                   />
-                </View>
+                </SafeAreaView>
               </Modal>
             </>
           )}
 
-          {/* Roll button: shows how many games match; softened when none do */}
+          {/* Roll button: shows how many games match; when none do, it is quieter and clears the filters */}
           <TouchableOpacity
             className="py-4 items-center mb-3"
             style={
@@ -575,16 +619,17 @@ export default function RollScreen() {
                 ? [{ backgroundColor: c.primary }, primaryButtonShape(theme)]
                 : [controlShape(theme), { backgroundColor: c.surface, borderColor: c.border }]
             }
-            onPress={() => handleRoll()}
-            disabled={rolling || pool.length === 0}
+            onPress={offerClear ? clearFilters : () => handleRoll()}
+            disabled={rolling || (pool.length === 0 && !offerClear)}
             activeOpacity={0.8}
             accessibilityRole="button"
             accessibilityLabel={
               pool.length > 0
                 ? `${result ? 'Roll again' : 'Roll'}, ${pool.length} ${pool.length === 1 ? 'game' : 'games'}`
-                : hasAnyGames ? 'No matches. Loosen filters' : 'No games to roll yet'
+                : offerClear ? 'No matches. Clear filters' : 'No games to roll yet'
             }
-            accessibilityState={{ disabled: rolling || pool.length === 0, busy: rolling }}
+            accessibilityHint={offerClear ? "Keeps who's playing" : undefined}
+            accessibilityState={{ disabled: rolling || (pool.length === 0 && !offerClear), busy: rolling }}
           >
             {pool.length > 0 ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12 }}>
@@ -594,8 +639,8 @@ export default function RollScreen() {
                 </Text>
               </View>
             ) : (
-              <Text className="text-textSecondary text-base font-semibold">
-                {hasAnyGames ? 'No matches. Loosen filters' : 'No games to roll yet'}
+              <Text className={`${offerClear ? 'text-link' : 'text-textSecondary'} text-base font-semibold`}>
+                {offerClear ? 'No matches. Clear filters' : 'No games to roll yet'}
               </Text>
             )}
           </TouchableOpacity>
@@ -636,7 +681,10 @@ export default function RollScreen() {
               setAddOn(suggestExpansion(g, playerGames));
               reveal.setValue(1);
               noteRoll(g.bggId);
+              // Logging a play announces the game itself.
               if (opts?.played) logPlay(g.bggId, g.title);
+              else announceRolled(g.title);
+              bringIntoView();
             }}
           />
 
@@ -665,6 +713,7 @@ export default function RollScreen() {
           {/* Result card */}
           {result && !rolling && (
             <Animated.View
+              {...blockProps}
               style={{
                 opacity: reveal,
                 transform: [{ scale: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }) }],

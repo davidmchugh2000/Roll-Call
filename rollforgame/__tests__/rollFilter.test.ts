@@ -114,9 +114,17 @@ describe('gameMatchesFilters', () => {
       expect(matches(g, { minTime: 90 })).toBe(false);
     });
 
-    it('drops games that cannot fit in the maximum', () => {
-      expect(matches(g, { maxTime: 30 })).toBe(true);
-      expect(matches(g, { maxTime: 20 })).toBe(false);
+    it('drops games whose longest time is over the maximum', () => {
+      expect(matches(g, { maxTime: 60 })).toBe(true);
+      expect(matches(g, { maxTime: 45 })).toBe(false);
+      expect(matches(game({ minPlaytime: 60, maxPlaytime: 120 }), { maxTime: 60 })).toBe(false);
+    });
+
+    it('uses the shortest time for the maximum when no longest is listed, and keeps games with no time', () => {
+      const shortestOnly = game({ minPlaytime: 90, maxPlaytime: 0 });
+      expect(matches(shortestOnly, { maxTime: 60 })).toBe(false);
+      expect(matches(shortestOnly, { maxTime: 90 })).toBe(true);
+      expect(matches(game({ minPlaytime: 0, maxPlaytime: 0 }), { maxTime: 30 })).toBe(true);
     });
 
     it('treats a max of MAX_TIME_ANY as "Any"', () => {
@@ -129,7 +137,7 @@ describe('gameMatchesFilters', () => {
       const long = game({ minPlaytime: 180, maxPlaytime: 240 });
       expect(matches(epic, { maxTime: 240 })).toBe(false);
       expect(matches(long, { maxTime: 240 })).toBe(true);
-      expect(matches(epic, { maxTime: 360 })).toBe(true);
+      expect(matches(epic, { maxTime: 360 })).toBe(false);
       expect(matches(epic, { minTime: 360, maxTime: MAX_TIME_ANY })).toBe(true);
       expect(matches(long, { minTime: 360, maxTime: MAX_TIME_ANY })).toBe(false);
       // A per-game play time of 6h counts as 6h.
@@ -145,6 +153,8 @@ describe('gameMatchesFilters', () => {
       expect(matches(g, { minTime: 90 }, pref)).toBe(true);
       expect(matches(g, { maxTime: 90 }, pref)).toBe(false);
       expect(matches(g, { minTime: 90, maxTime: 180 }, pref)).toBe(true);
+      // Also for a game that BGG lists as longer.
+      expect(matches(game({ minPlaytime: 60, maxPlaytime: 120 }), { maxTime: 60 }, { preferredPlaytime: 45 })).toBe(true);
     });
   });
 
@@ -317,6 +327,14 @@ describe('filterGames: v1.1 rules', () => {
     const games = [
       game({ bggId: 'base', maxPlayers: 4, expansionIds: ['ext'] }),
       game({ bggId: 'ext', isExpansion: true, parentGameId: undefined, minPlayers: 5, maxPlayers: 6 }),
+    ];
+    expect(ids(filterGames(games, {}, withExp))).toEqual(['base']);
+  });
+
+  it('finds the owned base game when the saved parent is one you do not own', () => {
+    const games = [
+      game({ bggId: 'base', maxPlayers: 4, expansionIds: ['ext'] }),
+      game({ bggId: 'ext', isExpansion: true, parentGameId: 'notOwned', minPlayers: 5, maxPlayers: 6 }),
     ];
     expect(ids(filterGames(games, {}, withExp))).toEqual(['base']);
   });

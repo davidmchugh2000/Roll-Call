@@ -67,7 +67,7 @@ export function useWishlist(username: string): { load: WishlistLoad; refresh: ()
 /**
  * Today's top-deal price for each id, as Collection worth counts it (same
  * cache, same Deals settings). The user's own price replaces it. Missing ids
- * are not priced (yet, or at all). A new `reloadKey` looks up again any
+ * are not priced (yet, sold out, or at all). A new `reloadKey` looks up again any
  * without a saved answer. `titleOf` names a game, so that one which is itself
  * an edition is priced as that edition.
  */
@@ -79,6 +79,8 @@ export function useTopPrices(
   prices: Map<string, number>;
   /** Ids whose price in `prices` is the user's own. */
   own: Set<string>;
+  /** Ids with offers but none in stock, and no price of the user's own. */
+  soldOut: Set<string>;
   /** Ids BoardGamePrices was asked about (priced or not). */
   checked: Set<string>;
   currency: string;
@@ -128,13 +130,15 @@ export function useTopPrices(
   }, [idsKey, region, reloadKey]);
 
   const ownPrices = useOwnPricesStore((s) => s.prices);
-  const { prices, own } = useMemo(() => {
+  const { prices, own, soldOut } = useMemo(() => {
     const key = variantKey(mode, effectiveLocalOnly(localOnly, region));
     const out = new Map<string, number>();
+    const gone = new Set<string>();
     for (const [id, entry] of Object.entries(entries)) {
       if (entry.currency !== region.currency) continue;
       const price = entry.p[key];
       if (typeof price === 'number' && price > 0) out.set(id, price);
+      else if (price === 'sold_out') gone.add(id);
     }
     const mine = new Set<string>();
     for (const id of idsKey ? idsKey.split(',') : []) {
@@ -142,10 +146,11 @@ export function useTopPrices(
       if (price === null) continue;
       out.set(id, price);
       mine.add(id);
+      gone.delete(id);
     }
-    return { prices: out, own: mine };
+    return { prices: out, own: mine, soldOut: gone };
   }, [entries, mode, localOnly, region, ownPrices, idsKey]);
 
   const checked = useMemo(() => new Set(Object.keys(entries)), [entries]);
-  return { prices, own, checked, currency: region.currency, pricing: idsKey !== '' && doneKey !== idsKey };
+  return { prices, own, soldOut, checked, currency: region.currency, pricing: idsKey !== '' && doneKey !== idsKey };
 }

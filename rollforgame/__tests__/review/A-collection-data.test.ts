@@ -10,6 +10,7 @@ import {
   loadCollection,
   loadManualAdds,
   saveManualAdds,
+  saveRemovedIds,
   isCollectionStale,
 } from '@/services/cache';
 import { colItem, thingItem, game } from '../helpers/fixtures';
@@ -242,8 +243,9 @@ describe('A4 overlays (manual adds / removals / toggles)', () => {
   it("switching BGG username: user A's removed games are hidden in user B's collection", async () => {
     await saveCollection('alice', [game('1'), game('2')]);
     await saveCollection('bob', [game('2'), game('3')]);
+    await saveRemovedIds(['2'], 'alice');
     await store().loadFromCache('alice');
-    await store().removeGame('2');
+    expect(ids()).toEqual(['1']);
     await store().loadFromCache('bob');
     expect(ids().sort()).toEqual(['2', '3']);
   });

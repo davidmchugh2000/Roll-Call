@@ -69,10 +69,24 @@ afterEach(async () => {
 const type = (v: string) => act(() => byLabel('Search games')[0].props.onChangeText(v));
 
 describe('Collection screen', () => {
+  it('says "2 players" for a preferred count of 2, and "1 player" for 1', async () => {
+    await act(async () => useCollectionStore.setState({ gamePrefs: { '4': { preferredPlayerCounts: [2] }, '1': { preferredPlayerCounts: [1] } } }));
+    const t = textOf(tree!);
+    expect(t).toContain('★ 2 players');
+    expect(t).toMatch(/★ 1 player(?!s)/);
+  });
+
   it('finds a game despite a typo (I10)', async () => {
     await type('wingspn');
     expect(textOf(tree!)).toContain('Wingspan');
     expect(textOf(tree!)).not.toContain('Azul');
+  });
+
+  it('leaves the clear button to iPhone, which draws its own', async () => {
+    await type('a');
+    expect(byLabel('Clear search')).toHaveLength(0);
+    const input = tree!.root.findAll((n) => n.props.accessibilityLabel === 'Search games' && 'onChangeText' in n.props)[0];
+    expect(input.props.clearButtonMode).toBe('while-editing');
   });
 
   it('search box: no autocorrect or spellcheck, and a tap on a game counts while the keyboard is up', async () => {
@@ -100,6 +114,25 @@ describe('Collection screen', () => {
     expect(Object.values(enabled()).every((v) => !v)).toBe(true);
   });
 
+  it('sorts by complexity by the real weight, your own rating first and unknown last', async () => {
+    await act(async () => {
+      useCollectionStore.setState({
+        games: [
+          game('1', { title: 'Azul', averageWeight: 1.77, complexityLabel: 'Light' }),
+          game('2', { title: 'Codenames', averageWeight: 1.26, complexityLabel: 'Light' }),
+          game('3', { title: 'Homemade', averageWeight: 0, complexityLabel: 'Light' }),
+          game('4', { title: 'Brass', averageWeight: 3.9, complexityLabel: 'Heavy' }),
+          game('5', { title: 'Wingspan', averageWeight: 2.4, complexityLabel: 'Medium Light' }),
+        ],
+        gamePrefs: { '4': { manualWeight: 1.5 } },
+      });
+    });
+    await act(() => byLabel('Sort by weight')[0].props.onPress());
+    const t = textOf(tree!);
+    const order = ['Codenames', 'Brass', 'Azul', 'Wingspan', 'Homemade'];
+    expect([...order].sort((a, b) => t.indexOf(a) - t.indexOf(b))).toEqual(order);
+  });
+
   it('sorts by "Not played lately": never played first, then longest ago (B3)', async () => {
     // Day counts are calendar days; a fixed midday clock keeps them stable at any real time of day.
     const now = new Date(2026, 5, 15, 12, 0, 0).getTime();
@@ -115,6 +148,80 @@ describe('Collection screen', () => {
     expect(t).toContain('played 40 days ago');
     expect(t).toContain('played 2 days ago');
     clock.mockRestore();
+  });
+
+  const show = (games: ReturnType<typeof game>[]) => act(async () => useCollectionStore.setState({ games }));
+  const inOrder = (names: string[]) => {
+    const t = textOf(tree!);
+    names.forEach((n) => expect(t).toContain(n));
+    expect([...names].sort((a, b) => t.indexOf(a) - t.indexOf(b))).toEqual(names);
+  };
+
+  it('finds an owned expansion and shows it opened under its base game', async () => {
+    await show([
+      game('1', { title: 'Wingspan' }),
+      game('2', { title: 'Wingspan: European Expansion', isExpansion: true, parentGameId: '1' }),
+      game('3', { title: 'Wingspan: Oceania Expansion', isExpansion: true, parentGameId: '1' }),
+      game('4', { title: 'Azul' }),
+    ]);
+    await type('wingspan europ');
+    expect(textOf(tree!)).toContain('Enable 1 shown');
+    expect(textOf(tree!)).toContain('European Expansion');
+    expect(textOf(tree!)).not.toContain('Oceania');
+    // "Enable N shown" acts on what was found, not on the base game shown around it.
+    await act(() => byLabel('Enable 1 shown games')[0].props.onValueChange(false));
+    expect(enabled()).toMatchObject({ Wingspan: true, 'Wingspan: European Expansion': false, 'Wingspan: Oceania Expansion': true });
+    expect(textOf(tree!)).not.toContain('Azul');
+    // It can be closed, and a search for the base game keeps its expansions folded.
+    await act(() => byLabel('1 expansion')[0].props.onPress());
+    expect(textOf(tree!)).not.toContain('European Expansion');
+    await type('azul');
+    await type('wingspan');
+    expect(textOf(tree!)).toContain('2 expansions');
+    expect(textOf(tree!)).not.toContain('European Expansion');
+  });
+
+  it('lists an expansion under a base game you own when BGG names another one first', async () => {
+    // As already saved: only the first parent (not owned) is known, but Catan lists the expansion.
+    await show([
+      game('1', { title: 'Catan', expansionIds: ['2'] }),
+      game('2', { title: 'Multi Base Promo', isExpansion: true, parentGameId: '99' }),
+    ]);
+    expect(textOf(tree!)).toContain('1 expansion');
+    expect(textOf(tree!)).not.toContain('Other expansions');
+  });
+
+  it('lists expansions without an owned base game at the end, and only then shows that group', async () => {
+    expect(textOf(tree!)).not.toContain('Other expansions');
+    await show([
+      game('1', { title: 'Orphan Box', isExpansion: true, enabled: false }),
+      game('2', { title: 'Lost Promo', isExpansion: true, parentGameId: '99', enabled: false }),
+      game('3', { title: 'Wingspan', enabled: false }),
+    ]);
+    inOrder(['Wingspan', 'Other expansions', 'Lost Promo', 'Orphan Box']);
+    await type('orphan');
+    expect(textOf(tree!)).toContain('Orphan Box');
+    expect(textOf(tree!)).not.toContain('No games match');
+    await act(() => byLabel('Enable 1 shown games')[0].props.onValueChange(true));
+    expect(enabled()).toEqual({ 'Orphan Box': true, 'Lost Promo': false, Wingspan: false });
+  });
+
+  it('sorts titles without a leading The, A or An', async () => {
+    await show(['The Crew', 'Tapestry', 'A Feast for Odin', 'An Age Contrived', 'Azul', 'Dominion'].map((title, i) => game(String(i), { title })));
+    inOrder(['An Age Contrived', 'Azul', 'The Crew', 'Dominion', 'A Feast for Odin', 'Tapestry']);
+  });
+
+  it('sorts by your own rating, highest first and unrated last; the sort is hidden without ratings', async () => {
+    expect(byLabel('Sort by your rating')).toHaveLength(0);
+    await show([
+      game('1', { title: 'Azul' }),
+      game('2', { title: 'Brass', userRating: 7.5 }),
+      game('3', { title: 'Catan', userRating: 9 }),
+    ]);
+    await act(() => byLabel('Sort by your rating')[0].props.onPress());
+    inOrder(['Catan', 'Brass', 'Azul']);
+    expect(textOf(tree!)).toContain('you: 9');
+    expect(textOf(tree!)).toContain('you: 7.5');
   });
 
   it('syncs on pull to refresh, with no Refresh link in the header (P1)', async () => {

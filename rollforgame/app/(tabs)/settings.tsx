@@ -15,6 +15,8 @@ import { formatAge } from '@/services/deviceCache';
 import { PoweredByBgg } from '@/components/PoweredByBgg';
 import { Toggle } from '@/components/Toggle';
 import { thumbUri } from '@/services/expansionThumbs';
+import { loadCollection, normalizeUsername } from '@/services/cache';
+import { dataEpoch, isCurrentEpoch } from '@/services/dataEpoch';
 import { useRouter } from 'expo-router';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useCollectionStore } from '@/stores/collectionStore';
@@ -23,8 +25,9 @@ import { AppearancePicker } from '@/components/AppearancePicker';
 import { Chip } from '@/components/Chip';
 import { StepSlider } from '@/components/StepSlider';
 import { ROLL_STYLES } from '@/services/rollStyle';
+import { getCatalogGame } from '@/services/search';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { Heading, cardShape, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { PRIVACY_POLICY_URL } from '@/services/links';
 import { DELETE_ALL_MESSAGE, deleteAllMyData } from '@/stores/deleteAllData';
 import { DiceIcon } from '@/components/DiceIcon';
@@ -55,6 +58,16 @@ export default function SettingsScreen() {
   const blacklistedIds = useCollectionStore((s) => s.blacklistedIds);
   const blacklistedGames = useCollectionStore((s) => s.blacklistedGames);
   const unblacklistGame = useCollectionStore((s) => s.unblacklistGame);
+  const removedIds = useCollectionStore((s) => s.removedIds);
+  const removedGames = useCollectionStore((s) => s.removedGames);
+  const restoreRemovedGames = useCollectionStore((s) => s.restoreRemovedGames);
+  // Hidden now, or removed with an earlier version's "Remove".
+  const hiddenIds = [...new Set([...blacklistedIds, ...removedIds])];
+  const restoreHidden = (ids: string[]) => {
+    ids.filter((id) => blacklistedIds.includes(id)).forEach((id) => unblacklistGame(id));
+    const removed = ids.filter((id) => removedIds.includes(id));
+    if (removed.length) restoreRemovedGames(removed);
+  };
 
   const removedFriendGames = useFriendsStore((s) => s.removedFriendGames);
   const restoreFriendGame = useFriendsStore((s) => s.restoreFriendGame);
@@ -64,12 +77,35 @@ export default function SettingsScreen() {
   );
 
   const [usernameInput, setUsernameInput] = useState(bggUsername);
-  const [excludedExpanded, setExcludedExpanded] = useState(false);
-  const [excludedFriendExpanded, setExcludedFriendExpanded] = useState(false);
+  const [hiddenExpanded, setHiddenExpanded] = useState(false);
+  const [hiddenFriendExpanded, setHiddenFriendExpanded] = useState(false);
 
-  const handleSaveAccount = () => {
+  // Why the username typed wasn't taken over; the current one stays in use.
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+
+  const handleSaveAccount = async () => {
     const trimmedUser = usernameInput.trim();
     if (!trimmedUser) return;
+    setUsernameError(null);
+    // With games on screen, a new username is loaded first and only taken
+    // over once BGG has sent its collection, so a typo can't replace them.
+    const { games, dropSyncs } = useCollectionStore.getState();
+    const isNew = !!bggUsername && normalizeUsername(trimmedUser) !== normalizeUsername(bggUsername);
+    if (isNew && games.length > 0 && !(await loadCollection(trimmedUser))) {
+      const epoch = dataEpoch();
+      await syncCollection(trimmedUser, true);
+      const known = await loadCollection(trimmedUser);
+      if (!isCurrentEpoch(epoch)) return;
+      if (!known) {
+        const why = useCollectionStore.getState().errorMessage ?? "Couldn't load that collection.";
+        setUsernameError(`${why} Still using ${bggUsername}.`);
+        dropSyncs();
+        return;
+      }
+      // The root layout shows the collection just saved.
+      setBggUsername(trimmedUser);
+      return;
+    }
     setBggUsername(trimmedUser);
     // The root layout also starts a sync when the username changes; the
     // store joins the two into one request.
@@ -116,7 +152,7 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background">
-      <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 40, ...readableColumn }}>
         <View className="px-4 pt-6">
           <Heading className="text-textPrimary text-2xl mb-6">Settings</Heading>
 
@@ -152,8 +188,8 @@ export default function SettingsScreen() {
               </Text>
             </TouchableOpacity>
             <Text className="text-textMuted text-xs mt-2">{lastUpdatedText}</Text>
-            {fetchStatus === 'error' && errorMessage ? (
-              <Text className="text-danger text-xs mt-1 font-mono">{errorMessage}</Text>
+            {usernameError || (fetchStatus === 'error' && errorMessage) ? (
+              <Text className="text-danger text-xs mt-1" accessibilityLiveRegion="polite">{usernameError ?? errorMessage}</Text>
             ) : null}
             <View className="flex-row items-center justify-between mt-4 pt-4 border-t border-border">
               <View className="flex-1 pr-3">
@@ -174,11 +210,10 @@ export default function SettingsScreen() {
           <SectionHeader title="Roll settings" />
           <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
             <Text className="text-textSecondary text-sm mb-1">
-              Not Recommended threshold: <Text className="text-textPrimary font-semibold">{notRecommendedThreshold}%</Text>
+              Skip games people dislike at your player count: <Text className="text-textPrimary font-semibold">{notRecommendedThreshold}%</Text>
             </Text>
             <Text className="text-textMuted text-xs mb-4">
-              Games where {notRecommendedThreshold}% or more BGG voters rate a player count as "Not
-              Recommended" will be excluded for that count.
+              A game is left out when {notRecommendedThreshold}% or more BGG voters say not to play it with that many.
             </Text>
             <StepSlider
               value={notRecommendedThreshold}
@@ -186,7 +221,7 @@ export default function SettingsScreen() {
               max={60}
               step={5}
               onChange={setNotRecommendedThreshold}
-              label="Not Recommended threshold"
+              label="Skip games people dislike at your player count"
               valueText={`${notRecommendedThreshold}%`}
               testID="threshold-slider"
             />
@@ -270,42 +305,43 @@ export default function SettingsScreen() {
             <TouchableOpacity
               className="flex-row items-center justify-between"
               onPress={handleForceSync}
-              disabled={fetchStatus === 'loading'}
+              disabled={fetchStatus === 'loading' || !bggUsername}
               accessibilityRole="button"
             >
               <View>
                 <Text className="text-textPrimary font-semibold">Force sync collection</Text>
                 <Text className="text-textMuted text-xs mt-0.5">
-                  Re-fetch your collection from BGG now
+                  {bggUsername ? 'Re-fetch your collection from BGG now' : 'Needs a BGG username'}
                 </Text>
               </View>
               <Text className="text-link text-sm font-semibold">
-                {fetchStatus === 'loading' ? 'Syncing…' : 'Sync'}
+                {fetchStatus === 'loading' ? 'Syncing…' : bggUsername ? 'Sync' : ''}
               </Text>
             </TouchableOpacity>
           </View>
 
-          {/* Excluded games section */}
-          {blacklistedIds.length > 0 && (
+          {/* Hidden games section */}
+          {hiddenIds.length > 0 && (
             <>
               <TouchableOpacity
-                onPress={() => setExcludedExpanded((v) => !v)}
+                onPress={() => setHiddenExpanded((v) => !v)}
                 accessibilityRole="button"
-                accessibilityState={{ expanded: excludedExpanded }}
+                accessibilityState={{ expanded: hiddenExpanded }}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
               >
                 <Text style={{ color: theme.colors.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
-                  Excluded games ({blacklistedIds.length})
+                  Hidden games ({hiddenIds.length})
                 </Text>
-                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{excludedExpanded ? '▲' : '▼'}</Text>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{hiddenExpanded ? '▲' : '▼'}</Text>
               </TouchableOpacity>
-              {excludedExpanded && (
+              {hiddenExpanded && (
               <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
                 <Text className="text-textSecondary text-sm mb-3">
-                  These games are permanently excluded and won't return on sync.
+                  These games stay out of your collection and rolls, even after a sync, until you restore them.
                 </Text>
-                {blacklistedIds.map((id) => {
-                  const info = blacklistedGames[id];
+                {hiddenIds.map((id) => {
+                  const info = blacklistedGames[id] ?? removedGames[id];
+                  const title = info?.title ?? getCatalogGame(id)?.name ?? `Game ${id}`;
                   const uri = thumbUri(info?.thumbnail);
                   return (
                     <View
@@ -323,12 +359,12 @@ export default function SettingsScreen() {
                         </View>
                       )}
                       <Text className="text-textSecondary text-sm flex-1" numberOfLines={1}>
-                        {info?.title ?? id}
+                        {title}
                       </Text>
                       <TouchableOpacity
-                        onPress={() => unblacklistGame(id)}
+                        onPress={() => restoreHidden([id])}
                         accessibilityRole="button"
-                        accessibilityLabel={`Restore ${info?.title ?? id}`}
+                        accessibilityLabel={`Restore ${title}`}
                         style={{ paddingHorizontal: 12, paddingVertical: 6, ...controlShape(theme), borderColor: theme.colors.border, marginLeft: 8 }}
                       >
                         <Text className="text-link text-xs font-semibold">Restore</Text>
@@ -341,43 +377,43 @@ export default function SettingsScreen() {
                   accessibilityRole="button"
                   onPress={() => {
                     Alert.alert(
-                      'Clear all exclusions',
-                      'Restore all excluded games? They will return on your next sync.',
+                      'Restore all hidden games',
+                      'Bring every hidden game back to your collection?',
                       [
                         { text: 'Cancel', style: 'cancel' },
                         {
-                          text: 'Clear all',
-                          onPress: () => blacklistedIds.forEach((id) => unblacklistGame(id)),
+                          text: 'Restore all',
+                          onPress: () => restoreHidden(hiddenIds),
                         },
                       ]
                     );
                   }}
                 >
-                  <Text className="text-link text-sm font-semibold">Clear all exclusions</Text>
+                  <Text className="text-link text-sm font-semibold">Restore all hidden games</Text>
                 </TouchableOpacity>
               </View>
               )}
             </>
           )}
 
-          {/* Excluded friend games section */}
+          {/* Hidden friend games section */}
           {allRemovedFriendEntries.length > 0 && (
             <>
               <TouchableOpacity
-                onPress={() => setExcludedFriendExpanded((v) => !v)}
+                onPress={() => setHiddenFriendExpanded((v) => !v)}
                 accessibilityRole="button"
-                accessibilityState={{ expanded: excludedFriendExpanded }}
+                accessibilityState={{ expanded: hiddenFriendExpanded }}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
               >
                 <Text style={{ color: theme.colors.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
-                  Excluded friend games ({allRemovedFriendEntries.length})
+                  Hidden friend games ({allRemovedFriendEntries.length})
                 </Text>
-                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{excludedFriendExpanded ? '▲' : '▼'}</Text>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{hiddenFriendExpanded ? '▲' : '▼'}</Text>
               </TouchableOpacity>
-              {excludedFriendExpanded && (
+              {hiddenFriendExpanded && (
               <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
                 <Text className="text-textSecondary text-sm mb-3">
-                  These games are hidden from friends' collections and won't return on sync.
+                  These games stay out of your friends' collections, even after a sync, until you restore them.
                 </Text>
                 {allRemovedFriendEntries.map(({ username, game }) => {
                   const uri = thumbUri(game.thumbnail);
@@ -417,7 +453,7 @@ export default function SettingsScreen() {
                   onPress={() => {
                     Alert.alert(
                       'Restore all friend games',
-                      'Restore all excluded friend games? They will return on your next sync.',
+                      "Bring every hidden game back to your friends' collections?",
                       [
                         { text: 'Cancel', style: 'cancel' },
                         {
