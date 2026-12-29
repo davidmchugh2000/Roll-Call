@@ -10,6 +10,7 @@ A React Native app (iOS-first) that pulls your BoardGameGeek collection and rand
 
 - **Random Roll**: filter your collection by player count, complexity, and play time, then pick a random game
 - **Chip + slider filters**: player count and complexity use quick-tap chips; play time uses a two-handle range slider
+- **Backup without a server**: Settings > Backup saves what you made in the app (plays, prices, preferences, added and hidden games, friends' names, settings) as one file, and restores it on iPhone or Android. The app's data is also part of the phone's own backup
 - **Per-game preferences**: set preferred player counts, a preferred play time, and a manual complexity weight per game; these override BGG data when filtering
 - **BGG poll awareness**: uses BGG's community "Best / Recommended / Not Recommended" poll per player count to skip poorly rated counts (threshold is adjustable in Settings)
 - **Local-first**: your collection is cached on-device and loads instantly; it re-syncs in the background once the cache is more than 24 hours old

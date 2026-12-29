@@ -12,7 +12,7 @@ export const PLAYS_KEY = '@rfg/plays';
 /** Recent play dates kept per game (newest first); the count goes on past it. */
 export const MAX_RECENT_PLAYS = 10;
 /** Games kept; past this the ones played longest ago are dropped. */
-export const MAX_PLAYED_GAMES = 500;
+export const MAX_PLAYED_GAMES = 2000;
 /** How long "Undo" stays up after a tap. */
 export const UNDO_MS = 5000;
 
@@ -42,8 +42,8 @@ function cleanEntry(raw: unknown): PlayEntry | null {
   return { count, last, recent };
 }
 
-/** Parses whatever was saved (any version, or junk) into a play log. */
-export function parsePlays(raw: string | null): PlayLog {
+/** Parses whatever was saved (any version, or junk) into a play log of at most `max` games. */
+export function parsePlays(raw: string | null, max = MAX_PLAYED_GAMES): PlayLog {
   if (!raw) return {};
   let parsed: unknown;
   try {
@@ -64,7 +64,7 @@ export function parsePlays(raw: string | null): PlayLog {
     const clean = id ? cleanEntry(entry) : null;
     if (clean) out[id] = clean;
   }
-  return capPlays(out);
+  return capPlays(out, max);
 }
 
 /** Keeps the MAX_PLAYED_GAMES games played most recently. */

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useCollectionStore } from '@/stores/collectionStore';
+import { usePickCopy } from '@/hooks/usePickCopy';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, controlShape, primaryButtonShape } from '@/components/Themed';
 import type { SyncProgress } from '@/stores/collectionStore';
@@ -8,12 +9,14 @@ import { HexLogo } from '@/components/StartupView';
 
 /**
  * First run on Roll: a BGG username field and Go, right here instead of a
- * trip to Settings, and a way to start without a BGG account.
+ * trip to Settings, a way to start without a BGG account, and "Restore from a
+ * copy" for a new phone.
  */
 export function InlineSetup({ onSubmit, onAddYourself }: { onSubmit: (username: string) => void; onAddYourself: () => void }) {
   const theme = useAppTheme();
   // After "Change username": the old one, to correct rather than retype.
   const [name, setName] = useState(() => useCollectionStore.getState().leftUsername);
+  const { pick: pickCopy, problem: copyProblem } = usePickCopy();
   const trimmed = name.trim();
   const go = () => {
     if (trimmed) onSubmit(trimmed);
@@ -63,6 +66,19 @@ export function InlineSetup({ onSubmit, onAddYourself }: { onSubmit: (username: 
       >
         <Text className="text-link text-sm font-semibold text-center">No BGG account? Add games yourself</Text>
       </TouchableOpacity>
+      <TouchableOpacity
+        onPress={pickCopy}
+        accessibilityRole="button"
+        accessibilityHint="Opens a file you saved from Settings on this or another phone"
+        style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }}
+      >
+        <Text className="text-link text-sm font-semibold text-center">Restore from a copy</Text>
+      </TouchableOpacity>
+      {copyProblem ? (
+        <Text className="text-danger text-xs text-center" accessibilityLiveRegion="polite">
+          {copyProblem}
+        </Text>
+      ) : null}
     </View>
   );
 }

@@ -8,7 +8,7 @@ import { serialised } from './deviceCache';
 // Collection keys use the trimmed, lower-cased username: BGG usernames are
 // not case-sensitive, so "Alice" and "alice" share one cache (review L4).
 // Keys saved under another spelling move over on first use (moveCaseKeys).
-const KEYS = {
+export const KEYS = {
   collection: (username: string) => `@rfg/collection/${normalizeUsername(username)}`,
   collectionTimestamp: (username: string) => `@rfg/collection/${normalizeUsername(username)}/timestamp`,
   friendCollection: (username: string) => `@rfg/friend/${normalizeUsername(username)}`,
@@ -577,7 +577,7 @@ export function normalizeUsername(username: string | null | undefined): string {
  * also hold everything saved before this split. That "no username" data is
  * attached to the next username that loads (see loadOverlays), once.
  */
-function overlayKey(kind: 'manualAdds' | 'removedIds', username?: string | null): string {
+export function overlayKey(kind: 'manualAdds' | 'removedIds', username?: string | null): string {
   const user = normalizeUsername(username);
   return user ? `@rfg/user/${encodeURIComponent(user)}/${kind}` : KEYS[kind];
 }

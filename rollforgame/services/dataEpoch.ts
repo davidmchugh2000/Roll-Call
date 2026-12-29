@@ -1,5 +1,6 @@
 /**
- * The "data epoch": bumped by "Delete all my data". Work that started
+ * The "data epoch": bumped by "Delete all my data" (and by restoring a copy,
+ * which also changes everything saved). Work that started
  * before a delete (a BGG sync, a cache load, a device-cache fetch) notes the
  * epoch when it starts and checks it before it writes to storage or puts
  * data on screen; if a delete happened in between, it drops its result.
@@ -18,7 +19,7 @@ export function isCurrentEpoch(started: number): boolean {
   return started === epoch;
 }
 
-/** Called by deleteAllMyData: everything already running becomes stale. */
+/** Called by deleteAllMyData and restoreCopy: everything already running becomes stale. */
 export function startNewDataEpoch(): void {
   epoch++;
   for (const l of [...listeners]) l();

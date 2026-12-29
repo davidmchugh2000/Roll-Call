@@ -72,6 +72,16 @@ The item names, labels and BGG ids in the tests are from live answers (Dec 2026)
 | A sync running during Delete | Fact in Jest: Delete starts a new "data epoch" (services/dataEpoch.ts); a collection or friend sync, a cache load, a game-page fetch, the play log, roll history and price memory loads that started before it drop their results instead of saving them. Guess: a write already half done at that instant (e.g. the middle of saving a big collection's chunks) could still leave a key behind; very unlikely. | Start Save & Sync, Delete at once, wait a minute: still first-run, nothing comes back. |
 | Where Delete lands | `router.replace('/')`, the Roll tab, which shows first-run setup with no username. Guess that it works from the Settings tab on a device. | You end on Roll's username field, not on a blank Settings. |
 
+## Backup and restore (services/backup.ts, stores/backup.ts, services/backupFile.ts)
+
+| Item | Status | What to look for |
+| --- | --- | --- |
+| iCloud Backup | Fact in the code of the AsyncStorage version installed: it keeps its folder out of the phone's backup unless Info.plist has `RCTAsyncStorageExcludeFromBackup` = NO, and it applies that at each start, so phones that already have the app change too. `app.json` sets it. **A Mac that already has an `ios/` folder (it is not in git) needs `npx expo prebuild --platform ios`, or the same key added by hand to `ios/RollForGame/Info.plist` as a Boolean, NO.** | After a build: back up the iPhone, restore to another (or erase and restore), and the plays are there. |
+| Google backup | Fact: `android:allowBackup` is on in the generated project. Android backs up at most 25 MB per app, and stops when there is more; the app may hold up to 50 MB (withAndroidStorageLimit), though a normal phone is far below that. | Same check on Android. |
+| Share sheet and file picker | Three new native modules, so a new build (and `pod install`) is needed. Fact in Jest with stand-ins only. Android doesn't say whether the file was sent anywhere, so "Last copy saved" shows on iPhone only. | Save to Files, AirDrop and Google Drive; the name is "Roll For Game <date>.json"; opening it on the other kind of phone shows the right counts. Closing the sheet on iPhone leaves the "Last copy saved" line as it was. On iPad the sheet opens. |
+| Friends' on/off switches | Not in the file: they are kept inside friends' downloaded collections, which are left out. | After a restore on a new phone, friends' games are all on. |
+| Privacy policy | Nothing is sent by the app, but once a copy is saved to Drive or mailed it is wherever the person put it, unencrypted. The policy text has to mention this, and that the phone's own backup now includes the app's data. | n/a |
+
 ## Your own prices (components/OwnPriceSheet.tsx)
 
 | Item | Status | What to look for |
