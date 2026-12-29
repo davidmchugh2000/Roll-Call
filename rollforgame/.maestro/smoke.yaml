@@ -1,0 +1,75 @@
+# From a fresh install: add a game without a BGG account, roll it, and use the
+# phone's Back button. Catan is in the search index inside the app, so none of
+# this needs BGG to answer.
+appId: com.rollforgame.app
+---
+- launchApp:
+    clearState: true
+# The emulator's own home screen can still be stuck, with a dialog over the app
+- extendedWaitUntil:
+    visible: "What's your BoardGameGeek username.*|.*isn.t responding"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: ".*isn.t responding"
+    commands:
+      - tapOn: "Close app"
+- extendedWaitUntil:
+    visible: "What's your BoardGameGeek username.*"
+    timeout: 60000
+- takeScreenshot: 01-first-run
+
+# Add a game without an account
+- tapOn: "No BGG account.*"
+- assertVisible: "Find any ranked game on BoardGameGeek"
+- tapOn: "Search games"
+- inputText: "Catan"
+- extendedWaitUntil:
+    visible: "Catan, 1995.*"
+    timeout: 20000
+- takeScreenshot: 02-search-with-keyboard
+- tapOn: "Catan, 1995.*"
+- extendedWaitUntil:
+    visible: "Add to my collection"
+    timeout: 20000
+- takeScreenshot: 03-game-page
+- tapOn: "Add to my collection"
+- assertVisible: "In your collection"
+
+# The phone's Back returns to the search, still filled in; the clear button empties it
+- back
+- assertVisible: "Catan, 1995, Owned.*"
+- tapOn: "Clear search"
+- assertNotVisible: "Clear search"
+- assertVisible: "Recent searches"
+- takeScreenshot: 04-search-cleared
+
+# Back from a tab goes to Roll. The first Back only closes the keyboard, if it is open.
+- hideKeyboard
+- tapOn: "Settings"
+- assertVisible: "Appearance"
+- back
+- tapOn: "Roll, 1 game"
+- extendedWaitUntil:
+    visible: "We played this"
+    timeout: 10000
+- takeScreenshot: 05-rolled
+
+# Themes
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element:
+      id: "theme-option-pop"
+- tapOn:
+    id: "theme-option-pop"
+- takeScreenshot: 06-settings-pop-theme
+
+# Back from Roll leaves the app
+- back
+- assertVisible: "Pick a game for tonight"
+- takeScreenshot: 07-roll-pop-theme
+- back
+- extendedWaitUntil:
+    notVisible: "Pick a game for tonight"
+    timeout: 10000
+- takeScreenshot: 08-left-the-app

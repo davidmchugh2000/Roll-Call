@@ -3,7 +3,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { buildRollPool, gamesOfPlayers, playerCountMeansAtLeast } from '@/services/rollFilter';
+import { buildRollPool, countLeftOutByPoll, gamesOfPlayers, playerCountMeansAtLeast } from '@/services/rollFilter';
 import type { GameEntry } from '@/types/bgg';
 
 /**
@@ -14,12 +14,16 @@ import type { GameEntry } from '@/types/bgg';
 export function useRollPool(): {
   pool: GameEntry[];
   hasAnyGames: boolean;
+  /** Games only the BGG poll keeps out at this player count; 0 once they are brought back. */
+  leftOutByPoll: number;
   /** Everyone playing's games, unfiltered: where "Add <expansion>?" looks. */
   playerGames: GameEntry[];
   /** Who's playing, minus friends who have since been removed (review M9). */
   who: { meIsPlaying: boolean; playingFriends: string[] };
 } {
-  const notRecommendedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
+  const savedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
+  const includePollLeftOut = useFilterStore((s) => s.includePollLeftOut);
+  const notRecommendedThreshold = includePollLeftOut ? null : savedThreshold;
   const games = useCollectionStore((s) => s.games);
   const gamePrefs = useCollectionStore((s) => s.gamePrefs);
   const friends = useFriendsStore((s) => s.friends);
@@ -43,22 +47,19 @@ export function useRollPool(): {
   // Who's playing decides whose collections the roll draws from.
   const players = useMemo(() => gamesOfPlayers(games, friends, who), [games, friends, who]);
 
-  const pool = useMemo(
-    () =>
-      buildRollPool(players.ownGames, players.friendGames, gamePrefs, {
-        playerCount,
-        complexityLabels,
-        minTime,
-        maxTime,
-        notRecommendedThreshold,
-        // The "8+" chip picked by hand means 8 or more (L24).
-        playerCountAtLeast: playerCountMeansAtLeast(playerCount, playerCountManual),
-        includeExpansions,
-        mechanismFilter,
-      }),
+  const opts = useMemo(
+    () => ({
+      playerCount,
+      complexityLabels,
+      minTime,
+      maxTime,
+      notRecommendedThreshold,
+      // The "8+" chip picked by hand means 8 or more (L24).
+      playerCountAtLeast: playerCountMeansAtLeast(playerCount, playerCountManual),
+      includeExpansions,
+      mechanismFilter,
+    }),
     [
-      players,
-      gamePrefs,
       notRecommendedThreshold,
       playerCount,
       playerCountManual,
@@ -69,8 +70,16 @@ export function useRollPool(): {
       mechanismFilter,
     ]
   );
+  const pool = useMemo(
+    () => buildRollPool(players.ownGames, players.friendGames, gamePrefs, opts),
+    [players, gamePrefs, opts]
+  );
+  const leftOutByPoll = useMemo(
+    () => countLeftOutByPoll(players.ownGames, players.friendGames, gamePrefs, opts),
+    [players, gamePrefs, opts]
+  );
 
   const hasAnyGames = games.length > 0 || friends.some((f) => f.games.length > 0);
   const playerGames = useMemo(() => [...players.ownGames, ...players.friendGames], [players]);
-  return { pool, hasAnyGames, who, playerGames };
+  return { pool, hasAnyGames, leftOutByPoll, who, playerGames };
 }

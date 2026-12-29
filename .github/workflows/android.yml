@@ -1,0 +1,152 @@
+# Builds the Android app and taps through it on an emulator.
+#
+# Slow, so it runs only when started by hand (Actions > Android > Run workflow)
+# or when a pull request changes what goes into the native build: dependencies,
+# app.json, the config plugins, the icons and splash, or this test itself.
+#
+# The repository is public and anyone can download the APK from a run, so it is
+# built with the dummy BGG token on purpose. Search, adding games, rolling and
+# themes work; loading a BGG collection or game details does not.
+# Never put the real token in this workflow or in the repository's secrets.
+name: Android
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/android.yml
+      - rollforgame/package.json
+      - rollforgame/package-lock.json
+      - rollforgame/app.json
+      - rollforgame/babel.config.js
+      - rollforgame/metro.config.js
+      - rollforgame/plugins/**
+      - rollforgame/assets/**
+      - rollforgame/.maestro/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: rollforgame
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rollforgame/package-lock.json
+      # React Native's Gradle plugin asks for Java 17.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+          cache-dependency-path: rollforgame/package-lock.json
+      - run: npm ci
+      - name: Use the dummy BGG token
+        run: cp secrets.example.ts secrets.ts
+      - name: Make the Android project
+        run: npx expo prebuild --platform android --no-install
+
+      # A release build has the JavaScript inside, so it runs without Metro.
+      # Expo's template signs it with the debug key: fine for testing, not for
+      # Google Play. x86_64 is for the emulator, arm64-v8a for phones.
+      - name: Build the APK
+        working-directory: rollforgame/android
+        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64,arm64-v8a --no-daemon --console=plain
+
+      - name: Show the APK size
+        working-directory: rollforgame/android/app/build/outputs/apk/release
+        run: |
+          mv app-release.apk "$RUNNER_TEMP/roll-for-game-dummy-token.apk"
+          echo "APK for x86_64 and arm64-v8a: $(du -h --apparent-size "$RUNNER_TEMP/roll-for-game-dummy-token.apk" | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: roll-for-game-dummy-token-apk
+          path: ${{ runner.temp }}/roll-for-game-dummy-token.apk
+          retention-days: 7
+
+      # Google Play requires this of the native libraries.
+      - name: Check 16 KB alignment
+        run: |
+          apk="$RUNNER_TEMP/roll-for-game-dummy-token.apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/zipalign" -c -P 16 4 "$apk"
+          libs=$(mktemp -d)
+          unzip -qo "$apk" 'lib/*' -d "$libs"
+          bad=0
+          while read -r so; do
+            for align in $(readelf -lW "$so" | awk '$1 == "LOAD" { print $NF }'); do
+              if [ $((align % 16384)) -ne 0 ]; then echo "Not 16 KB aligned: ${so#"$libs"/} ($align)"; bad=1; fi
+            done
+          done < <(find "$libs" -name '*.so')
+          exit $bad
+
+  # A job of its own, so a flaky emulator can be re-run without building again.
+  smoke:
+    name: Smoke test
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MAESTRO_VERSION: 2.14.0
+      MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+      MAESTRO_CLI_NO_ANALYTICS: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/download-artifact@v8
+        with:
+          name: roll-for-game-dummy-token-apk
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL -o /tmp/maestro.zip "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          echo "$MAESTRO_SHA256  /tmp/maestro.zip" | sha256sum --check
+          unzip -q /tmp/maestro.zip -d "$HOME"
+          echo "$HOME/maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Tap through the app
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          script: bash rollforgame/.maestro/run.sh roll-for-game-dummy-token.apk smoke-results
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-test-results
+          path: smoke-results
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

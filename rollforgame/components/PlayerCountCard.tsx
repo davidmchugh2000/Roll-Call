@@ -11,9 +11,9 @@ const BAR_WIDTH = 20;
 
 /**
  * Players on the game page: "Players · 1–5 … Best 3–4" over one column of
- * vote bars per player count. Yes votes grow up from the line (best solid,
- * recommended a lighter shade of the theme's primary, best a darker one), not-recommended votes hang below it in the theme's
- * danger color. Best counts get a tinted column and a bold number,
+ * vote bars per player count. Yes votes grow up from the line (best in
+ * the strongest color, recommended in a quieter shade of it), not-recommended
+ * votes hang below it in red. Best counts get a tinted column and a bold number,
  * not-recommended ones a struck-through number, thin polls are faded.
  * Without a poll (custom games) it is just the title line. Touching a column
  * selects it and swaps the legend for its vote detail (percentages, vote
@@ -69,7 +69,7 @@ export function PlayerCountCard(props: PlayerCountInput) {
               <Swatch label="Best" theme={theme} style={{ backgroundColor: voteBarColors(theme).best }} />
               <Swatch label="Good" theme={theme} style={goodStyle(theme)} />
               {model.mode === 'poll' && (
-                <Swatch label="Not recommended (below the line)" theme={theme} style={{ backgroundColor: c.danger }} />
+                <Swatch label="Not recommended (below the line)" theme={theme} style={{ backgroundColor: voteBarColors(theme).no }} />
               )}
             </View>
           )}
@@ -89,7 +89,7 @@ function goodStyle(theme: Theme): ViewStyle {
 function Detail({ col, mode, theme }: { col: CountColumn; mode: PlayerCountMode; theme: Theme }) {
   const d = columnDetail(col, mode);
   const c = theme.colors;
-  const { best, good } = voteBarColors(theme);
+  const { best, no } = voteBarColors(theme);
   return (
     <View className="mt-2" testID="count-detail">
       <Text style={{ fontSize: 13, color: c.textPrimary, fontWeight: '600' }}>
@@ -100,7 +100,7 @@ function Detail({ col, mode, theme }: { col: CountColumn; mode: PlayerCountMode;
         <View className="flex-row flex-wrap items-center mt-1" style={{ columnGap: 12, rowGap: 2 }}>
           <Swatch label={`Best ${d.percents.best}%`} theme={theme} style={{ backgroundColor: best }} />
           <Swatch label={`Recommended ${d.percents.recommended}%`} theme={theme} style={goodStyle(theme)} />
-          <Swatch label={`Not rec. ${d.percents.notRecommended}%`} theme={theme} style={{ backgroundColor: c.danger }} />
+          <Swatch label={`Not rec. ${d.percents.notRecommended}%`} theme={theme} style={{ backgroundColor: no }} />
         </View>
       )}
     </View>
@@ -182,7 +182,7 @@ function Column({
           {col.noDown > 0 && (
             <View
               testID={`bar-no-${col.label}`}
-              style={{ height: col.noDown, backgroundColor: c.danger, borderBottomLeftRadius: 4, borderBottomRightRadius: 4 }}
+              style={{ height: col.noDown, backgroundColor: voteBarColors(theme).no, borderBottomLeftRadius: 4, borderBottomRightRadius: 4 }}
             />
           )}
         </View>

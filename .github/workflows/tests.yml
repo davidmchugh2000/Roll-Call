@@ -1,0 +1,64 @@
+# Type check and unit tests, on every pull request and every push to main.
+# Needs no secrets: the BGG token is the dummy one from secrets.example.ts.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the older run; runs on main all finish.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: rollforgame
+
+jobs:
+  types:
+    name: Type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rollforgame/package-lock.json
+      - run: npm ci
+      - name: Use the dummy BGG token
+        run: cp secrets.example.ts secrets.ts
+      - run: npx tsc --noEmit
+
+  jest:
+    name: Jest ${{ matrix.platform }} ${{ matrix.shard }}/2
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ios, android]
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rollforgame/package-lock.json
+      - run: npm ci
+      - name: Use the dummy BGG token
+        run: cp secrets.example.ts secrets.ts
+      # The normal suite runs the app as on an iPhone; the second config runs
+      # the same tests as on Android. Runners are slow, hence the longer limit.
+      - run: npx jest --ci --testTimeout 30000 --shard ${{ matrix.shard }}/2 ${{ matrix.platform == 'android' && '-c jest.android.config.js' || '' }}
