@@ -12,7 +12,7 @@ jest.mock('@miblanchard/react-native-slider', () => ({ Slider: () => null }));
 jest.mock('expo-haptics', () => ({ impactAsync: jest.fn(() => Promise.resolve()), ImpactFeedbackStyle: { Medium: 'medium' } }));
 jest.mock('@/hooks/useWishlist', () => ({
   useWishlist: () => ({ load: { status: 'ready', savedAt: 1, items: [{ bggId: '13', title: 'Catan', priority: 3 }] }, refresh: jest.fn() }),
-  useTopPrices: () => ({ prices: new Map(), own: new Set(), checked: new Set(), currency: 'USD', pricing: false }),
+  useTopPrices: () => ({ prices: new Map(), own: new Set(), soldOut: new Set(), checked: new Set(), currency: 'USD', pricing: false }),
 }));
 jest.mock('@/hooks/useWishlistWeights', () => ({ useWishlistWeights: () => ({ weights: new Map(), status: 'done' }) }));
 
