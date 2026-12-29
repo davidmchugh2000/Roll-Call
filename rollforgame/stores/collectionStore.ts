@@ -16,16 +16,15 @@ import {
   saveEnabledStates,
   loadEnabledStates,
   saveBlacklist,
-  loadBlacklist,
   saveBlacklistInfo,
-  loadBlacklistInfo,
   saveGamePrefs,
-  loadGamePrefs,
+  loadGameChoices,
   saveManualAdds,
   saveRemovedIds,
   loadOverlays,
   normalizeUsername,
   type BlacklistInfo,
+  type GameChoices,
   type ManualAdds,
 } from '@/services/cache';
 import { buildCollection, checkSyncAnswer, enabledStatesOf } from '@/services/collectionMerge';
@@ -40,6 +39,9 @@ export type SyncProgress =
   | { step: 'collection' }
   | { step: 'queued' }
   | { step: 'details'; done: number; total: number };
+
+/** One change to the preferences or exclusions, applied on top of what is saved. */
+type ChoiceEdit = (choices: GameChoices) => Partial<GameChoices>;
 
 type CollectionStore = {
   games: GameEntry[];
@@ -56,6 +58,12 @@ type CollectionStore = {
    * them is merged with the saved lists before writing (review M4).
    */
   overlaysFor: string | null;
+  /**
+   * True once the saved preferences and exclusions were read. Until then
+   * nothing is written over them; changes wait in unsavedChoices.
+   */
+  choicesLoaded: boolean;
+  unsavedChoices: ChoiceEdit[];
   fetchStatus: 'idle' | 'loading' | 'success' | 'error' | 'queued';
   errorMessage: string | null;
   lastUpdated: number | null;
@@ -214,6 +222,45 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
     return ok;
   }
 
+  /** Takes over the preferences and exclusions just read, with the changes made meanwhile on top. */
+  function adoptChoices({ complete, ...saved }: GameChoices & { complete: boolean }): GameChoices {
+    // Read already (they are the same for every username): memory is newer.
+    if (get().choicesLoaded) return get();
+    const choices = get().unsavedChoices.reduce<GameChoices>((c, edit) => ({ ...c, ...edit(c) }), saved);
+    if (complete) set({ ...choices, choicesLoaded: true, unsavedChoices: [] });
+    return choices;
+  }
+
+  /**
+   * Makes and saves one change to the preferences or exclusions. If the saved
+   * ones were never read (the read failed at startup, or a tap before it
+   * finished), they are read first and the change goes on top. If they still
+   * can't be read, the change is kept for this run and tried again with the
+   * next one. `first` runs before saving; if it throws, nothing is saved.
+   */
+  async function changeChoices(what: string, edit: ChoiceEdit, first?: () => Promise<unknown>): Promise<void> {
+    set(edit(get()));
+    if (!get().choicesLoaded) set({ unsavedChoices: [...get().unsavedChoices, edit] });
+    await logFailure(what, async () => {
+      if (!get().choicesLoaded) {
+        const epoch = dataEpoch();
+        const saved = await loadGameChoices();
+        if (!isCurrentEpoch(epoch)) return;
+        if (!saved.complete) throw new Error('the saved preferences and exclusions could not be read, so they were not written over');
+        // Games excluded earlier leave the screen now too.
+        const hidden = new Set(adoptChoices(saved).blacklistedIds);
+        set({ games: get().games.filter((g) => !hidden.has(g.bggId)) });
+      }
+      await first?.();
+      await saveChoices();
+    });
+  }
+
+  async function saveChoices(): Promise<void> {
+    const { gamePrefs, blacklistedIds, blacklistedGames } = get();
+    await Promise.all([saveGamePrefs(gamePrefs), saveBlacklist(blacklistedIds), saveBlacklistInfo(blacklistedGames)]);
+  }
+
   return {
     games: [],
     blacklistedIds: [],
@@ -223,6 +270,8 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
     removedIds: [],
     activeUser: null,
     overlaysFor: null,
+    choicesLoaded: false,
+    unsavedChoices: [],
     fetchStatus: 'idle',
     errorMessage: null,
     lastUpdated: null,
@@ -239,13 +288,11 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       set({ overlaysFor: null });
       // With no username ('') there is no BGG collection, but hand-added and
       // custom games still load (review M4).
-      const [cached, enabledStates, blacklistedIds, blacklistedGames, gamePrefs, overlays, age] =
+      const [cached, enabledStates, choices, overlays, age] =
         await Promise.all([
           username ? loadCollection(username) : null,
           loadEnabledStates(),
-          loadBlacklist(),
-          loadBlacklistInfo(),
-          loadGamePrefs(),
+          loadGameChoices(),
           // Hand-added and removed games are kept per username (review M2).
           loadOverlays(username),
           username ? getCollectionAge(username) : null,
@@ -253,6 +300,9 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
 
       // Deleted while loading: don't bring the old data back into memory.
       if (!isCurrentEpoch(epoch)) return;
+      const waiting = !get().choicesLoaded && choices.complete && get().unsavedChoices.length > 0;
+      const { blacklistedIds, blacklistedGames, gamePrefs } = adoptChoices(choices);
+      if (waiting) void logFailure('Saving game preferences', saveChoices);
       // A change made while this load ran was already merged with the saved
       // lists and written (persistOverlays): keep it.
       const scope = scopeOf(username);
@@ -305,23 +355,17 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
 
     blacklistGame: async (bggId) => {
       const game = get().games.find((g) => g.bggId === bggId);
-      const blacklistedIds = [...get().blacklistedIds.filter((id) => id !== bggId), bggId];
-      const blacklistedGames = game
-        ? { ...get().blacklistedGames, [bggId]: game }
-        : get().blacklistedGames;
       const games = get().games.filter((g) => g.bggId !== bggId);
-      set({ games, blacklistedIds, blacklistedGames });
-      await logFailure('Saving an excluded game', async () => {
-        await Promise.all([saveBlacklist(blacklistedIds), saveBlacklistInfo(blacklistedGames)]);
-        await saveEnabledStates(enabledStatesOf(games));
-      });
+      set({ games });
+      await changeChoices('Saving an excluded game', (c) => ({
+        blacklistedIds: [...c.blacklistedIds.filter((id) => id !== bggId), bggId],
+        blacklistedGames: game ? { ...c.blacklistedGames, [bggId]: game } : c.blacklistedGames,
+      }));
+      await logFailure('Saving game toggles', () => saveEnabledStates(enabledStatesOf(games)));
     },
 
     unblacklistGame: async (bggId) => {
       const gameToRestore = get().blacklistedGames[bggId];
-      const blacklistedIds = get().blacklistedIds.filter((id) => id !== bggId);
-      const blacklistedGames = { ...get().blacklistedGames };
-      delete blacklistedGames[bggId];
       const games = gameToRestore
         ? [...get().games.filter((g) => g.bggId !== bggId), { ...gameToRestore, enabled: true }]
         : get().games;
@@ -330,21 +374,22 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       // store it as a hand-added game, or the next restart or sync deletes it (H3).
       const keepAsAdd = gameToRestore?.source === 'custom' && !get().manualAdds[bggId];
       const manualAdds = keepAsAdd ? { ...get().manualAdds, [bggId]: gameToRestore } : get().manualAdds;
-      set({ blacklistedIds, blacklistedGames, games, manualAdds });
-      await logFailure('Saving a restored game', async () => {
+      set({ games, manualAdds });
+      const restore: ChoiceEdit = (c) => {
+        const { [bggId]: _restored, ...blacklistedGames } = c.blacklistedGames;
+        return { blacklistedIds: c.blacklistedIds.filter((id) => id !== bggId), blacklistedGames };
+      };
+      await changeChoices('Saving a restored game', restore, async () => {
         // The hand-added copy is written before the excluded entry is dropped.
         if (keepAsAdd && !(await persistOverlays('Saving a restored custom game'))) {
           throw new Error('kept in the excluded list, since it could not be saved as a hand-added game');
         }
-        await Promise.all([saveBlacklist(blacklistedIds), saveBlacklistInfo(blacklistedGames)]);
-        if (gameToRestore) await saveEnabledStates(enabledStatesOf(games));
       });
+      if (gameToRestore) await logFailure('Saving game toggles', () => saveEnabledStates(enabledStatesOf(games)));
     },
 
     setGamePref: async (bggId, pref) => {
-      const gamePrefs = { ...get().gamePrefs, [bggId]: pref };
-      set({ gamePrefs });
-      await logFailure('Saving game preferences', () => saveGamePrefs(gamePrefs));
+      await changeChoices('Saving game preferences', (c) => ({ gamePrefs: { ...c.gamePrefs, [bggId]: pref } }));
     },
 
     addGame: async (game) => {
