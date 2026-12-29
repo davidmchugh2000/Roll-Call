@@ -7,9 +7,9 @@ import { DiceIcon } from '@/components/DiceIcon';
 
 /**
  * First run on Roll: a BGG username field and Go, right here instead of a
- * trip to Settings.
+ * trip to Settings, and a way to start without a BGG account.
  */
-export function InlineSetup({ onSubmit }: { onSubmit: (username: string) => void }) {
+export function InlineSetup({ onSubmit, onAddYourself }: { onSubmit: (username: string) => void; onAddYourself: () => void }) {
   const theme = useAppTheme();
   const [name, setName] = useState('');
   const trimmed = name.trim();
@@ -23,7 +23,8 @@ export function InlineSetup({ onSubmit }: { onSubmit: (username: string) => void
         Roll For Game
       </Heading>
       <Text className="text-textSecondary text-center mb-5">
-        What's your BoardGameGeek username? We'll load the games you own.
+        What's your BoardGameGeek username? We'll load the games you own. BoardGameGeek (BGG) is a free website where people
+        list their board games.
       </Text>
       <View style={{ flexDirection: 'row', gap: 8, alignSelf: 'stretch' }}>
         <TextInput
@@ -52,6 +53,14 @@ export function InlineSetup({ onSubmit }: { onSubmit: (username: string) => void
           <Text className="text-onPrimary font-semibold text-base">Go</Text>
         </TouchableOpacity>
       </View>
+      <TouchableOpacity
+        onPress={onAddYourself}
+        accessibilityRole="button"
+        accessibilityHint="Opens Search"
+        style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginTop: 12 }}
+      >
+        <Text className="text-link text-sm font-semibold text-center">No BGG account? Add games yourself</Text>
+      </TouchableOpacity>
     </View>
   );
 }

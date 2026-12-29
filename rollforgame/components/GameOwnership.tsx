@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
@@ -39,6 +39,18 @@ export function CollectionStatus({
   const unblacklistGame = useCollectionStore((s) => s.unblacklistGame);
   const friends = useFriendsStore((s) => s.friends);
   const owned = useMemo(() => games.some((g) => g.bggId === bggId), [games, bggId]);
+  const added = useCollectionStore((s) => s.manualAdds[bggId]);
+  const updateAddedGame = useCollectionStore((s) => s.updateAddedGame);
+
+  // Added before BGG had answered, or by a version that didn't keep the
+  // player votes: no sync will fill those in, so do it here.
+  useEffect(() => {
+    if (!details || added?.source !== 'own') return;
+    const missing =
+      (!added.playerPollData?.length && !!details.playerPollData?.length) || (!added.maxPlayers && details.maxPlayers > 0);
+    if (!missing) return;
+    void updateAddedGame(bggId, collectionEntryFor(bggId, { details, name, year }));
+  }, [bggId, details, name, year, added, updateAddedGame]);
 
   if (owned) {
     return (

@@ -280,17 +280,17 @@ export default function SettingsScreen() {
             <TouchableOpacity
               className="flex-row items-center justify-between"
               onPress={handleForceSync}
-              disabled={fetchStatus === 'loading'}
+              disabled={fetchStatus === 'loading' || !bggUsername}
               accessibilityRole="button"
             >
               <View>
                 <Text className="text-textPrimary font-semibold">Force sync collection</Text>
                 <Text className="text-textMuted text-xs mt-0.5">
-                  Re-fetch your collection from BGG now
+                  {bggUsername ? 'Re-fetch your collection from BGG now' : 'Needs a BGG username'}
                 </Text>
               </View>
               <Text className="text-link text-sm font-semibold">
-                {fetchStatus === 'loading' ? 'Syncing…' : 'Sync'}
+                {fetchStatus === 'loading' ? 'Syncing…' : bggUsername ? 'Sync' : ''}
               </Text>
             </TouchableOpacity>
           </View>

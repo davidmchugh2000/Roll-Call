@@ -129,6 +129,14 @@ describe('Settings screen', () => {
     expect(textOf(tree!)).not.toContain('Clear Cache');
   });
 
+  it('Force sync does nothing without a username, and says so', async () => {
+    useSettingsStore.setState({ bggUsername: '' });
+    await render();
+    const row = tree!.root.findAll((n) => typeof n.props.onPress === 'function' && text(n).startsWith('Force sync'));
+    expect(row[row.length - 1].props.disabled).toBe(true);
+    expect(textOf(tree!)).toContain('Needs a BGG username');
+  });
+
   it('says how long ago the last sync was in friendly units (P7)', async () => {
     useCollectionStore.setState({ lastUpdated: Date.now() - 143 * 60000 });
     await render();

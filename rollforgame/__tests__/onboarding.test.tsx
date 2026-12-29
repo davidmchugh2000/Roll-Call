@@ -11,7 +11,8 @@ import { game } from './helpers/fixtures';
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
   SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -110,6 +111,31 @@ describe('inline onboarding on Roll (I4)', () => {
     expect(host(tree!, 'Go').props.accessibilityState).toMatchObject({ disabled: true });
     await act(() => host(tree!, 'BoardGameGeek username').props.onChangeText('  sam '));
     expect(host(tree!, 'Go').props.accessibilityState).toMatchObject({ disabled: false });
+  });
+
+  it('says what BoardGameGeek is, and offers Search to people without an account', async () => {
+    await render();
+    expect(textOf(tree!)).toContain('BoardGameGeek (BGG) is a free website');
+    await act(() => pressText(tree!, 'No BGG account? Add games yourself'));
+    expect(mockPush).toHaveBeenCalledWith('/search');
+  });
+
+  it('with no username, rolls from games added by hand, and says nothing about syncing', async () => {
+    useCollectionStore.setState({ games: [game('1', { title: 'Catan' })], fetchStatus: 'error' });
+    await render();
+    const text = textOf(tree!);
+    expect(text).not.toContain("What's your BoardGameGeek username?");
+    expect(text).not.toContain("Couldn't sync");
+    await act(() => pressText(tree!, 'Roll · 1 game'));
+    expect(textOf(tree!)).toContain('Catan');
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it("with no username, a friend's games are enough to skip the username screen", async () => {
+    useFriendsStore.setState({ friends: [{ username: 'pal', games: [game('2')], lastUpdated: 1, fetchStatus: 'success' }] } as never);
+    await render();
+    expect(textOf(tree!)).not.toContain("What's your BoardGameGeek username?");
+    expect(textOf(tree!)).toContain("Who's playing");
   });
 
   it('Go saves the username, syncs, shows progress through a 202, then lands on the first roll', async () => {

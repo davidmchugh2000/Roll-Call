@@ -84,12 +84,14 @@ describe('empty screens (P2)', () => {
     useFriendsStore.setState(friends, true);
   });
 
-  it('Collection without a username points to Settings', async () => {
+  it('Collection without a username points to Search and to Settings', async () => {
     useSettingsStore.setState({ bggUsername: '' });
     const tree = await render(<CollectionScreen />);
-    expect(textOf(tree)).toContain('Add your BGG username in Settings');
+    expect(textOf(tree)).toContain('add your BGG username in Settings');
+    await act(() => button(tree, 'Find games to add').props.onPress());
+    expect(mockPush).toHaveBeenLastCalledWith('/search');
     await act(() => button(tree, 'Go to Settings').props.onPress());
-    expect(mockPush).toHaveBeenCalledWith('/settings');
+    expect(mockPush).toHaveBeenLastCalledWith('/settings');
   });
 
   it('an empty Collection offers a sync', async () => {
@@ -100,6 +102,20 @@ describe('empty screens (P2)', () => {
     expect(textOf(tree)).toContain('No games yet.');
     await act(() => button(tree, 'Sync your collection now').props.onPress());
     expect(sync).toHaveBeenCalledWith('me', true);
+    await act(() => button(tree, 'Find games to add').props.onPress());
+    expect(mockPush).toHaveBeenLastCalledWith('/search');
+  });
+
+  it('a Collection search with no match and no username says so, not "No games yet"', async () => {
+    useSettingsStore.setState({ bggUsername: '' });
+    useCollectionStore.setState({
+      games: [{ ...collection.games[0], bggId: '1', title: 'Azul', isExpansion: false, enabled: true } as never],
+    });
+    const tree = await render(<CollectionScreen />);
+    const input = tree.root.findAll((n) => n.props.accessibilityLabel === 'Search games' && typeof n.props.onChangeText === 'function')[0];
+    await act(() => input.props.onChangeText('zzzz'));
+    expect(textOf(tree)).toContain('No games match “zzzz”.');
+    expect(textOf(tree)).not.toContain('No games yet');
   });
 
   it('a Collection search with no match offers to clear it', async () => {

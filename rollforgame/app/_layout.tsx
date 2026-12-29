@@ -114,8 +114,12 @@ export default function RootLayout() {
   // user's cached collection if needed, then sync in the background.
   useEffect(() => {
     if (!dataReady) return;
-    if (!bggUsername) hydratedUser.current = null;
-    else if (bggUsername !== hydratedUser.current) {
+    if (!bggUsername) {
+      hydratedUser.current = null;
+      // "Change username": hand-added games are kept under no username again.
+      // After "Delete all my data" there is no active user and nothing to load.
+      if (useCollectionStore.getState().activeUser) loadFromCache('');
+    } else if (bggUsername !== hydratedUser.current) {
       hydratedUser.current = bggUsername;
       loadFromCache(bggUsername);
     }

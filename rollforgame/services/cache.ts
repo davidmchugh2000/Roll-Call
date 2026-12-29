@@ -680,6 +680,27 @@ export async function loadOverlays(username?: string | null): Promise<Overlays> 
   return { manualAdds: slimMap(manualAdds), removedIds, complete };
 }
 
+/**
+ * Called when leaving a username BGG says doesn't exist (a typo, most likely):
+ * its hand-added and removed games go back to "no username", so the next
+ * username gets them; otherwise correcting a typo would leave them behind.
+ * A username with a saved collection always keeps its own.
+ */
+export async function releaseOverlays(username: string): Promise<void> {
+  const epoch = dataEpoch();
+  try {
+    const collection = await AsyncStorage.multiGet([metaKey(KEYS.collectionV2(username)), KEYS.collection(username)]);
+    if (collection.some(([, saved]) => saved != null)) return;
+    const { manualAdds, removedIds, complete } = await loadOverlays(username);
+    if (!complete || !isCurrentEpoch(epoch)) return;
+    if (!Object.keys(manualAdds).length && !removedIds.length) return;
+    await Promise.all([saveManualAdds(manualAdds), saveRemovedIds(removedIds)]);
+    await AsyncStorage.multiRemove([overlayKey('manualAdds', username), overlayKey('removedIds', username)]);
+  } catch (err) {
+    console.warn('[storage] Passing on hand-added games failed:', err instanceof Error ? err.message : err);
+  }
+}
+
 // Friend games the user removed, per friend username. The full entry is kept
 // so Settings can list and restore them.
 export type RemovedFriendGames = Record<string, GameEntry[]>;
