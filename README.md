@@ -13,9 +13,9 @@ A React Native app (iOS-first) that pulls your BoardGameGeek collection and rand
 - **Per-game preferences**: set preferred player counts, a preferred play time, and a manual complexity weight per game; these override BGG data when filtering
 - **BGG poll awareness**: uses BGG's community "Best / Recommended / Not Recommended" poll per player count to skip poorly rated counts (threshold is adjustable in Settings)
 - **Local-first**: your collection is cached on-device and loads instantly; it re-syncs in the background once the cache is more than 24 hours old
-- **Friends**: add a friend's BGG username to include their collection in your rolls; toggle per friend and per game
+- **Friends**: add a friend's BGG username and mark them as playing on the Roll tab to roll from their collection too; switch their games on or off on the Friends tab
 - **Collection management**: toggle games in or out of the roll pool, hide games you never want rolled, and bring hidden games back from Settings
-- **Expansion handling**: expansions are grouped under their base game and never rolled on their own
+- **Expansion handling**: expansions are grouped under their base game, and rolled only when the Expansions filter is on (player count extensions never are)
 - **Manual game add**: search BGG and add any game that is not in your owned collection
 - **Game search**: as-you-type, typo-tolerant search over the top 20,000 ranked BGG games, bundled in the app (works offline)
 - **Deals**: each searched game's page shows the best current offers from [BoardGamePrices.com](https://boardgameprices.com) for your region, with a chip for each other edition (deluxe, anniversary...) that is sold
@@ -50,8 +50,8 @@ rollforgame/
 │   │   ├── collection.tsx   # Collection list, expansions, manual add
 │   │   ├── friends.tsx      # Friends + per-game toggles
 │   │   └── settings.tsx     # BGG username, poll threshold, force sync, hidden games
-│   ├── game/[id].tsx        # Game detail + per-game preferences
-│   └── catalog/[id].tsx     # Any BGG game (from Search): details + deals
+│   ├── game/[id].tsx        # Any game: details, deals, per-game preferences
+│   └── catalog/[id].tsx     # Old link to a searched game; redirects to game/[id]
 ├── components/              # Small shared UI pieces (deals list, result row, BGG attribution)
 ├── data/search-index.json   # Bundled search index (generated, see below)
 ├── scripts/                 # build-search-index.js, encode-bgg-token.js
@@ -111,7 +111,7 @@ npm install
 npx expo run:ios   # or: npx expo run:android
 ```
 
-Then open **Settings**, enter your BGG username, and tap **Save & Sync**. There is no BGG login: the app reads public collection data with the API token.
+Then enter your BGG username on the first screen (or later in **Settings**), or tap **No BGG account? Add games yourself**. There is no BGG login: the app reads public collection data with the API token.
 
 ### Test
 
@@ -129,9 +129,9 @@ The tests cover the roll filtering rules, the filter store, BGG response handlin
 Roll For Game uses the [BGG XML API 2](https://boardgamegeek.com/wiki/page/BGG_XML_API2), calling `https://boardgamegeek.com/xmlapi2` directly with an `Authorization: Bearer <token>` header. No proxy is involved.
 
 **Fetch flow:**
-1. `GET /collection?username=X&excludesubtype=boardgameexpansion&stats=1` and `GET /collection?username=X&subtype=boardgameexpansion&stats=1` fetch base games and expansions; only owned items are kept. BGG may answer 202 / "request accepted" while it queues the collection; that, 429s, 5xx errors and network failures are retried with exponential backoff and jitter (about 2 s doubling to a 30 s cap, 7 retries); while nothing is saved yet, a sync gives up after about 12 s of failures in a row (waiting on a 202 or 429 does not count). BGG `<errors>` bodies and other 4xx responses fail immediately instead of being read as an empty collection.
-2. `GET /thing?id=...&stats=1` in batches of 20, 500ms apart, fetches complexity weight, player-count poll data, descriptions, and expansion links.
-3. Everything is cached in AsyncStorage (in chunks of 200 games, descriptions stored separately and capped at 2000 characters) and treated as stale after 24 hours. A failed sync never replaces a saved collection with an empty one; if some `/thing` batches fail, the previous details are kept and the cache stays stale so the next launch retries. Hand-added and removed games are stored separately and applied on top of every sync. **Settings → Force Sync Collection** refreshes it on demand.
+1. `GET /collection?username=X&own=1&excludesubtype=boardgameexpansion&stats=1` and `GET /collection?username=X&own=1&subtype=boardgameexpansion&stats=1` fetch base games and expansions; only owned items are kept. BGG may answer 202 / "request accepted" while it queues the collection; that, 429s, 5xx errors and network failures are retried with exponential backoff and jitter (about 2 s doubling to a 30 s cap, 7 retries); while nothing is saved yet, a sync gives up after about 12 s of failures in a row (waiting on a 202 or 429 does not count). BGG `<errors>` bodies and other 4xx responses fail immediately instead of being read as an empty collection.
+2. `GET /thing?id=...&stats=1` in batches of 20 fetches complexity weight, player-count poll data, descriptions, and expansion links. Collection and `/thing` requests share one queue, about one a second.
+3. Everything is cached in AsyncStorage (in chunks of 200 games, without descriptions, which the game page fetches) and treated as stale after 24 hours. A failed sync never replaces a saved collection with an empty one; if some `/thing` batches fail, the previous details are kept and the cache stays stale so the next launch retries. Hand-added and removed games are stored separately and applied on top of every sync. **Settings → Force Sync Collection** refreshes it on demand.
 
 A `401` means the token is missing or wrong. An HTML response usually means Cloudflare blocked the request.
 
@@ -158,7 +158,7 @@ BGG's terms: the data may not be used to train AI/ML models, and screens that sh
 
 ## Deals (BoardGamePrices.com)
 
-The catalog game page (`app/catalog/[id].tsx`) lists the five best offers from BoardGamePrices.com's open API, called straight from the device (no key, no server):
+The game page (`app/game/[id].tsx`) lists the five best offers from BoardGamePrices.com's open API, called straight from the device (no key, no server):
 
 ```
 GET https://boardgameprices.com/api/info?sitename=Roll%20For%20Game&eid=<BGG id>
@@ -166,7 +166,7 @@ GET https://boardgameprices.com/api/info?sitename=Roll%20For%20Game&eid=<BGG id>
 ```
 
 - **Region** comes from the device locale: GB → GBP/GB, DK → DKK/DK, SE → SEK/SE, euro countries → EUR/DE, everything else → USD/US.
-- **Which offers**: one BGG id returns several items (editions and languages). Offers for editions in the user's languages (English, plus German/Danish/Swedish where local) are kept when there are any; then in stock first, cheapest total (price incl. shipping and fees) first. A deluxe or other special edition is kept apart from the standard game and gets its own chip; editions with another BGG id are found by a title search (`/api/search`, matches cached 24 hours). Offers don't name the store, only its country.
+- **Which offers**: one BGG id returns several items (editions and languages). Offers for editions in the user's languages (English, plus German/Danish/Swedish where local) are kept when there are any; then in stock first, stores in your country before stores abroad, offers with known shipping first, then cheapest total (price incl. shipping and fees). A deluxe or other special edition is kept apart from the standard game and gets its own chip; editions with another BGG id are found by a title search (`/api/search`, matches cached 24 hours). Offers don't name the store, only its country.
 - **Their terms**: cache at least an hour (the app caches 3 hours per game and region, up to 60 games), link back wherever prices are shown, send people through each offer's `link`, and show their `logo` and `sitename`.
 - **Offline**: the last cached prices are shown with their age; with nothing cached there is a Retry button.
 
@@ -181,9 +181,9 @@ Game details on that page come from BGG `/thing` and are cached for a week (up t
 | Player count | Chips (Any / 1–6+). Keeps games where `minPlayers ≤ count ≤ maxPlayers`, then checks the BGG poll: if at least 10 people voted on that count and the "Not Recommended" share is at or above the threshold (default 40%, adjustable 20–60% in Settings), the game is dropped. Per-game preferred player counts replace both the range and the poll check. A line under the chips says how many games the poll left out, with "Bring back" to roll them too until the count changes or the app restarts. |
 | Complexity | Chips for Light (< 2.0), Medium Light (< 2.5), Medium (< 3.1), Medium Heavy (< 3.8), Heavy. "Any" includes games with no known weight; picking specific labels excludes them. A per-game manual weight overrides BGG's weight. |
 | Play time | Two-handle range slider (30m, 45m, 1h, 90m, 2h, 3h, 4h, 6h, Any). The top step "Any" (480) means no maximum; saved filters from before the 4h and 6h stops, where Any was 240, are migrated. Drops games whose max play time is under the minimum, or whose max play time is over the maximum (the min play time when BGG lists no max), so what is rolled can be finished in time; games with no listed time stay in. A per-game preferred play time overrides the BGG range. |
-| Friends | Chips per friend to include their collection. Friend games use the same rules, except the BGG poll check. |
+| Who's playing | A chip for you and each friend picks whose collections are rolled. Friend games use the same rules. |
 
-Disabled games, excluded games, and expansions are never rolled.
+Games that are switched off or hidden are never rolled; expansions only when the Expansions filter is on.
 
 ---
 
@@ -196,5 +196,4 @@ Disabled games, excluded games, and expansions are never rolled.
 ## Known Limitations
 
 - The BGG token ships inside the app binary (obfuscated, not encrypted; there is no server).
-- Friend games skip the BGG poll check for player count.
 - The search index only changes when the app is rebuilt (rankings are as of the last `npm run build-search-index`).
