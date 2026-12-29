@@ -441,6 +441,45 @@ describe('hand-added games before the saved lists are read (review M4)', () => {
     expect(Object.keys(await loadManualAdds(USER))).toEqual(['99']);
     expect(useCollectionStore.getState().games.map((g) => g.bggId)).toEqual(['100']);
   });
+
+  it('games added with no username survive a mistyped username that is then corrected', async () => {
+    const s = () => useCollectionStore.getState();
+    mocked.fetchCollection.mockRejectedValue(new Error('BGG error: Invalid username specified'));
+    await s().loadFromCache('');
+    await s().addGame(game('77', { title: 'Mine' }));
+    await s().toggleGame('77');
+    await s().setGamePref('77', { manualWeight: 2 } as never);
+    await s().loadFromCache('colector');
+    await s().syncCollection('colector', true);
+    expect(s().games.map((g) => g.bggId)).toEqual(['77']);
+    await s().addGame(game('78'));
+
+    await s().loadFromCache('collector');
+    expect(s().games.map((g) => g.bggId)).toEqual(['77', '78']);
+    expect(s().games[0].enabled).toBe(false);
+    expect(s().gamePrefs['77']).toEqual({ manualWeight: 2 });
+    expect(Object.keys(await loadManualAdds('collector'))).toEqual(['77', '78']);
+    expect(await loadManualAdds('colector')).toEqual({});
+  });
+
+  it('clearing a username BGG never knew keeps its games under no username', async () => {
+    const s = () => useCollectionStore.getState();
+    await s().loadFromCache('colector');
+    await s().addGame(game('77'));
+    await s().loadFromCache('');
+    expect(s().games.map((g) => g.bggId)).toEqual(['77']);
+    expect(Object.keys(await loadManualAdds())).toEqual(['77']);
+  });
+
+  it('a username BGG knows keeps its hand-added games when another is entered', async () => {
+    const s = () => useCollectionStore.getState();
+    await saveCollection('alice', [game('1')]);
+    await s().loadFromCache('alice');
+    await s().addGame(game('77'));
+    await s().loadFromCache('bob');
+    expect(s().games).toEqual([]);
+    expect(Object.keys(await loadManualAdds('alice'))).toEqual(['77']);
+  });
 });
 
 describe('an emptied BGG collection (review L1)', () => {

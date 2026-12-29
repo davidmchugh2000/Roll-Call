@@ -24,6 +24,7 @@ import {
   saveManualAdds,
   saveRemovedIds,
   loadOverlays,
+  releaseOverlays,
   normalizeUsername,
   type BlacklistInfo,
   type ManualAdds,
@@ -67,6 +68,8 @@ type CollectionStore = {
   toggleGame: (bggId: string) => Promise<void>;
   removeGame: (bggId: string) => Promise<void>;
   addGame: (game: GameEntry) => Promise<void>;
+  /** Fills in the BGG facts of a game added by hand; its switch and rating stay. */
+  updateAddedGame: (bggId: string, facts: GameEntry) => Promise<void>;
   /** Adds a game made with the custom game form (source 'custom'). */
   addCustomGame: (game: GameEntry) => Promise<void>;
   /** Deletes a custom game outright (it has no BGG entry to hide). */
@@ -90,6 +93,8 @@ const inFlight = new Map<string, { promise: Promise<void>; force: boolean; epoch
 // Bumped whenever a sync puts fresh games on screen, so a slower
 // loadFromCache that started earlier cannot replace them with older data.
 let syncGeneration = 0;
+// Hand-added games being passed on from a username BGG never knew (loadFromCache).
+let handover: Promise<void> = Promise.resolve();
 /** The username whose hand-added and removed games are on screen ('' when none is set). */
 const scopeOf = (activeUser: string | null) => normalizeUsername(activeUser);
 
@@ -190,6 +195,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const user = get().activeUser;
       const scope = scopeOf(user);
       if (get().overlaysFor !== scope) {
+        await handover;
         const saved = await loadOverlays(user);
         if (scopeOf(get().activeUser) !== scope) return;
         if (!saved.complete) {
@@ -231,12 +237,15 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
     loadFromCache: async (username) => {
       const generation = syncGeneration;
       const epoch = dataEpoch();
-      if (get().activeUser !== username) {
+      const previous = get().activeUser;
+      if (previous !== username) {
         // Switching user: don't leave the previous user's games on screen.
         set({ activeUser: username, games: [], lastUpdated: null });
       }
       // Reading them again: a change made meanwhile merges with what is saved.
       set({ overlaysFor: null });
+      if (previous && scopeOf(previous) !== scopeOf(username)) handover = releaseOverlays(previous);
+      await handover;
       // With no username ('') there is no BGG collection, but hand-added and
       // custom games still load (review M4).
       const [cached, enabledStates, blacklistedIds, blacklistedGames, gamePrefs, overlays, age] =
@@ -355,6 +364,16 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const manualAdds = { ...get().manualAdds, [game.bggId]: game };
       set({ games, removedIds, manualAdds });
       await persistOverlays('Saving an added game', () => saveEnabledStates(enabledStatesOf(games)));
+    },
+
+    updateAddedGame: async (bggId, facts) => {
+      const added = get().manualAdds[bggId];
+      if (!added) return;
+      const fill = (g: GameEntry) => ({ ...g, ...facts, expansionIds: g.expansionIds, enabled: g.enabled });
+      const manualAdds = { ...get().manualAdds, [bggId]: fill(added) };
+      const games = get().games.map((g) => (g.bggId === bggId ? fill(g) : g));
+      set({ games, manualAdds });
+      await persistOverlays('Saving an added game');
     },
 
     // Custom games are hand-added games: stored in manualAdds so they survive

@@ -239,9 +239,10 @@ export default function CollectionScreen() {
         ListEmptyComponent={
           fetchStatus === 'loading' ? null : !bggUsername ? (
             <EmptyState
-              icon="person-circle-outline"
-              message="Add your BGG username in Settings to load your collection."
-              action={{ label: 'Go to Settings', onPress: () => router.push('/settings') }}
+              icon="library-outline"
+              message={`${ownedCount > 0 ? `No games match “${search.trim()}”.` : 'No games yet.'} Search for the ones you own and add them, or add your BGG username in Settings to load them all.`}
+              action={{ label: 'Find games to add', onPress: () => router.push('/search') }}
+              secondAction={{ label: 'Go to Settings', onPress: () => router.push('/settings') }}
             />
           ) : searching ? (
             <EmptyState
@@ -252,8 +253,9 @@ export default function CollectionScreen() {
           ) : (
             <EmptyState
               icon="library-outline"
-              message="No games yet. Pull down to sync your BGG collection."
+              message="No games yet. Pull down to sync your BGG collection, or add games yourself."
               action={{ label: 'Sync now', onPress: handleRefresh, accessibilityLabel: 'Sync your collection now' }}
+              secondAction={{ label: 'Find games to add', onPress: () => router.push('/search') }}
             />
           )
         }

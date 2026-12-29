@@ -272,11 +272,12 @@ export default function RollScreen() {
     [setBggUsername, syncCollection]
   );
 
-  // No username yet: ask for it right here.
-  if (!bggUsername) {
+  // Nothing to roll and no username yet: ask for it right here. Games added
+  // by hand, or friends' games, roll without one.
+  if (!bggUsername && !hasAnyGames) {
     return (
       <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
-        <InlineSetup onSubmit={startSetup} />
+        <InlineSetup onSubmit={startSetup} onAddYourself={() => router.push('/search')} />
       </SafeAreaView>
     );
   }
@@ -344,7 +345,7 @@ export default function RollScreen() {
           </Text>
 
           {/* Sync failed: keep rolling from saved games, say so quietly */}
-          {fetchStatus === 'error' && !errorDismissed && (
+          {fetchStatus === 'error' && !!bggUsername && !errorDismissed && (
             <View
               style={{
                 flexDirection: 'row', alignItems: 'center', gap: 12,

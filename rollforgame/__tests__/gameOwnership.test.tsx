@@ -153,4 +153,27 @@ describe('game page: collection status and owners', () => {
     expect(text).not.toContain('owned by');
     expect(text).not.toContain('Owned by');
   });
+
+  it("keeps BGG's player votes with the added game", async () => {
+    const votes = [{ numPlayers: '4', best: 30, recommended: 5, notRecommended: 1 }];
+    (getCatalogDetails as jest.Mock).mockResolvedValue({ value: { ...catan, playerPollData: votes }, savedAt: Date.now(), stale: false });
+    const tree = await render();
+    const button = tree.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === 'Add to my collection')[0];
+    await act(async () => button.props.onClick());
+    expect(useCollectionStore.getState().games[0].playerPollData).toEqual(votes);
+    expect((await loadManualAdds())['13'].playerPollData).toEqual(votes);
+  });
+
+  it('a game added before BGG answered gets its facts and votes when they arrive, and stays switched off', async () => {
+    const votes = [{ numPlayers: '4', best: 30, recommended: 5, notRecommended: 1 }];
+    await act(async () => {
+      await useCollectionStore.getState().addGame(collectionEntryFor('13', { name: 'Catan' }));
+      await useCollectionStore.getState().toggleGame('13');
+    });
+    (getCatalogDetails as jest.Mock).mockResolvedValue({ value: { ...catan, playerPollData: votes }, savedAt: Date.now(), stale: false });
+    await render();
+    const filled = { minPlayers: 3, maxPlayers: 4, playerPollData: votes };
+    expect(useCollectionStore.getState().games).toEqual([expect.objectContaining({ ...filled, enabled: false })]);
+    expect((await loadManualAdds())['13']).toMatchObject(filled);
+  });
 });
