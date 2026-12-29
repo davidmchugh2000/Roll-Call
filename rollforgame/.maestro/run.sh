@@ -10,8 +10,13 @@ APK=$(realpath "$1")
 mkdir -p "$2"
 cd "$2"
 
-# Another app being slow must not cover this one with a dialog.
+# A new emulator's home screen is often "not responding" for a while, and that
+# dialog must not cover the app. Android only looks at this setting when the
+# display settings change, hence the text size.
 adb shell settings put global hide_error_dialogs 1
+adb shell settings put system font_scale 1.1
+sleep 3
+adb shell settings put system font_scale 1.0
 adb root
 adb wait-for-device
 adb install -r "$APK"

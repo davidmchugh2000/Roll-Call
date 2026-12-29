@@ -107,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -154,11 +154,11 @@ jobs:
           script: bash rollforgame/.maestro/run.sh roll-for-game-dummy-token.apk smoke-results
 
       - name: TEMP
-        if: failure()
+        if: always()
         working-directory: smoke-results
         run: |
           sudo apt-get -qq update > /dev/null; sudo apt-get -qq install -y imagemagick > /dev/null
-          ls -la . ; i=0
+          ls -la . ; i=0; grep -n "ANR in\|Skipping.*ANR\|isn't responding" logcat.txt | cut -c1-200 || true
           for f in *.png; do i=$((i+1)); convert "$f" -resize 400x -quality 70 /tmp/$i.jpg; echo "FILE fail-$i.jpg"; base64 -w 4000 /tmp/$i.jpg; echo ENDFILE; done
           echo "FILE cold-start.mp4"; base64 -w 4000 cold-start.mp4; echo ENDFILE
           grep -n -i "rollforgame\|ReactNative\|ANR\|Watchdog\|Choreographer" logcat.txt | cut -c1-240 | tail -150
