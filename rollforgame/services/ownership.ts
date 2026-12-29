@@ -22,7 +22,7 @@ export function ownersLine(names: string[], youOwnIt: boolean): string | null {
 
 /**
  * The entry saved when a game is added from its page. A friend's copy is
- * the best source (it has BGG's player poll); otherwise BGG's details;
+ * the best source (it has BGG's player poll), without their rating; otherwise BGG's details;
  * otherwise just the name, which the game page fills in once BGG answers.
  */
 export function collectionEntryFor(
@@ -31,7 +31,7 @@ export function collectionEntryFor(
 ): GameEntry {
   const { details, friendGame } = sources;
   if (friendGame) {
-    const { friendUsername: _drop, ...rest } = friendGame;
+    const { friendUsername: _name, userRating: _theirs, ...rest } = friendGame;
     return { ...rest, bggId, source: 'own', enabled: true };
   }
   const weight = details?.weight ?? 0;

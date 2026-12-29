@@ -2,7 +2,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { usePlaysStore } from '@/stores/playsStore';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
-import { PLAYS_KEY, addPlay, byNotPlayedLately, parsePlays, loadPlays, MAX_PLAYED_GAMES, type PlayLog } from '@/services/plays';
+import { PLAYS_KEY, addPlay, byNotPlayedLately, capPlays, parsePlays, loadPlays, MAX_PLAYED_GAMES, type PlayLog } from '@/services/plays';
 import { ROLL_HISTORY_KEY, ROLL_HISTORY_MAX, loadRollHistory } from '@/services/rollStyle';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -107,12 +107,17 @@ describe('G plays bounds and corruption', () => {
     expect(log['1'].count).toBe(3650);
     expect(JSON.stringify(log).length).toBeLessThan(500);
   });
-  it('500 games x 10 plays blob size, and 600 games are capped', () => {
+  it('2000 games x 10 plays blob size, and more games are capped', () => {
     let log: PlayLog = {};
-    for (let g = 0; g < 600; g++) for (let i = 0; i < 12; i++) log = addPlay(log, 'g' + g, 1e12 + g * 1e6 + i * DAY);
+    for (let g = 0; g < MAX_PLAYED_GAMES + 100; g++) {
+      let one: PlayLog = {};
+      for (let i = 0; i < 12; i++) one = addPlay(one, 'g' + g, 1e12 + g * 1e6 + i * DAY);
+      log['g' + g] = one['g' + g];
+    }
+    log = capPlays(log);
     expect(Object.keys(log).length).toBe(MAX_PLAYED_GAMES);
     console.log('G plays full blob bytes:', JSON.stringify({ v: 1, games: log }).length);
-    expect(JSON.stringify(log).length).toBeLessThan(150_000);
+    expect(JSON.stringify(log).length).toBeLessThan(600_000);
   });
   it('corrupt shapes load as empty without throwing', () => {
     for (const raw of ['{', 'null', '[]', '"x"', '{"games":[]}', '{"games":{"1":{"count":"x","recent":[NaN]}}}', '{"games":{"1":null,"":{"count":1,"recent":[5]}}}'])

@@ -24,9 +24,9 @@ export function clearSharedCopies(): void {
 }
 
 /**
- * Opens the share sheet with the copy as a file. False when it was closed
- * without sending the copy anywhere. Android doesn't say, so there it is
- * always true.
+ * Opens the share sheet with the copy as a file. True only when the copy is
+ * known to have gone somewhere: false when the sheet was closed, and always on
+ * Android, which doesn't say.
  */
 export async function shareCopy(name: string, text: string): Promise<boolean> {
   const { File } = require('expo-file-system') as typeof import('expo-file-system');
@@ -42,7 +42,7 @@ export async function shareCopy(name: string, text: string): Promise<boolean> {
   }
   const Sharing = require('expo-sharing') as typeof import('expo-sharing');
   await Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'Save a copy' });
-  return true;
+  return false;
 }
 
 /** The text of the file picked, or null when the picker was closed. Throws a BackupError for a file that can't be one of ours. */
