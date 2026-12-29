@@ -153,6 +153,7 @@ jobs:
         if: always()
         working-directory: smoke-results
         run: |
+          sudo apt-get -qq update > /dev/null; sudo apt-get -qq install -y imagemagick > /dev/null
           for f in *.png; do convert "$f" -resize 540x -quality 72 "/tmp/${f%.png}.jpg"; echo "FILE ${f%.png}.jpg"; base64 -w 4000 "/tmp/${f%.png}.jpg"; echo ENDFILE; done
           echo "FILE cold-start.mp4"; base64 -w 4000 cold-start.mp4; echo ENDFILE
 
