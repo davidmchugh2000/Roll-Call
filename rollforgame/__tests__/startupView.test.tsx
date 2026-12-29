@@ -2,6 +2,7 @@ import React from 'react';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import appConfig from '../app.json';
+import { InlineSetup } from '@/components/Onboarding';
 import { LOADING_ART, StartupView } from '@/components/StartupView';
 import { useThemeStore } from '@/stores/themeStore';
 import { DEFAULT_THEME_CHOICE, THEME_IDS, THEMES } from '@/theme/themes';
@@ -53,5 +54,15 @@ describe('StartupView', () => {
     expect(view(tree).props.style.backgroundColor).toBe(appConfig.expo.splash.backgroundColor);
     const file = (path: string) => readFileSync(join(__dirname, '..', path));
     expect(file('assets/loading/Midnight.png').equals(file(appConfig.expo.splash.image))).toBe(true);
+  });
+});
+
+describe('first screen', () => {
+  it.each(THEME_IDS)('shows the same %s logo as the loading screen', async (id) => {
+    await act(() => {
+      useThemeStore.setState({ choice: id });
+    });
+    const tree = await render(<InlineSetup onSubmit={() => {}} />);
+    expect(art(tree)).toBe(LOADING_ART[id]);
   });
 });
