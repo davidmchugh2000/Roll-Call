@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_DEAL_PRICE_MODE, toDealPriceMode, type DealPriceMode } from '@/services/prices';
 import { DEFAULT_ROLL_STYLE, toRollStyle, type RollStyle } from '@/services/rollStyle';
 import { DEFAULT_WISHLIST_SORT, toWishlistSort, type WishlistSort } from '@/services/wishlistView';
-import { isPlainObject, logFailure, readSaved } from '@/services/safeStorage';
+import { isPlainObject, logFailure, parseSaved } from '@/services/safeStorage';
 import { dataEpoch, isCurrentEpoch } from '@/services/dataEpoch';
 
 type SettingsState = {
@@ -23,6 +23,10 @@ type SettingsState = {
   matchAppIcon: boolean;
   /** How the Roll button leans (see services/rollStyle.ts). */
   rollStyle: RollStyle;
+  /** True once the saved settings were read; until then nothing is written over them. */
+  loaded: boolean;
+  /** Settings changed before that, kept on top of the saved ones once they are read. */
+  unsaved: Partial<SavedSettings>;
   setBggUsername: (username: string) => Promise<void>;
   setNotRecommendedThreshold: (value: number) => Promise<void>;
   setDealPriceMode: (mode: DealPriceMode) => Promise<void>;
@@ -35,9 +39,25 @@ type SettingsState = {
   loadSettings: () => Promise<void>;
 };
 
+type SavedSettings = Pick<
+  SettingsState,
+  | 'bggUsername'
+  | 'notRecommendedThreshold'
+  | 'dealPriceMode'
+  | 'dealsLocalOnly'
+  | 'showCollectionWorth'
+  | 'showWishlist'
+  | 'wishlistSort'
+  | 'matchAppIcon'
+  | 'rollStyle'
+>;
+
 const STORAGE_KEY = '@rfg/settings';
 
-export const useSettingsStore = create<SettingsState>((set, get) => ({
+// The read in flight, shared by startup and changes made before it lands.
+let loading: Promise<void> | null = null;
+
+export const useSettingsStore = create<SettingsState>(() => ({
   bggUsername: '',
   notRecommendedThreshold: 40,
   dealPriceMode: DEFAULT_DEAL_PRICE_MODE,
@@ -47,81 +67,96 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   wishlistSort: DEFAULT_WISHLIST_SORT,
   matchAppIcon: false,
   rollStyle: DEFAULT_ROLL_STYLE,
+  loaded: false,
+  unsaved: {},
 
-  setBggUsername: async (username) => {
-    set({ bggUsername: username });
-    await persistSettings({ ...get(), bggUsername: username });
-  },
+  setBggUsername: (username) => change({ bggUsername: username }),
+  setNotRecommendedThreshold: (value) => change({ notRecommendedThreshold: value }),
+  setDealPriceMode: (mode) => change({ dealPriceMode: mode }),
+  setDealsLocalOnly: (localOnly) => change({ dealsLocalOnly: localOnly }),
+  setShowCollectionWorth: (show) => change({ showCollectionWorth: show }),
+  setShowWishlist: (show) => change({ showWishlist: show }),
+  setWishlistSort: (sort) => change({ wishlistSort: sort }),
+  setMatchAppIcon: (match) => change({ matchAppIcon: match }),
+  setRollStyle: (style) => change({ rollStyle: style }),
 
-  setNotRecommendedThreshold: async (value) => {
-    set({ notRecommendedThreshold: value });
-    await persistSettings({ ...get(), notRecommendedThreshold: value });
-  },
-
-  setDealPriceMode: async (mode) => {
-    set({ dealPriceMode: mode });
-    await persistSettings({ ...get(), dealPriceMode: mode });
-  },
-
-  setDealsLocalOnly: async (localOnly) => {
-    set({ dealsLocalOnly: localOnly });
-    await persistSettings({ ...get(), dealsLocalOnly: localOnly });
-  },
-
-  setShowCollectionWorth: async (show) => {
-    set({ showCollectionWorth: show });
-    await persistSettings({ ...get(), showCollectionWorth: show });
-  },
-
-  setShowWishlist: async (show) => {
-    set({ showWishlist: show });
-    await persistSettings({ ...get(), showWishlist: show });
-  },
-
-  setWishlistSort: async (sort) => {
-    set({ wishlistSort: sort });
-    await persistSettings({ ...get(), wishlistSort: sort });
-  },
-
-  setMatchAppIcon: async (match) => {
-    set({ matchAppIcon: match });
-    await persistSettings({ ...get(), matchAppIcon: match });
-  },
-
-  setRollStyle: async (style) => {
-    set({ rollStyle: style });
-    await persistSettings({ ...get(), rollStyle: style });
-  },
-
-  loadSettings: async () => {
-    const epoch = dataEpoch();
-    // Unreadable settings load as defaults; the raw text is kept in @rfg/settings.corrupt.
-    const saved = await readSaved<Record<string, unknown>>(STORAGE_KEY, isPlainObject);
-    // Deleted while loading: keep the fresh start.
-    if (!saved || !isCurrentEpoch(epoch)) return;
-    set({
-      bggUsername: typeof saved.bggUsername === 'string' ? saved.bggUsername : '',
-      notRecommendedThreshold:
-        typeof saved.notRecommendedThreshold === 'number' && Number.isFinite(saved.notRecommendedThreshold)
-          ? saved.notRecommendedThreshold
-          : 40,
-      // Settings saved before this existed have no dealPriceMode.
-      dealPriceMode: toDealPriceMode(saved.dealPriceMode),
-      // Same for dealsLocalOnly: on unless the saved value is exactly false.
-      dealsLocalOnly: saved.dealsLocalOnly !== false,
-      // Off unless the saved value is exactly true.
-      showCollectionWorth: saved.showCollectionWorth === true,
-      showWishlist: saved.showWishlist === true,
-      wishlistSort: toWishlistSort(saved.wishlistSort),
-      matchAppIcon: saved.matchAppIcon === true,
-      // Older settings have no roll style: Pure random.
-      rollStyle: toRollStyle(saved.rollStyle),
+  loadSettings: () => {
+    // One read at a time; a change made meanwhile waits for it (see change).
+    loading ??= readSettings();
+    const run = loading;
+    void run.finally(() => {
+      if (loading === run) loading = null;
     });
+    return run;
   },
 }));
 
-/** Saves the settings; a failed write is logged (the change stays for this run). */
-function persistSettings(state: Partial<SettingsState>): Promise<void> {
+/** Reads the saved settings into the store. If the read fails, `loaded` stays false. */
+async function readSettings(): Promise<void> {
+  const { setState: set, getState: get } = useSettingsStore;
+  const epoch = dataEpoch();
+  let raw: string | null;
+  try {
+    raw = await AsyncStorage.getItem(STORAGE_KEY);
+  } catch (err) {
+    // Not "nothing saved": defaults for now, and nothing is written over the
+    // saved settings until they can be read.
+    console.warn(`[storage] ${STORAGE_KEY} could not be read; using defaults:`, err);
+    return;
+  }
+  // Unreadable settings load as defaults; the raw text is kept in @rfg/settings.corrupt.
+  const saved = await parseSaved<Record<string, unknown>>(STORAGE_KEY, raw, isPlainObject, epoch);
+  // Deleted while loading: keep the fresh start.
+  if (!isCurrentEpoch(epoch)) return;
+  const settings: Partial<SavedSettings> = saved
+    ? {
+        bggUsername: typeof saved.bggUsername === 'string' ? saved.bggUsername : '',
+        notRecommendedThreshold:
+          typeof saved.notRecommendedThreshold === 'number' && Number.isFinite(saved.notRecommendedThreshold)
+            ? saved.notRecommendedThreshold
+            : 40,
+        // Settings saved before this existed have no dealPriceMode.
+        dealPriceMode: toDealPriceMode(saved.dealPriceMode),
+        // Same for dealsLocalOnly: on unless the saved value is exactly false.
+        dealsLocalOnly: saved.dealsLocalOnly !== false,
+        // Off unless the saved value is exactly true.
+        showCollectionWorth: saved.showCollectionWorth === true,
+        showWishlist: saved.showWishlist === true,
+        wishlistSort: toWishlistSort(saved.wishlistSort),
+        matchAppIcon: saved.matchAppIcon === true,
+        // Older settings have no roll style: Pure random.
+        rollStyle: toRollStyle(saved.rollStyle),
+      }
+    : {};
+  // Changes made before the settings were read go on top.
+  set({ ...settings, ...get().unsaved, loaded: true, unsaved: {} });
+}
+
+/**
+ * Changes a setting and saves. Saved settings that were never read (the read
+ * failed at startup, or hasn't finished) are read first, so the change isn't
+ * written over the rest of them. A failed save is logged (the change stays
+ * for this run).
+ */
+async function change(edit: Partial<SavedSettings>): Promise<void> {
+  const { setState: set, getState: get } = useSettingsStore;
+  const epoch = dataEpoch();
+  set(edit);
+  if (!get().loaded) {
+    set({ unsaved: { ...get().unsaved, ...edit } });
+    await get().loadSettings();
+    // The read joined may have started earlier and failed: try once more.
+    if (!get().loaded && isCurrentEpoch(epoch)) await get().loadSettings();
+    if (!isCurrentEpoch(epoch)) return;
+    if (!get().loaded) {
+      console.warn("[storage] Not saving settings: the saved ones couldn't be read.");
+      return;
+    }
+  }
+  await persistSettings(get());
+}
+
+function persistSettings(state: SettingsState): Promise<void> {
   const {
     bggUsername,
     notRecommendedThreshold,
@@ -132,7 +167,7 @@ function persistSettings(state: Partial<SettingsState>): Promise<void> {
     wishlistSort,
     matchAppIcon,
     rollStyle,
-  } = state as SettingsState;
+  } = state;
   return logFailure('Saving settings', () =>
     AsyncStorage.setItem(
       STORAGE_KEY,
