@@ -44,6 +44,8 @@ export default function TabLayout() {
         tabBarActiveTintColor: theme.colors.tabActive,
         tabBarInactiveTintColor: theme.colors.textMuted,
         tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
+        // At large text sizes "Collection" was cut short. An iPhone never scales these.
+        tabBarAllowFontScaling: false,
       }}
     >
       <Tabs.Screen name="search" options={{ title: 'Search', tabBarIcon: tabIcon('search', 'search-outline') }} />

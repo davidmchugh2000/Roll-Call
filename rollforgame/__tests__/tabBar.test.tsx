@@ -61,6 +61,10 @@ describe('Tab bar', () => {
     expect(tabBarStyle.height).toBe(54 + THEMES.pop.shape.borderWidth + 48);
   });
 
+  it('does not let large text cut the labels short', async () => {
+    expect((await optionsOn('android', 24)).tabBarAllowFontScaling).toBe(false);
+  });
+
   it('keeps the navigator height on an iPhone', async () => {
     const { tabBarStyle } = await optionsOn('ios', 34);
     expect(tabBarStyle).not.toHaveProperty('height');
