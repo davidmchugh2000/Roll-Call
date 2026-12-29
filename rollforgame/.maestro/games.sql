@@ -1,0 +1,6 @@
+-- Three games "added by hand", in the form services/cache.ts saves them.
+INSERT OR REPLACE INTO catalystLocalStorage (key, value) VALUES ('@rfg/manualAdds', '{
+  "13":{"bggId":"13","title":"Catan","thumbnail":"","image":"","minPlayers":3,"maxPlayers":4,"minPlaytime":60,"maxPlaytime":120,"averageWeight":2.29,"complexityLabel":"Medium Light","playerPollData":[],"yearPublished":1995,"description":"","isExpansion":false,"expansionIds":[],"mechanisms":["Dice Rolling","Hand Management","Trading"],"enabled":true,"source":"own"},
+  "9209":{"bggId":"9209","title":"Ticket to Ride","thumbnail":"","image":"","minPlayers":2,"maxPlayers":5,"minPlaytime":30,"maxPlaytime":60,"averageWeight":1.82,"complexityLabel":"Medium Light","playerPollData":[],"yearPublished":2004,"description":"","isExpansion":false,"expansionIds":[],"mechanisms":["Hand Management","Set Collection"],"enabled":true,"source":"own"},
+  "224517":{"bggId":"224517","title":"Brass: Birmingham","thumbnail":"","image":"","minPlayers":2,"maxPlayers":4,"minPlaytime":60,"maxPlaytime":120,"averageWeight":3.86,"complexityLabel":"Medium Heavy","playerPollData":[],"yearPublished":2018,"description":"","isExpansion":false,"expansionIds":[],"mechanisms":["Hand Management","Income","Loans"],"enabled":true,"source":"own"}
+}');
