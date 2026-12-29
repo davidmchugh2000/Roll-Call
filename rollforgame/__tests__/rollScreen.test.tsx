@@ -160,6 +160,30 @@ describe('Roll screen', () => {
     expect(eight.props.accessibilityState.checked).toBe(true);
   });
 
+  it('offers to set Players to the number of people playing, only while Players is on Any', async () => {
+    const friend = (username: string) => ({ username, lastUpdated: null, fetchStatus: 'idle' as const, games: [] });
+    useFriendsStore.setState({ friends: [friend('bob'), friend('ann')] });
+    await render();
+    const hint = '3 playing. Only games for 3?';
+    expect(textOf(tree!)).not.toContain('playing. Only');
+    await act(() => pressable(tree!, (l) => l === 'bob').props.onPress());
+    await act(() => pressable(tree!, (l) => l === 'ann').props.onPress());
+    expect(useFilterStore.getState().playerCount).toBeNull();
+    expect(textOf(tree!)).toContain(hint);
+
+    await act(() => pressable(tree!, (l) => l === hint).props.onPress());
+    expect(useFilterStore.getState().playerCount).toBe(3);
+    expect(textOf(tree!)).not.toContain('playing. Only');
+
+    // One person playing: nothing to offer, whoever it is.
+    await act(() => useFilterStore.getState().setPlayerCount(null));
+    expect(textOf(tree!)).toContain(hint);
+    await act(async () => {
+      useFilterStore.setState({ meIsPlaying: false, playingFriends: ['bob'] });
+    });
+    expect(textOf(tree!)).not.toContain('playing. Only');
+  });
+
   it('suggests one owned expansion on the result card (I17)', async () => {
     jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
     useCollectionStore.setState({

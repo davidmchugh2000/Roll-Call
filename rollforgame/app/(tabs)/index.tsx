@@ -26,6 +26,7 @@ import {
   playerChipActive,
   playerChipLabel,
   playerChipSpoken,
+  playerCountForPeople,
   suggestExpansion,
 } from '@/services/rollFilter';
 import type { GameEntry, ComplexityLabel } from '@/types/bgg';
@@ -176,6 +177,9 @@ export default function RollScreen() {
   // The games a roll picks from (who's playing, minus removed friends, and
   // the filters); also drives the count on the Roll button.
   const { pool, hasAnyGames, who, playerGames } = useRollPool();
+  // Several people ticked while Players is on Any: offer to roll for that many.
+  const headcount = playerCountForPeople(who) ?? 1;
+  const offerHeadcount = playerCount === null && headcount > 1;
   // Roll style (Settings › Roll Settings): weights for the pick, none for Pure random.
   const myRatings = useMemo(() => ratingsOf(games), [games]);
   const weight = useMemo(
@@ -416,6 +420,20 @@ export default function RollScreen() {
               );
             })}
           </ScrollView>
+          {offerHeadcount && (
+            <TouchableOpacity
+              onPress={() => setPlayerCount(headcount)}
+              // Less above than below, so it doesn't cover the chips.
+              hitSlop={{ ...TEXT_LINK_HIT_SLOP, top: 8 }}
+              accessibilityRole="button"
+              accessibilityHint="Sets Players to this number"
+              style={{ alignSelf: 'flex-start', marginTop: -4, marginBottom: 12 }}
+            >
+              <Text style={{ color: c.link, fontSize: 13, fontWeight: '600' }}>
+                {`${headcount} playing. Only games for ${headcount}?`}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           {/* Complexity */}
           <Text className="text-textMuted text-xs font-semibold uppercase tracking-widest mb-1.5">
