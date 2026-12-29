@@ -57,7 +57,7 @@ const codenames = [
 ];
 
 describe('PlayerCountCard', () => {
-  it('draws vote bars: best dark and good light shades up, not recommended below the line', () => {
+  it('draws vote bars: best and good up, not recommended below the line', () => {
     const tree = render(<PlayerCountCard minPlayers={2} maxPlayers={7} poll={codenames} />);
     const text = textOf(tree);
     expect(text).toContain('Players · 2–7');
@@ -74,7 +74,7 @@ describe('PlayerCountCard', () => {
     expect(styleOf(tree, 'bar-best-4').backgroundColor).toBe(voteBarColors(THEMES.midnight).best);
     expect(styleOf(tree, 'bar-good-4').backgroundColor).toBe(voteBarColors(THEMES.midnight).good);
     expect(styleOf(tree, 'bar-good-4').borderWidth).toBeUndefined();
-    expect(styleOf(tree, 'bar-no-2').backgroundColor).toBe(THEMES.midnight.colors.danger);
+    expect(styleOf(tree, 'bar-no-2').backgroundColor).toBe(voteBarColors(THEMES.midnight).no);
     expect(styleOf(tree, 'bar-no-2').height).toBeGreaterThan(styleOf(tree, 'bar-no-4').height);
   });
 
@@ -134,7 +134,7 @@ describe('vote bar colors', () => {
   it.each(THEME_IDS)('%s: Best and Good are clearly different, and both stand out from the card', (id) => {
     const theme = THEMES[id];
     const { best, good } = voteBarColors(theme);
-    expect(contrast(best, good)).toBeGreaterThanOrEqual(1.6);
+    expect(contrast(best, good)).toBeGreaterThanOrEqual(THEMES[id].dark ? 1.6 : 4);
     // The card and its tinted best column.
     for (const bg of [theme.colors.surface, theme.colors.surfaceAlt]) {
       expect(Math.max(contrast(best, bg), contrast(good, bg))).toBeGreaterThanOrEqual(1.5);
@@ -148,6 +148,39 @@ describe('vote bar colors', () => {
     for (const bg of [theme.colors.surface, theme.colors.surfaceAlt]) {
       expect(Math.max(contrast(good, bg), goodEdge ? contrast(goodEdge, bg) : 0)).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  it.each(THEME_IDS)('%s: Best stands out most, and Not recommended is at least 3:1 against the card', (id) => {
+    const theme = THEMES[id];
+    const { best, good, no } = voteBarColors(theme);
+    for (const bg of [theme.colors.surface, theme.colors.surfaceAlt]) {
+      expect(contrast(best, bg)).toBeGreaterThan(1.4 * contrast(good, bg));
+      expect(contrast(best, bg)).toBeGreaterThan(1.4 * contrast(no, bg));
+      expect(contrast(no, bg)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  // Machado et al. 2009, severity 1, on linear RGB; the distance is CIE76 delta E.
+  const VISION: Record<string, number[][]> = {
+    normal: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    deuteranopia: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]],
+    protanopia: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+  };
+  const lab = (hex: string, m: number[][]) => {
+    const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const [r, g, b] = m.map((row) => Math.min(1, Math.max(0, row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2])));
+    const f = (v: number) => (v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116);
+    const [x, y, z] = [f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505), f(0.2126 * r + 0.7152 * g + 0.0722 * b), f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089)];
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  };
+  describe.each(Object.keys(VISION))('with %s vision', (vision) => {
+    it.each(THEME_IDS)('%s: Best, Good and Not recommended all look different', (id) => {
+      const { best, good, no } = voteBarColors(THEMES[id]);
+      for (const [a, b] of [[best, good], [best, no], [good, no]]) {
+        const [p, q] = [lab(a, VISION[vision]), lab(b, VISION[vision])];
+        expect(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])).toBeGreaterThanOrEqual(20);
+      }
+    });
   });
 
   it('draws the edge on the Good bar in a light theme only', () => {
