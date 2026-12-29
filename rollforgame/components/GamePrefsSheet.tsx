@@ -6,7 +6,7 @@ import type { ComplexityLabel, GamePref } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
 import { ChipDot } from '@/components/Chip';
-import { Heading, chipShape, primaryButtonShape } from '@/components/Themed';
+import { Heading, chipShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 
 const COMPLEXITY_LABELS: ComplexityLabel[] = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
 const COMPLEXITY_LABEL_WEIGHTS: Record<ComplexityLabel, number> = {
@@ -103,7 +103,7 @@ export function GamePrefsSheet({
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
-        <View className="flex-row items-center justify-between px-4 pt-4 pb-2">
+        <View className="flex-row items-center justify-between px-4 pt-4 pb-2" style={readableColumn}>
           <TouchableOpacity onPress={onClose} accessibilityRole="button" className="py-1 pr-3">
             <Text className="text-link text-base">Cancel</Text>
           </TouchableOpacity>
@@ -112,7 +112,7 @@ export function GamePrefsSheet({
           </Heading>
           <View style={{ width: 56 }} />
         </View>
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, ...readableColumn }}>
           <Text className="text-textMuted text-xs mb-5">
             Used when rolling instead of BGG's numbers for this game.
           </Text>

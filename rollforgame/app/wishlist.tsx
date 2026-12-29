@@ -27,7 +27,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { IconButton, TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
 import { WishlistFilterSheet } from '@/components/WishlistFilterSheet';
 import { UnpricedSheet } from '@/components/UnpricedSheet';
-import { Heading, controlShape } from '@/components/Themed';
+import { Heading, controlShape, readableColumn } from '@/components/Themed';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { DiceIcon } from '@/components/DiceIcon';
 
@@ -128,7 +128,7 @@ export default function WishlistScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background">
-      <View className="px-4 pt-4 pb-3">
+      <View className="px-4 pt-4 pb-3" style={readableColumn}>
         <TouchableOpacity
           onPress={back}
           accessibilityRole="button"
@@ -250,7 +250,7 @@ export default function WishlistScreen() {
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, flexGrow: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, flexGrow: 1, ...readableColumn }}
         refreshControl={
           username ? (
             <RefreshControl

@@ -33,7 +33,7 @@ import { useRollPool } from '@/hooks/useRollPool';
 import { RollResultCard } from '@/components/RollResultCard';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
-import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { Heading, cardShape, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { Chip } from '@/components/Chip';
 import { IconButton, TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
 import { TimeRangeSlider } from '@/components/TimeRangeSlider';
@@ -329,7 +329,7 @@ export default function RollScreen() {
         className="flex-1"
         keyboardShouldPersistTaps="handled"
       >
-        <View className="flex-1 px-4 pt-3 pb-4">
+        <View className="flex-1 px-4 pt-3 pb-4" style={readableColumn}>
           {/* Header */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Heading className="text-textPrimary text-2xl mb-0.5">Roll For Game</Heading>
@@ -503,7 +503,7 @@ export default function RollScreen() {
               >
                 <View style={{ flex: 1, backgroundColor: c.background }}>
                   {/* Header */}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: c.border }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: c.border, ...readableColumn }}>
                     <TouchableOpacity
                       onPress={() => { clearMechanismFilter(); setShowMechModal(false); }}
                       hitSlop={TEXT_LINK_HIT_SLOP}
@@ -519,7 +519,7 @@ export default function RollScreen() {
                   </View>
 
                   {/* Search */}
-                  <View style={{ padding: 12, borderBottomWidth: 1, borderBottomColor: c.border }}>
+                  <View style={{ padding: 12, borderBottomWidth: 1, borderBottomColor: c.border, ...readableColumn }}>
                     <TextInput
                       value={mechSearch}
                       onChangeText={setMechSearch}
@@ -539,6 +539,7 @@ export default function RollScreen() {
                     data={allMechanisms.filter((m) => m.toLowerCase().includes(mechSearch.toLowerCase()))}
                     keyExtractor={(item) => item}
                     keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={readableColumn}
                     renderItem={({ item }) => {
                       const active = mechanismFilter.includes(item);
                       return (

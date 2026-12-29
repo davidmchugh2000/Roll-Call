@@ -22,7 +22,7 @@ import {
   type WishlistSort,
 } from '@/services/wishlistView';
 import { Chip } from '@/components/Chip';
-import { Heading, primaryButtonShape } from '@/components/Themed';
+import { Heading, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { TimeRangeSlider } from '@/components/TimeRangeSlider';
 import { Toggle } from '@/components/Toggle';
 import { complexityColor } from '@/theme/themes';
@@ -80,7 +80,7 @@ export function WishlistFilterSheet({
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
-        <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 20 }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 20, ...readableColumn }}>
           <Heading style={{ color: c.textPrimary, fontSize: 20, flex: 1 }} accessibilityRole="header">
             Sort and filter
           </Heading>
@@ -102,7 +102,7 @@ export function WishlistFilterSheet({
           </TouchableOpacity>
         </View>
 
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16, ...readableColumn }}>
           <Group title="Sort by">
             {WISHLIST_SORTS.map(({ key, label }) => (
               <Chip
@@ -188,7 +188,7 @@ export function WishlistFilterSheet({
           )}
         </ScrollView>
 
-        <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
+        <View style={{ paddingHorizontal: 16, paddingVertical: 12, ...readableColumn }}>
           <TouchableOpacity
             onPress={onClose}
             accessibilityRole="button"

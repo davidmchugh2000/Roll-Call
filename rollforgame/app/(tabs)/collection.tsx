@@ -28,7 +28,7 @@ import { usePlaysStore } from '@/stores/playsStore';
 import type { GameEntry, GamePref, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { EmptyState } from '@/components/EmptyState';
-import { Heading, controlShape, primaryButtonShape } from '@/components/Themed';
+import { Heading, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { Chip } from '@/components/Chip';
 import { IconButton } from '@/components/IconButton';
 import { Toggle } from '@/components/Toggle';
@@ -137,7 +137,7 @@ export default function CollectionScreen() {
   return (
     <SafeAreaView className="flex-1 bg-background">
       {/* Header */}
-      <View className="px-4 pt-6 pb-3">
+      <View className="px-4 pt-6 pb-3" style={readableColumn}>
         <View className="flex-row items-center justify-between mb-1">
           <Heading className="text-textPrimary text-2xl">Collection</Heading>
           <View className="flex-row items-center" style={{ gap: 12 }}>
@@ -223,7 +223,7 @@ export default function CollectionScreen() {
         keyExtractor={(item) => item.base.bggId}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, ...readableColumn }}
         refreshControl={
           bggUsername ? (
             <RefreshControl
@@ -373,7 +373,7 @@ function AddCustomGameModal({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={{ flex: 1 }}
         >
-          <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={{ paddingBottom: 40, ...readableColumn }} keyboardShouldPersistTaps="handled">
             <View className="px-4 pt-4 pb-3 flex-row items-center justify-between">
               <Text className="text-textPrimary text-xl font-bold">Add custom game</Text>
               <TouchableOpacity onPress={handleClose} hitSlop={12} accessibilityRole="button">

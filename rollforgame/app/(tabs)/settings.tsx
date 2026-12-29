@@ -24,7 +24,7 @@ import { Chip } from '@/components/Chip';
 import { StepSlider } from '@/components/StepSlider';
 import { ROLL_STYLES } from '@/services/rollStyle';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { Heading, cardShape, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { PRIVACY_POLICY_URL } from '@/services/links';
 import { DELETE_ALL_MESSAGE, deleteAllMyData } from '@/stores/deleteAllData';
 import { DiceIcon } from '@/components/DiceIcon';
@@ -116,7 +116,7 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-background">
-      <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 40, ...readableColumn }}>
         <View className="px-4 pt-6">
           <Heading className="text-textPrimary text-2xl mb-6">Settings</Heading>
 

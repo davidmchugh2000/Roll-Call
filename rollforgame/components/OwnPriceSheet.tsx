@@ -4,7 +4,7 @@ import { ownPriceIn, ownPriceOf, ownPriceText, parsePriceInput, priceInputText }
 import { deviceLocale, deviceRegion } from '@/services/prices';
 import { useOwnPricesStore } from '@/stores/ownPricesStore';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { Heading, cardShape, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 
 const SYMBOLS: Record<string, string> = { USD: '$', GBP: '£', EUR: '€', DKK: 'kr', SEK: 'kr' };
 
@@ -66,7 +66,7 @@ export function OwnPriceSheet({
         style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}
       >
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20 }}>
-          <View style={{ backgroundColor: c.surface, ...cardShape(theme), borderColor: c.border, padding: 16 }} accessibilityViewIsModal>
+          <View style={{ backgroundColor: c.surface, ...cardShape(theme), borderColor: c.border, padding: 16, ...readableColumn }} accessibilityViewIsModal>
             <Heading style={{ color: c.textPrimary, fontSize: 16, fontWeight: '700', marginBottom: 12 }} numberOfLines={2} accessibilityRole="header">
               {title}
             </Heading>
