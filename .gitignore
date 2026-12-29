@@ -17,6 +17,9 @@ android/app/build/
 # ios/
 # android/
 
+# Old iOS projects kept by rollforgame/scripts/testflight.sh --generate-ios
+/ios-copies/
+
 # Environment & secrets
 .env
 .env.*
