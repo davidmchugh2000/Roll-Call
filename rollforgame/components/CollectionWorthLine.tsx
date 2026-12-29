@@ -13,9 +13,10 @@ export const BOARDGAMEPRICES_URL = 'https://boardgameprices.com';
 /**
  * One quiet line under the Collection header: "Worth about $1,234 · 212 of
  * 240 priced", or "Pricing your collection… 40/240" while it works. Tap for
- * a short note (which says how many prices are the user's own) on where the number comes from, with the link back to
- * BoardGamePrices.com. Renders nothing while the setting is off; the screen
- * only mounts it when it is on, and the hook does no work otherwise.
+ * a short note (which says how many prices are the user's own) on where the
+ * number comes from, with the link back to BoardGamePrices.com. Tap the line
+ * or the note to close it. Renders nothing while the setting is off; the
+ * screen only mounts it when it is on, and the hook does no work otherwise.
  */
 export function CollectionWorthLine() {
   const state = useCollectionWorth();
@@ -69,7 +70,14 @@ export function CollectionWorthLine() {
         <Text className="text-textMuted text-xs">{text}</Text>
       </TouchableOpacity>
       {open && (
-        <Text className="text-textMuted text-xs mt-1">
+        // Tapping the note closes it too: it is a much bigger target than the
+        // line above. The links inside it still take their own taps.
+        <Text
+          className="text-textMuted text-xs pt-1"
+          onPress={() => setOpen(false)}
+          suppressHighlighting
+          accessibilityHint="Hides how this is worked out"
+        >
           An estimate: today's cheapest offer for each game you own, from BoardGamePrices.com, in your region's currency and
           with your Deals settings. Games with no offer are left out, and stores may charge differently at checkout.{' '}
           {worth.ownPricedCount > 0 &&
