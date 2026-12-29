@@ -6,6 +6,8 @@ import {
   fetchThingDetails,
   mergeCollectionWithDetails,
   hasAllDetails,
+  collectionErrorText,
+  isUnknownUserError,
 } from '@/services/bggApi';
 import {
   saveCollection,
@@ -74,12 +76,21 @@ type CollectionStore = {
   unsavedChoices: ChoiceEdit[];
   fetchStatus: 'idle' | 'loading' | 'success' | 'error' | 'queued';
   errorMessage: string | null;
+  /** The last sync failed because BGG has no such username. */
+  noSuchUser: boolean;
+  /** The username just left with "Change username", offered for editing ('' when none). */
+  leftUsername: string;
   lastUpdated: number | null;
   /** Set while a sync runs; null otherwise. */
   syncProgress: SyncProgress | null;
 
   loadFromCache: (username: string) => Promise<void>;
   syncCollection: (username: string, force?: boolean) => Promise<void>;
+  /**
+   * Drops the syncs running now: they save and show nothing more, and any
+   * error goes. Pass the username when it is being changed.
+   */
+  dropSyncs: (leftUsername?: string) => void;
   toggleGame: (bggId: string) => Promise<void>;
   addGame: (game: GameEntry) => Promise<void>;
   /** Fills in the BGG facts of a game added by hand; its switch and rating stay. */
@@ -113,6 +124,10 @@ let syncGeneration = 0;
 let handover: Promise<void> = Promise.resolve();
 /** The username whose hand-added and removed games are on screen ('' when none is set). */
 const scopeOf = (activeUser: string | null) => normalizeUsername(activeUser);
+/** How long the first sync keeps trying when BGG can't be reached; someone is waiting for it. */
+const FIRST_SYNC_GIVE_UP_MS = 12000;
+// Bumped by dropSyncs: a sync started before that is stale.
+let dropCount = 0;
 
 const copiesOf = (games: GameEntry[], ids: string[]): Record<string, GameEntry> => {
   const wanted = new Set(ids);
@@ -120,17 +135,17 @@ const copiesOf = (games: GameEntry[], ids: string[]): Record<string, GameEntry> 
 };
 
 export const useCollectionStore = create<CollectionStore>((set, get) => {
-  async function runSync(username: string, force: boolean, epoch: number = dataEpoch()): Promise<void> {
-    // After "Delete all my data" this sync is stale: it neither saves nor
-    // shows anything (see services/dataEpoch.ts).
-    const current = () => isCurrentEpoch(epoch);
+  async function runSync(username: string, force: boolean, epoch: number, drops: number): Promise<void> {
+    // After "Delete all my data" (see services/dataEpoch.ts) or dropSyncs
+    // this sync is stale: it neither saves nor shows anything.
+    const current = () => isCurrentEpoch(epoch) && drops === dropCount;
     const setIfCurrent = (partial: Partial<CollectionStore>) => {
       if (current()) set(partial);
     };
     const stale = force || (await isCollectionStale(username));
     if (!stale || !current()) return;
 
-    setIfCurrent({ fetchStatus: 'loading', errorMessage: null, syncProgress: { step: 'collection' } });
+    setIfCurrent({ fetchStatus: 'loading', errorMessage: null, noSuchUser: false, syncProgress: { step: 'collection' } });
     const onQueued = () => setIfCurrent({ syncProgress: { step: 'queued' } });
 
     try {
@@ -139,9 +154,14 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const onScreen = get().activeUser === username ? get().games : [];
       const existingMap = new Map([...saved, ...onScreen].map((g) => [g.bggId, g]));
 
+      const options = {
+        onQueued,
+        isCancelled: () => !current(),
+        ...(saved.length === 0 && { giveUpAfterMs: FIRST_SYNC_GIVE_UP_MS }),
+      };
       const [baseItems, expansionItems] = await Promise.all([
-        fetchCollection(username, { onQueued }),
-        fetchExpansions(username, { onQueued }),
+        fetchCollection(username, options),
+        fetchExpansions(username, options),
       ]);
 
       // Never replace a good collection with an empty or partial one. Base
@@ -197,8 +217,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       if (storageError) set({ games, activeUser: username, fetchStatus: 'error', errorMessage: storageError });
       else set({ games, activeUser: username, fetchStatus: 'success', lastUpdated: Date.now() });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unknown error';
-      setIfCurrent({ fetchStatus: 'error', errorMessage: message });
+      setIfCurrent({ fetchStatus: 'error', errorMessage: collectionErrorText(err, username), noSuchUser: isUnknownUserError(err) });
     } finally {
       setIfCurrent({ syncProgress: null });
     }
@@ -296,6 +315,8 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
     unsavedChoices: [],
     fetchStatus: 'idle',
     errorMessage: null,
+    noSuchUser: false,
+    leftUsername: '',
     lastUpdated: null,
     syncProgress: null,
 
@@ -349,15 +370,22 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       // The epoch is taken now, so a forced sync still waiting for a plain one
       // is dropped too if everything is deleted meanwhile.
       const epoch = dataEpoch();
+      const drops = dropCount;
       const run = running
-        ? running.promise.catch(() => {}).then(() => runSync(username, true, epoch))
-        : runSync(username, force, epoch);
+        ? running.promise.catch(() => {}).then(() => runSync(username, true, epoch, drops))
+        : runSync(username, force, epoch, drops);
       const entry = { promise: run, force, epoch };
       entry.promise = run.finally(() => {
         if (inFlight.get(username) === entry) inFlight.delete(username);
       });
       inFlight.set(username, entry);
       return entry.promise;
+    },
+
+    dropSyncs: (leftUsername = '') => {
+      dropCount++;
+      inFlight.clear();
+      set({ fetchStatus: 'idle', errorMessage: null, noSuchUser: false, syncProgress: null, leftUsername });
     },
 
     toggleGame: async (bggId) => {
