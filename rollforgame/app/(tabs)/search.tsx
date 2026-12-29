@@ -23,6 +23,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { useRecentSearchesStore } from '@/stores/recentSearchesStore';
 import { ownersIndex, ownershipBadge } from '@/services/recentSearches';
+import { useWishlistIds } from '@/hooks/useWishlistIds';
 
 const DEBOUNCE_MS = 120;
 const MAX_QUERY_LENGTH = 100;
@@ -61,6 +62,7 @@ export default function SearchScreen() {
   const ownedIds = useMemo(() => new Set(games.map((g) => g.bggId)), [games]);
   const owners = useMemo(() => ownersIndex(friends), [friends]);
   const badgeFor = (id: string) => ownershipBadge(id, ownedIds, owners);
+  const wishlistIds = useWishlistIds();
 
   useEffect(() => {
     void loadRecent();
@@ -180,6 +182,7 @@ export default function SearchScreen() {
             year={item.year}
             rank={item.rank}
             badge={badgeFor(item.id)}
+            wishlisted={wishlistIds.has(item.id)}
             onPress={() => openGame(item.id, item.name, item.year)}
           />
         )}
@@ -238,6 +241,7 @@ export default function SearchScreen() {
                     name={r.name}
                     year={parseInt(r.year, 10) || 0}
                     badge={badgeFor(r.id)}
+                    wishlisted={wishlistIds.has(r.id)}
                     onPress={() => openGame(r.id, r.name, r.year)}
                   />
                 ))}

@@ -1,7 +1,8 @@
 /**
  * The user's BGG wishlist, shown on its own screen (app/wishlist.tsx), opened
  * from a gift button on the Collection tab while the Settings toggle
- * `showWishlist` is on (off by default, to keep the tab quiet).
+ * `showWishlist` is on (off by default, to keep the tab quiet). The toggle also
+ * tags those games in Search (hooks/useWishlistIds.ts).
  *
  * Read only: the wishlist is kept on BGG, and this shows it. One BGG request
  * (/collection?wishlist=1) per user, cached on the device for 12 h in the
@@ -134,6 +135,13 @@ export type WishlistDeps = { fetchRows: (username: string) => Promise<BGGCollect
 /** A list saved before it held players, time, rating and rank; worth fetching again (useWishlist does). */
 export const lacksStats = (items: readonly WishlistItem[]) => items.some((it) => it.minPlayers === undefined);
 
+const cacheKey = (username: string) => encodeURIComponent(normalizeUsername(username));
+
+/** The copy saved on this device, however old; null when there is none. Never asks BGG. */
+export async function savedWishlist(username: string): Promise<WishlistItem[] | null> {
+  return (await wishlistCache.get(cacheKey(username)))?.value ?? null;
+}
+
 /**
  * The wishlist for `username`: cached while fresh, else from BGG. `force`
  * (pull to refresh) always asks BGG; if BGG fails, the saved copy comes back
@@ -144,6 +152,5 @@ export function getWishlist(
   { force = false }: { force?: boolean } = {},
   deps: WishlistDeps = { fetchRows: fetchWishlistItems }
 ): Promise<Fetched<WishlistItem[]>> {
-  const key = encodeURIComponent(normalizeUsername(username));
-  return cachedFetch(wishlistCache, key, async () => toWishlistItems(await deps.fetchRows(username)), { force });
+  return cachedFetch(wishlistCache, cacheKey(username), async () => toWishlistItems(await deps.fetchRows(username)), { force });
 }

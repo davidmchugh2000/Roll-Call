@@ -1,6 +1,6 @@
 import React from 'react';
 import SearchScreen from '@/app/(tabs)/search';
-import { searchGames } from '@/services/bggApi';
+import { fetchWishlistItems, searchGames } from '@/services/bggApi';
 import * as search from '@/services/search';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCollectionStore } from '@/stores/collectionStore';
@@ -8,18 +8,42 @@ import { useFriendsStore } from '@/stores/friendsStore';
 import { RECENT_SEARCHES_KEY } from '@/services/recentSearches';
 import { useRecentSearchesStore } from '@/stores/recentSearchesStore';
 import { deleteAllMyData } from '@/stores/deleteAllData';
+import { useSettingsStore } from '@/stores/settingsStore';
+import type { BGGCollectionItem } from '@/types/bgg';
+import { RETRY_AFTER_MS } from '@/hooks/useWishlistIds';
 import { game } from './helpers/fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+// Focus effects run on mount; refocus() runs them again, as coming back to the tab does.
+const mockFocused = new Set<() => void>();
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush }),
+  useFocusEffect: (effect: () => void | (() => void)) => {
+    const { useEffect } = require('react');
+    useEffect(() => {
+      let cleanup = effect();
+      const again = () => {
+        cleanup?.();
+        cleanup = effect();
+      };
+      mockFocused.add(again);
+      return () => {
+        mockFocused.delete(again);
+        cleanup?.();
+      };
+    }, [effect]);
+  },
+}));
+const refocus = () => mockFocused.forEach((again) => again());
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
   SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
-jest.mock('@/services/bggApi', () => ({ searchGames: jest.fn() }));
+jest.mock('@/services/bggApi', () => ({ searchGames: jest.fn(), fetchWishlistItems: jest.fn() }));
+const fetchWishlist = fetchWishlistItems as jest.MockedFunction<typeof fetchWishlistItems>;
 const searchOnline = searchGames as jest.MockedFunction<typeof searchGames>;
 
 // react-test-renderer comes with jest-expo and has no bundled types.
@@ -53,11 +77,16 @@ function pressByText(tree: ReactTestRenderer, label: string) {
   hits[hits.length - 1].props.onPress();
 }
 
+// Unmounted after each test, so earlier screens don't react to later sign-ins.
+const mounted: ReactTestRenderer[] = [];
+const unmountAll = () => act(async () => mounted.splice(0).forEach((t) => t.unmount()));
+
 async function render(): Promise<ReactTestRenderer> {
   let tree!: ReactTestRenderer;
   await act(async () => {
     tree = create(<SearchScreen />);
   });
+  mounted.push(tree);
   // Let the saved recent searches load inside act.
   await act(async () => {
     for (let i = 0; i < 5; i++) await new Promise((r) => process.nextTick(r));
@@ -78,7 +107,10 @@ describe('Search tab states', () => {
     jest.useFakeTimers({ doNotFake: ['nextTick'] });
     searchOnline.mockReset();
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(async () => {
+    await unmountAll();
+    jest.useRealTimers();
+  });
 
   it('shows a hint before anything is typed', async () => {
     expect(textOf(await render())).toContain('Start typing a game name');
@@ -204,7 +236,10 @@ describe('Search badges and recent searches', () => {
     await act(async () => { useFriendsStore.setState({ friends: [] }); });
     await act(async () => { useRecentSearchesStore.setState(useRecentSearchesStore.getInitialState(), true); });
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(async () => {
+    await unmountAll();
+    jest.useRealTimers();
+  });
 
   const rowText = (tree: ReactTestRenderer, name: string) => {
     const text = (n: ReactTestInstance | string): string => (typeof n === 'string' ? n : n.children.map(text).join(''));
@@ -283,5 +318,166 @@ describe('Search badges and recent searches', () => {
     expect(textOf(tree)).not.toContain('Recent searches');
     expect(textOf(tree)).toContain('Start typing a game name');
     expect(await AsyncStorage.getItem(RECENT_SEARCHES_KEY)).toBeNull();
+  });
+});
+
+describe('Search wishlist tags', () => {
+  const row = (objectid: string, name: string) => ({ objectid, name, wishlist: true }) as unknown as BGGCollectionItem;
+  const wishlistRows = (...ids: string[]) => ids.map((id) => row(id, `Game ${id}`));
+  const save = (username: string, ids: string[], savedAt = Date.now()) =>
+    AsyncStorage.setItem(
+      `@rfg/cache/wishlist/${username}`,
+      JSON.stringify({ savedAt, value: ids.map((bggId) => ({ bggId, title: 'x', year: 0, thumbnail: '', priority: 3 })) })
+    );
+  const settle = () =>
+    act(async () => {
+      for (let i = 0; i < 20; i++) await new Promise((r) => process.nextTick(r));
+    });
+  const signIn = (bggUsername: string, showWishlist = true) =>
+    act(async () => { useSettingsStore.setState({ bggUsername, showWishlist }); });
+  const tagged = (tree: ReactTestRenderer, name: string) => {
+    const text = (n: ReactTestInstance | string): string => (typeof n === 'string' ? n : n.children.map(text).join(''));
+    const rows = tree.root.findAll((n) => typeof n.props.onPress === 'function' && text(n).startsWith(name));
+    if (!rows.length) throw new Error(`No row "${name}"`);
+    return text(rows[0]).includes('Wishlist');
+  };
+  async function open(query = 'catan') {
+    const tree = await render();
+    await type(tree, query);
+    await settle();
+    return tree;
+  }
+
+  beforeEach(async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick'] });
+    await AsyncStorage.clear();
+    searchOnline.mockReset();
+    fetchWishlist.mockReset();
+    fetchWishlist.mockResolvedValue(wishlistRows('13'));
+    await act(async () => { useCollectionStore.setState({ games: [] }); });
+    await act(async () => { useFriendsStore.setState({ friends: [] }); });
+    await signIn('me');
+  });
+  afterEach(async () => {
+    await unmountAll();
+    await signIn('', false);
+    jest.useRealTimers();
+  });
+
+  it('tags wishlisted games among local and online results, and no others', async () => {
+    fetchWishlist.mockResolvedValue(wishlistRows('13', '900001'));
+    searchOnline.mockResolvedValue([
+      { id: '900001', name: 'Catan Wished', year: '2021' },
+      { id: '900002', name: 'Catan Other', year: '2021' },
+    ]);
+    const tree = await open();
+    expect(tagged(tree, 'Catan1995')).toBe(true);
+    expect(textOf(tree).match(/Wishlist/g)).toHaveLength(1);
+    await act(async () => pressByText(tree, 'Search all of BGG'));
+    expect(tagged(tree, 'Catan Wished')).toBe(true);
+    expect(tagged(tree, 'Catan Other')).toBe(false);
+  });
+
+  it('shows the tag beside the ownership badge', async () => {
+    await act(async () => { useCollectionStore.setState({ games: [game('13', { title: 'Catan' })] }); });
+    const tree = await open();
+    expect(textOf(tree)).toMatch(/Owned[^A-Za-z]*Wishlist/);
+  });
+
+  it('neither tags nor asks BGG while Show wishlist is off', async () => {
+    await save('me', ['13']);
+    await signIn('me', false);
+    expect(tagged(await open(), 'Catan1995')).toBe(false);
+    expect(fetchWishlist).not.toHaveBeenCalled();
+  });
+
+  it('neither tags nor asks BGG without a username', async () => {
+    await signIn('');
+    expect(tagged(await open(), 'Catan1995')).toBe(false);
+    expect(fetchWishlist).not.toHaveBeenCalled();
+  });
+
+  it('still searches when the wishlist cannot be loaded', async () => {
+    fetchWishlist.mockRejectedValue(new Error('offline'));
+    const tree = await open();
+    expect(fetchWishlist).toHaveBeenCalled();
+    expect(tagged(tree, 'Catan1995')).toBe(false);
+  });
+
+  it('shows an old saved copy when BGG fails', async () => {
+    await save('me', ['13'], 0);
+    fetchWishlist.mockRejectedValue(new Error('offline'));
+    const tree = await open();
+    expect(fetchWishlist).toHaveBeenCalled();
+    expect(tagged(tree, 'Catan1995')).toBe(true);
+  });
+
+  it('picks up an updated saved copy on coming back to the tab', async () => {
+    const tree = await open();
+    expect(tagged(tree, 'Catan1995')).toBe(true);
+    await save('me', []);
+    await act(async () => refocus());
+    await settle();
+    expect(tagged(tree, 'Catan1995')).toBe(false);
+  });
+
+  it('asks BGG once however often the tab is reopened while it answers', async () => {
+    let answer: (v: BGGCollectionItem[]) => void = () => undefined;
+    fetchWishlist.mockReturnValue(new Promise((r) => (answer = r)));
+    const tree = await open();
+    for (let i = 0; i < 4; i++) {
+      await act(async () => refocus());
+      await settle();
+    }
+    expect(fetchWishlist).toHaveBeenCalledTimes(1);
+    await act(async () => answer(wishlistRows('13')));
+    await settle();
+    expect(tagged(tree, 'Catan1995')).toBe(true);
+  });
+
+  it('leaves BGG alone for a while after a failure, then asks again', async () => {
+    fetchWishlist.mockRejectedValue(new Error('offline'));
+    const tree = await open();
+    await act(async () => refocus());
+    await settle();
+    expect(fetchWishlist).toHaveBeenCalledTimes(1);
+    fetchWishlist.mockResolvedValue(wishlistRows('13'));
+    await act(async () => { jest.advanceTimersByTime(RETRY_AFTER_MS); });
+    await act(async () => refocus());
+    await settle();
+    expect(fetchWishlist).toHaveBeenCalledTimes(2);
+    expect(tagged(tree, 'Catan1995')).toBe(true);
+  });
+
+  it('says the tag in the row label, without the icon', async () => {
+    const tree = await open();
+    const labels = tree.root.findAll((n) => typeof n.props.onPress === 'function').map((n) => String(n.props.accessibilityLabel));
+    expect(labels.find((l) => l.startsWith('Catan, 1995'))).toMatch(/^Catan, 1995, Wishlist, Rank \d+$/);
+  });
+
+  it("drops the previous user's tags when the username changes", async () => {
+    const tree = await open();
+    expect(tagged(tree, 'Catan1995')).toBe(true);
+    fetchWishlist.mockReturnValue(new Promise(() => undefined));
+    await signIn('someone');
+    expect(tagged(tree, 'Catan1995')).toBe(false);
+  });
+
+  it('Delete all my data clears the tags, and a late answer is dropped', async () => {
+    await save('me', ['13'], 0);
+    let answer: (v: BGGCollectionItem[]) => void = () => undefined;
+    fetchWishlist.mockReturnValue(new Promise((r) => (answer = r)));
+    const tree = await open();
+    expect(tagged(tree, 'Catan1995')).toBe(true);
+    await act(async () => {
+      await deleteAllMyData();
+    });
+    // Even with the setting back on, nothing from before the delete shows.
+    await act(async () => answer(wishlistRows('13')));
+    await settle();
+    fetchWishlist.mockReturnValue(new Promise(() => undefined));
+    await signIn('me');
+    await settle();
+    expect(textOf(tree)).not.toContain('Wishlist');
   });
 });

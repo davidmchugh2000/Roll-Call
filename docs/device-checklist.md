@@ -22,6 +22,12 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] Sorting by Complexity or picking a complexity loads it from BGG within a few seconds the first time, and at once after that
 - [ ] The sort is kept after restarting the app; filters and search are not
 
+## Wishlist tag in Search
+- [ ] With Settings > Show wishlist on, searching a game on your BGG wishlist shows a gift and "Wishlist" on its row, also in "Search all of BGG" results; other rows look as before
+- [ ] An owned game that is also wishlisted shows both on one line; a long friend name is cut short, not the tag
+- [ ] The tag is readable in every theme, and VoiceOver reads "Wishlist" with the row without reading the icon
+- [ ] With the setting off, no tags show
+
 ## Dice icon
 - [ ] The die on the Roll tab, the Roll button, the tumble while rolling, first-run setup and games with no picture is a drawn die in the theme's colors, never a "?" box (some iOS simulators cannot draw emoji)
 - [ ] Roll 3 and vote, "Pass the phone" shows a phone icon
