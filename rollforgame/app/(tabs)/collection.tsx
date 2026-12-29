@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { formatPrefTime } from '@/components/GamePrefsSheet';
 import {
   View,
@@ -26,6 +26,7 @@ import { thumbUri } from '@/services/expansionThumbs';
 import { buildGameIndex, searchGames, sortTitle } from '@/services/search';
 import { byNotPlayedLately, daysAgoText, daysBetween, type PlayLog } from '@/services/plays';
 import { effectiveWeight } from '@/services/rollFilter';
+import { subscribeDataEpoch } from '@/services/dataEpoch';
 import { usePlaysStore } from '@/stores/playsStore';
 import type { GameEntry, GamePref, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
@@ -74,6 +75,17 @@ export default function CollectionScreen() {
   const notRecommendedThreshold = useSettingsStore((s) => s.notRecommendedThreshold);
   const filterCount = collectionFilterCount(filters);
   const [showAddModal, setShowAddModal] = useState(false);
+
+  // Another collection, or "Delete all my data": nothing of the last one stays hidden behind its filters.
+  useEffect(() => {
+    const startOver = () => {
+      setSearch('');
+      setFilters(NO_COLLECTION_FILTERS);
+      setFiltersOpen(false);
+    };
+    startOver();
+    return subscribeDataEpoch(startOver);
+  }, [bggUsername]);
 
   const searchIndex = useMemo(() => buildGameIndex(games), [games]);
 

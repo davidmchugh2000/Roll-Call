@@ -5,6 +5,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { usePlaysStore } from '@/stores/playsStore';
 import { addPlay } from '@/services/plays';
+import { startNewDataEpoch } from '@/services/dataEpoch';
 import { game } from './helpers/fixtures';
 
 jest.mock('@miblanchard/react-native-slider', () => ({ Slider: () => null }));
@@ -295,6 +296,20 @@ describe('Collection screen', () => {
     await press('Clear all');
     expect(textOf(tree!)).toContain('Azul');
     expect(textOf(tree!)).toContain('Enable all');
+  });
+
+  it.each([
+    ['another username', () => useSettingsStore.setState({ bggUsername: 'someone-else' })],
+    ['"Delete all my data"', () => startNewDataEpoch()],
+  ])('starts without search and filters after %s', async (_, change) => {
+    await openSheet();
+    await press('Heavy complexity');
+    await press('Close');
+    await type('azul');
+    expect(textOf(tree!)).toContain('No games match your search and filters.');
+    await act(async () => change());
+    expect(textOf(tree!)).toContain('games active');
+    expect(textOf(tree!)).toContain('Wingspan');
   });
 
   it('offers to clear the filters when nothing matches', async () => {
