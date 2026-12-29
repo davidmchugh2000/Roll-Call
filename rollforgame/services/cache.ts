@@ -496,12 +496,19 @@ export async function isFriendCollectionStale(username: string): Promise<boolean
  * still loading) keep their saved state (H1).
  */
 export async function saveEnabledStates(states: Record<string, boolean>): Promise<void> {
-  const saved = await loadEnabledStates();
-  await AsyncStorage.setItem(KEYS.enabledStates, JSON.stringify({ ...saved, ...states }));
+  const saved = await readEnabledStates();
+  if (!saved.complete) throw new Error('the saved on/off switches could not be read, so they were not written over');
+  await AsyncStorage.setItem(KEYS.enabledStates, JSON.stringify({ ...saved.states, ...states }));
 }
 
 export async function loadEnabledStates(): Promise<Record<string, boolean>> {
-  return (await readSaved<Record<string, boolean>>(KEYS.enabledStates, isPlainObject)) ?? {};
+  return (await readEnabledStates()).states;
+}
+
+/** Loads the on/off switches; `complete` is false when the read failed: don't write over them then. */
+export async function readEnabledStates(): Promise<{ states: Record<string, boolean>; complete: boolean }> {
+  const { value, ok } = await readChecked<Record<string, boolean>>(KEYS.enabledStates, isPlainObject);
+  return { states: value ?? {}, complete: ok };
 }
 
 export async function saveGamePrefs(prefs: Record<string, GamePref>): Promise<void> {
@@ -714,8 +721,14 @@ export async function saveRemovedFriendGames(removed: RemovedFriendGames): Promi
 }
 
 export async function loadRemovedFriendGames(): Promise<RemovedFriendGames> {
-  const saved = (await readSaved<RemovedFriendGames>(KEYS.removedFriendGames, isPlainObject)) ?? {};
+  return (await readRemovedFriendGames()).removed;
+}
+
+/** As loadRemovedFriendGames; `complete` is false when the read failed: don't write over the list then. */
+export async function readRemovedFriendGames(): Promise<{ removed: RemovedFriendGames; complete: boolean }> {
+  const { value, ok } = await readChecked<RemovedFriendGames>(KEYS.removedFriendGames, isPlainObject);
   // Keep only per-friend lists, so one bad entry can't break Settings.
-  return Object.fromEntries(Object.entries(saved).filter(([, games]) => Array.isArray(games)));
+  const removed = Object.fromEntries(Object.entries(value ?? {}).filter(([, games]) => Array.isArray(games)));
+  return { removed, complete: ok };
 }
 
