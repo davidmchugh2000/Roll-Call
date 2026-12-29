@@ -134,7 +134,7 @@ describe('vote bar colors', () => {
   it.each(THEME_IDS)('%s: Best and Good are clearly different, and both stand out from the card', (id) => {
     const theme = THEMES[id];
     const { best, good } = voteBarColors(theme);
-    expect(contrast(best, good)).toBeGreaterThanOrEqual(1.6);
+    expect(contrast(best, good)).toBeGreaterThanOrEqual(THEMES[id].dark ? 1.6 : 4);
     // The card and its tinted best column.
     for (const bg of [theme.colors.surface, theme.colors.surfaceAlt]) {
       expect(Math.max(contrast(best, bg), contrast(good, bg))).toBeGreaterThanOrEqual(1.5);

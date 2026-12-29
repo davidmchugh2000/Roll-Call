@@ -378,8 +378,8 @@ export function mixHex(color: string, toward: string, t: number): string {
  * color, and Not recommended is the theme's red. The three also stay apart for
  * red-green color blindness: dark themes deepen the red so it is well below
  * Best, and Meeple Pop uses its blue, because its orange looks like its red.
- * On a light card the light shade is faint, so there Good gets a thin
- * Best-colored edge (`goodEdge`), which keeps it at 3:1 or more.
+ * On a light card Good is a pale shade, well apart from Best (4:1 or more),
+ * with a thin Best-colored edge (`goodEdge`) so it still shows on the card.
  */
 export function voteBarColors(theme: Theme): { best: string; good: string; goodEdge?: string; no: string } {
   const { primary, accent, danger } = theme.colors;
@@ -387,6 +387,6 @@ export function voteBarColors(theme: Theme): { best: string; good: string; goodE
     return { best: mixHex(primary, '#FFFFFF', 0.35), good: mixHex(primary, '#000000', 0.2), no: mixHex(danger, '#000000', 0.25) };
   }
   const base = theme.id === 'pop' ? accent : primary;
-  const best = mixHex(base, '#000000', 0.22);
-  return { best, good: mixHex(base, '#FFFFFF', 0.35), goodEdge: best, no: danger };
+  const best = mixHex(base, '#000000', 0.3);
+  return { best, good: mixHex(base, '#FFFFFF', 0.6), goodEdge: best, no: danger };
 }
