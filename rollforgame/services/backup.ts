@@ -14,7 +14,7 @@ import { complexityLabel } from './xmlParser';
  * writing the phone's storage is in stores/backup.ts.
  *
  * Not in the file: anything the app can download again (your BGG collection,
- * friends' collections, prices, caches), and the BGG token.
+ * the plays logged on BGG, friends' collections, prices, caches), and the BGG token.
  *
  * A file is untrusted: only known fields with the right types are taken from
  * it, and it never names a storage key.

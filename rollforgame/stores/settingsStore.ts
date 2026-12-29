@@ -17,6 +17,8 @@ type SettingsState = {
   showCollectionWorth: boolean;
   /** Show a gift button on the Collection tab that opens the BGG wishlist, and tag those games in Search (see services/wishlist.ts). Off by default. */
   showWishlist: boolean;
+  /** Count the plays logged on BGG along with the phone's (see services/bggPlays.ts). On by default. */
+  useBggPlays: boolean;
   /** The wishlist's order (see services/wishlistView.ts); its filters aren't kept. */
   wishlistSort: WishlistSort;
   /** The iPhone app icon follows the theme picked in Appearance (see services/appIcon.ts). Off by default. */
@@ -33,6 +35,7 @@ type SettingsState = {
   setDealsLocalOnly: (localOnly: boolean) => Promise<void>;
   setShowCollectionWorth: (show: boolean) => Promise<void>;
   setShowWishlist: (show: boolean) => Promise<void>;
+  setUseBggPlays: (use: boolean) => Promise<void>;
   setWishlistSort: (sort: WishlistSort) => Promise<void>;
   setMatchAppIcon: (match: boolean) => Promise<void>;
   setRollStyle: (style: RollStyle) => Promise<void>;
@@ -47,6 +50,7 @@ type SavedSettings = Pick<
   | 'dealsLocalOnly'
   | 'showCollectionWorth'
   | 'showWishlist'
+  | 'useBggPlays'
   | 'wishlistSort'
   | 'matchAppIcon'
   | 'rollStyle'
@@ -64,6 +68,7 @@ export const useSettingsStore = create<SettingsState>(() => ({
   dealsLocalOnly: true,
   showCollectionWorth: false,
   showWishlist: false,
+  useBggPlays: true,
   wishlistSort: DEFAULT_WISHLIST_SORT,
   matchAppIcon: false,
   rollStyle: DEFAULT_ROLL_STYLE,
@@ -76,6 +81,7 @@ export const useSettingsStore = create<SettingsState>(() => ({
   setDealsLocalOnly: (localOnly) => change({ dealsLocalOnly: localOnly }),
   setShowCollectionWorth: (show) => change({ showCollectionWorth: show }),
   setShowWishlist: (show) => change({ showWishlist: show }),
+  setUseBggPlays: (use) => change({ useBggPlays: use }),
   setWishlistSort: (sort) => change({ wishlistSort: sort }),
   setMatchAppIcon: (match) => change({ matchAppIcon: match }),
   setRollStyle: (style) => change({ rollStyle: style }),
@@ -122,6 +128,8 @@ async function readSettings(): Promise<void> {
         // Off unless the saved value is exactly true.
         showCollectionWorth: saved.showCollectionWorth === true,
         showWishlist: saved.showWishlist === true,
+        // On unless the saved value is exactly false.
+        useBggPlays: saved.useBggPlays !== false,
         wishlistSort: toWishlistSort(saved.wishlistSort),
         matchAppIcon: saved.matchAppIcon === true,
         // Older settings have no roll style: Pure random.
@@ -164,6 +172,7 @@ function persistSettings(state: SettingsState): Promise<void> {
     dealsLocalOnly,
     showCollectionWorth,
     showWishlist,
+    useBggPlays,
     wishlistSort,
     matchAppIcon,
     rollStyle,
@@ -178,6 +187,7 @@ function persistSettings(state: SettingsState): Promise<void> {
         dealsLocalOnly,
         showCollectionWorth,
         showWishlist,
+        useBggPlays,
         wishlistSort,
         matchAppIcon,
         rollStyle,

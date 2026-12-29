@@ -112,6 +112,33 @@ export function ownRating(rating: number): string {
   return String(Math.round(rating * 10) / 10);
 }
 
+export type PlaysPage = {
+  /** Plays on all pages; 0 when BGG doesn't say. */
+  total: number;
+  plays: { id: string; date: string; quantity: number; incomplete: boolean; gameId: string }[];
+};
+
+/** A page of /plays, or null when the answer isn't one. */
+export function parsePlaysPage(xml: string): PlaysPage | null {
+  const root = parser.parse(xml)?.plays;
+  if (root === undefined) return null;
+  const rows: any[] = [root.play ?? []].flat();
+  return {
+    total: parseInt(root._total ?? '', 10) || 0,
+    plays: rows.map((p, i) => {
+      const item = p.item?.[0];
+      const quantity = parseInt(p._quantity ?? '', 10);
+      return {
+        id: String(p._id ?? `${root._page}/${i}`),
+        date: String(p._date ?? ''),
+        quantity: Number.isFinite(quantity) ? Math.min(Math.max(quantity, 0), 10_000) : 1,
+        incomplete: p._incomplete === '1',
+        gameId: (item?._objecttype ?? 'thing') === 'thing' ? String(item?._objectid ?? '') : '',
+      };
+    }),
+  };
+}
+
 export function parseThings(xml: string): BGGThingItem[] {
   const parsed = parser.parse(xml);
   const items = parsed?.items?.item;

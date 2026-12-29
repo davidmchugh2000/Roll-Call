@@ -46,6 +46,7 @@ import { Roll3Sheet } from '@/components/Roll3Sheet';
 import { ShareGameButton } from '@/components/ShareGameButton';
 import { PlayUndoBar } from '@/components/PlayUndoBar';
 import { usePlaysStore } from '@/stores/playsStore';
+import { usePlayTimes } from '@/hooks/usePlayTimes';
 import { daysSincePlayed } from '@/services/plays';
 import { ratingsOf, rollStyleCaption, rollWeight } from '@/services/rollStyle';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
@@ -103,7 +104,7 @@ export default function RollScreen() {
   const noSuchUser = useCollectionStore((s) => s.noSuchUser);
   const dropSyncs = useCollectionStore((s) => s.dropSyncs);
   const syncProgress = useCollectionStore((s) => s.syncProgress);
-  const plays = usePlaysStore((s) => s.plays);
+  const plays = usePlayTimes();
   const logPlay = usePlaysStore((s) => s.logPlay);
   const rollStyle = useSettingsStore((s) => s.rollStyle);
   const rollHistory = useRollHistoryStore((s) => s.history);

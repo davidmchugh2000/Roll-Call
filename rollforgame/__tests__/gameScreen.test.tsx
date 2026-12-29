@@ -6,7 +6,10 @@ import { getCachedCatalogDetails, getCatalogDetails, toCatalogDetails, CatalogDe
 import { getPrices, parsePriceResponse } from '@/services/prices';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
+import { dayOfTime } from '@/services/bggPlays';
+import { useBggPlaysStore } from '@/stores/bggPlaysStore';
 import { usePlaysStore } from '@/stores/playsStore';
+import { useSettingsStore } from '@/stores/settingsStore';
 import { playDateText } from '@/components/PlayDaySheet';
 import { game, thingItem } from './helpers/fixtures';
 import { rawPrices } from './helpers/pricesFixture';
@@ -594,6 +597,29 @@ describe('removing a play logged by mistake', () => {
     expect(e.count).toBe(2);
     expect(e.last).toBe(now - 3 * day); // the next most recent play takes over
     expect(textOf(tree)).toContain('Played twice · last 3 days ago');
+  });
+
+  it('lists plays that are only on BGG as such, without Remove, and counts a play in both once', async () => {
+    const now = Date.now();
+    const today = dayOfTime(now);
+    await act(async () => {
+      usePlaysStore.setState({ plays: { '13': { count: 1, last: now, recent: [now] } }, loaded: true, lastLogged: null });
+      useSettingsStore.setState({ bggUsername: 'Me', useBggPlays: true });
+      useBggPlaysStore.setState({ saved: { user: 'me', readAt: now, fullAt: now, games: { '13': [[today, 1], [today - 4, 2]] } }, loaded: true });
+    });
+    const tree = await render();
+    await act(async () => pressByLabel(tree, 'Played 3 times · last today. Play history'));
+    expect(textOf(tree)).toContain('2 on BGG');
+    expect(textOf(tree).match(/Remove/g)).toHaveLength(1);
+    // Off, or for another username, only the phone's count.
+    await act(async () => useSettingsStore.setState({ useBggPlays: false }));
+    expect(textOf(tree)).toContain('Played once · today');
+    await act(async () => useSettingsStore.setState({ bggUsername: 'you', useBggPlays: true }));
+    expect(textOf(tree)).toContain('Played once · today');
+    await act(async () => {
+      useSettingsStore.setState({ bggUsername: '' });
+      useBggPlaysStore.setState({ saved: null });
+    });
   });
 
   it('says how many older plays are only counted', async () => {

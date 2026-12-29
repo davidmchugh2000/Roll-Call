@@ -72,6 +72,13 @@ The item names, labels and BGG ids in the tests are from live answers (Dec 2026)
 | A sync running during Delete | Fact in Jest: Delete starts a new "data epoch" (services/dataEpoch.ts); a collection or friend sync, a cache load, a game-page fetch, the play log, roll history and price memory loads that started before it drop their results instead of saving them. Guess: a write already half done at that instant (e.g. the middle of saving a big collection's chunks) could still leave a key behind; very unlikely. | Start Save & Sync, Delete at once, wait a minute: still first-run, nothing comes back. |
 | Where Delete lands | `router.replace('/')`, the Roll tab, which shows first-run setup with no username. Guess that it works from the Settings tab on a device. | You end on Roll's username field, not on a blank Settings. |
 
+## Plays from BGG (services/bggPlays.ts, stores/bggPlaysStore.ts)
+| What | Fact or guess | Check |
+|---|---|---|
+| BGG's answer to /plays | **Guess, from its documentation: a real answer was never seen.** Newest plays first, 100 a page, `total` on the first tag, day-only dates, `0000-00-00` for no date. `subtype` is not sent, so BGG's default decides whether expansion plays are in it. Anything without a `<plays>` tag is a failure, never "no plays". | With a username that has plays: do counts and dates on a few game pages match BGG? One with over 100 plays, an expansion, a play without a date? |
+| One play in both places | Fact in Jest: for each game and day the larger count is taken, not the sum. A play logged after midnight in the app but for the evening before on BGG counts twice. | Log the same play in both; the count goes up once. |
+| Choices | Guesses: on by default; unfinished ("incomplete") plays don't count, "no win stats" ones do; the last 30 days are read again each day, everything once a month or on a forced sync (at most once a day); at most 10,000 plays. | Delete a play on BGG, then Force sync: it is gone from the count. |
+
 ## Backup and restore (services/backup.ts, stores/backup.ts, services/backupFile.ts)
 
 | Item | Status | What to look for |

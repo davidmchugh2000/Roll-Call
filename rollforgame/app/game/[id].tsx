@@ -35,6 +35,7 @@ import { GamePrefsSheet, prefSummary } from '@/components/GamePrefsSheet';
 import { CollectionStatus, OwnedByLine } from '@/components/GameOwnership';
 import { PlayUndoBar } from '@/components/PlayUndoBar';
 import { usePlaysStore } from '@/stores/playsStore';
+import { usePlayTimes } from '@/hooks/usePlayTimes';
 import { SimilarRoll } from '@/components/SimilarRoll';
 import { canFindSimilar, type SimilarSource } from '@/services/similar';
 import { useAppTheme } from '@/theme/useAppTheme';
@@ -86,7 +87,7 @@ export default function GameScreen() {
   const [expanded, setExpanded] = useState(false);
   // Lines the collapsed description takes on screen, once laid out (L11).
   const [collapsedLines, setCollapsedLines] = useState<number | null>(null);
-  const playEntry = usePlaysStore((s) => s.plays[id]);
+  const playEntry = usePlayTimes()[id];
   const logPlay = usePlaysStore((s) => s.logPlay);
   // A double tap on "Log a play" logs one play; a second real play can be
   // logged a moment later (the line updates at once to show the first).

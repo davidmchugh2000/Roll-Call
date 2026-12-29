@@ -3,6 +3,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { usePlaysStore } from '@/stores/playsStore';
+import { resetBggPlays } from '@/stores/bggPlaysStore';
 import { useOwnPricesStore } from '@/stores/ownPricesStore';
 import { useRollHistoryStore } from '@/stores/rollHistoryStore';
 import { useRecentSearchesStore } from '@/stores/recentSearchesStore';
@@ -19,7 +20,7 @@ import { useThemeStore } from '@/stores/themeStore';
 /**
  * Every key the app writes starts with this: settings, theme, Roll filters,
  * friends, collections (v1 blobs and v2 chunks), enabled states, exclusions,
- * preferences, manual adds, removed games, the play log, the user's own
+ * preferences, manual adds, removed games, the play log, BGG plays, the user's own
  * prices, roll history, price memory, collection worth prices, recent searches, when a copy was last saved, and the device caches for BGG details and prices (@rfg/cache/...).
  */
 export const APP_KEY_PREFIX = '@rfg/';
@@ -53,6 +54,7 @@ export function resetAllStores(): void {
   resetPriceMemoryCache();
   resetCollectionWorthCache();
   usePlaysStore.getState().resetPlays();
+  resetBggPlays();
   useOwnPricesStore.getState().reset();
   useRollHistoryStore.getState().resetHistory();
   // Empty expansion lists seen this run (L36): the next user starts over.

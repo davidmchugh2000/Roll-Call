@@ -3,6 +3,7 @@ import { Alert, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import SettingsScreen from '@/app/(tabs)/settings';
 import { DELETE_ALL_MESSAGE } from '@/stores/deleteAllData';
+import { useBggPlaysStore } from '@/stores/bggPlaysStore';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFriendsStore } from '@/stores/friendsStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -95,6 +96,27 @@ describe('Settings screen', () => {
     await act(() => chip.props.onPress());
     expect(useSettingsStore.getState().rollStyle).toBe('unplayed');
     expect(textOf(tree!)).toContain("Games you haven't logged a play of come up most");
+  });
+
+  it('Use my BGG plays is on by default, saves, and Force sync reads the plays after the collection', async () => {
+    expect(useSettingsStore.getInitialState().useBggPlays).toBe(true);
+    const calls: string[] = [];
+    const plays = useBggPlaysStore.getState();
+    useBggPlaysStore.setState({ refresh: async (force) => void calls.push(`plays ${!!force}`) });
+    useCollectionStore.setState({ syncCollection: async () => void calls.push('collection') });
+    await render();
+    const toggle = () => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Use my BGG plays' && typeof n.props.onValueChange === 'function')[0];
+    expect(toggle().props.value).toBe(true);
+    await act(async () => toggle().props.onValueChange());
+    expect(useSettingsStore.getState().useBggPlays).toBe(false);
+    expect(JSON.parse((await AsyncStorage.getItem('@rfg/settings'))!).useBggPlays).toBe(false);
+    await act(async () => toggle().props.onValueChange());
+    calls.length = 0;
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await press('Force sync collection');
+    await act(async () => (alert.mock.calls[0][2] as { text: string; onPress?: () => void }[]).find((b) => b.text === 'Sync')!.onPress!());
+    expect(calls).toEqual(['collection', 'plays true']);
+    useBggPlaysStore.setState(plays, true);
   });
 
   it('the Not Recommended threshold is one adjustable control for screen readers (I1)', async () => {

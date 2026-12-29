@@ -1,5 +1,5 @@
 import { XMLParser } from 'fast-xml-parser';
-import { parseCollection, parseThings, complexityLabel, parseRating, parseRatingCount, decodeHtml } from './xmlParser';
+import { parseCollection, parsePlaysPage, parseThings, type PlaysPage, complexityLabel, parseRating, parseRatingCount, decodeHtml } from './xmlParser';
 import type { GameEntry, BGGCollectionItem, BGGThingItem } from '@/types/bgg';
 import { getBggToken } from './bggToken';
 
@@ -221,6 +221,24 @@ export async function fetchWishlistItems(username: string, options: CollectionFe
   const url = `${BASE_URL}/collection?username=${encodeURIComponent(username)}&wishlist=1&stats=1`;
   const xml = await fetchWithRetry(url, { onQueued: options.onQueued });
   return parseCollection(xml).filter((item) => item.wishlist);
+}
+
+/**
+ * One page (100) of the plays a user logged on BGG, newest first; with
+ * `mindate` (YYYY-MM-DD) only those from that day on. Read only: the app
+ * never sends plays to BGG.
+ */
+export async function fetchPlaysPage(
+  username: string,
+  page: number,
+  { mindate, isCancelled }: { mindate?: string; isCancelled?: () => boolean } = {}
+): Promise<PlaysPage> {
+  const from = mindate ? `&mindate=${mindate}` : '';
+  const xml = await fetchWithRetry(`${BASE_URL}/plays?username=${encodeURIComponent(username)}${from}&page=${page}`, { retries: 3, isCancelled });
+  const plays = parsePlaysPage(xml);
+  // An error page must never pass for "no plays".
+  if (!plays) throw new BGGError("BGG's answer has no list of plays");
+  return plays;
 }
 
 /** onProgress(done, total) runs after each batch of 20 ids, failed or not. */
