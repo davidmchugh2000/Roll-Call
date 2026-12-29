@@ -58,11 +58,12 @@ describe('StartupView', () => {
 });
 
 describe('first screen', () => {
+  const actions = { onSubmit: () => {}, onAddYourself: () => {} };
   it.each(THEME_IDS)('shows the same %s logo as the loading screen', async (id) => {
     await act(() => {
       useThemeStore.setState({ choice: id });
     });
-    const tree = await render(<InlineSetup onSubmit={() => {}} />);
+    const tree = await render(<InlineSetup {...actions} />);
     expect(art(tree)).toBe(LOADING_ART[id]);
   });
 });
