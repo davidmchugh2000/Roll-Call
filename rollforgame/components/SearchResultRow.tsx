@@ -7,10 +7,12 @@ type Props = {
   year: number;
   /** BGG rank; omitted for games found online that aren't in the bundled index. */
   rank?: number;
+  /** "Owned" or "Sam has it"; nothing when no one has it. */
+  badge?: string | null;
   onPress: () => void;
 };
 
-export function SearchResultRow({ name, year, rank, onPress }: Props) {
+export function SearchResultRow({ name, year, rank, badge, onPress }: Props) {
   const theme = useAppTheme();
   return (
     <TouchableOpacity
@@ -24,6 +26,14 @@ export function SearchResultRow({ name, year, rank, onPress }: Props) {
           {name}
         </Text>
         {year !== 0 && <Text className="text-textMuted text-xs mt-0.5">{year < 0 ? `${-year} BC` : year}</Text>}
+        {badge ? (
+          <Text
+            style={{ color: badge === 'Owned' ? theme.colors.success : theme.colors.textSecondary, fontSize: 12, fontWeight: '600', marginTop: 2 }}
+            numberOfLines={1}
+          >
+            {badge}
+          </Text>
+        ) : null}
       </View>
       {rank ? (
         <View className="bg-surfaceAlt rounded-full px-2.5 py-1">
