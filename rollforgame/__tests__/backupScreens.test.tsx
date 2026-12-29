@@ -8,6 +8,7 @@ import { InlineSetup } from '@/components/Onboarding';
 import { TOO_BIG } from '@/services/backup';
 import * as backupStore from '@/stores/backup';
 import { useBackupStore } from '@/stores/backup';
+import { useFriendsStore } from '@/stores/friendsStore';
 import { usePlaysStore } from '@/stores/playsStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
@@ -143,6 +144,7 @@ beforeEach(async () => {
   useBackupStore.setState({ picked: null, lastSaved: null });
   useSettingsStore.setState({ bggUsername: '', loaded: true });
   usePlaysStore.setState({ plays: {}, loaded: true });
+  useFriendsStore.setState({ friends: [] });
 });
 afterEach(async () => {
   await act(async () => tree?.unmount());
@@ -154,6 +156,7 @@ describe('Save a copy', () => {
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
     await AsyncStorage.setItem('@rfg/plays', '{"v":1,"games":{"13":{"count":1,"last":5,"recent":[5]}}}');
     await render(<BackupSection />);
+    expect(screenText()).toContain("the BGG usernames used on this phone and your friends' usernames in one file");
     expect(screenText()).toContain('not encrypted');
     expect(screenText()).not.toContain('Last copy saved');
     await press('Save a copy');
@@ -173,13 +176,16 @@ describe('Save a copy', () => {
     expect(await AsyncStorage.getItem('@rfg/lastCopySaved')).toBeNull();
   });
 
-  it('shares the file on Android, and keeps only the newest copy', async () => {
+  it('shares the file on Android, notes no date, and keeps only the newest copy', async () => {
     setOS('android');
     mockFiles.set('file:///cache/copies/old.json', 'x');
     await render(<BackupSection />);
     await press('Save a copy');
     expect(mockShareAsync).toHaveBeenCalledWith(expect.stringContaining('Roll For Game'), expect.objectContaining({ mimeType: 'application/json' }));
     expect([...mockFiles.keys()]).toHaveLength(1);
+    // Android doesn't say whether the copy was saved.
+    expect(screenText()).not.toContain('Last copy saved');
+    expect(await AsyncStorage.getItem('@rfg/lastCopySaved')).toBeNull();
   });
 
   it('asks before leaving a damaged part out', async () => {
@@ -251,16 +257,43 @@ describe('the restore screen', () => {
     expect(shown).toContain('Restore this copy?');
     expect(shown).toContain('Saved December 29 from an iPhone');
     expect(shown).toMatch(/Plays 42 Your prices 1 Game preferences 0 Games you added 0 Hidden games 0 Friends 2 Settings and theme Yes/);
-    expect(shown).not.toContain('username changes');
+    expect(shown).toContain('For prices, the newer one is kept.');
+    expect(shown).toContain("the copy wins, even where the phone's are newer");
+    expect(shown).toContain('Your BGG collection loads by itself.');
+    expect(shown).not.toContain('Switch to');
     await press('Cancel');
     expect(mockRouter.back).toHaveBeenCalled();
     expect(await AsyncStorage.getAllKeys()).toEqual([]);
   });
 
-  it('says so when the BGG username will change', async () => {
+  const toggle = () => tree!.root.findAll((n) => n.props.accessibilityRole === 'switch' && n.props.accessibilityLabel === 'Switch to alice')[0];
+
+  it.each([
+    [false, 'bob', 'Those under alice wait', 'still bob'],
+    [true, 'alice', 'Those under bob wait', 'now alice'],
+  ])('with another BGG username on the phone, switching (%s) leaves it on %s', async (on, username, waiting, now) => {
+    await AsyncStorage.setItem('@rfg/settings', '{"bggUsername":"bob"}');
     useSettingsStore.setState({ bggUsername: 'bob' });
+    // Both friends are here already, so only another username has something to load.
+    await AsyncStorage.setItem('@rfg/friends', '[{"username":"Sam"},{"username":"priya"}]');
+    await useFriendsStore.getState().loadFriends();
     await open();
-    expect(screenText()).toContain('Your BGG username changes from bob to alice.');
+    expect(toggle().props.accessibilityState.checked).toBe(false);
+    if (on) await press('Switch to alice');
+    expect(toggle().props.accessibilityState.checked).toBe(on);
+    expect(screenText()).toContain(waiting);
+    expect(screenText().includes('Your BGG collection loads by itself.')).toBe(on);
+    await press('Restore');
+    expect(useSettingsStore.getState().bggUsername).toBe(username);
+    expect(screenText()).toContain(`Your BGG username is ${now}.`);
+    expect(screenText().includes('Collections from BGG are loading')).toBe(on);
+  });
+
+  it('offers no switch when the phone has the same username', async () => {
+    useSettingsStore.setState({ bggUsername: 'Alice' });
+    await open();
+    expect(screenText()).not.toContain('Switch to');
+    expect(screenText()).not.toContain('collection loads');
   });
 
   it('restores, then says it is done', async () => {

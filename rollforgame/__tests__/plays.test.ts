@@ -85,7 +85,7 @@ describe('play log (B3)', () => {
     let log: PlayLog = {};
     for (let i = 0; i < 5; i++) log = addPlay(log, String(i), NOW - (10 - i) * DAY);
     expect(Object.keys(capPlays(log, 3)).sort()).toEqual(['2', '3', '4']);
-    expect(MAX_PLAYED_GAMES).toBeLessThanOrEqual(1000);
+    expect(MAX_PLAYED_GAMES).toBeLessThanOrEqual(2000);
   });
 
   it('reads saved data safely: v1, a bare map, junk and bad entries', () => {

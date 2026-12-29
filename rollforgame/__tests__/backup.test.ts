@@ -13,7 +13,7 @@ import {
   type Backup,
 } from '@/services/backup';
 import { saveCollection, saveFriendCollection, loadFriendCollection } from '@/services/cache';
-import { addPlay, type PlayLog } from '@/services/plays';
+import { addPlay, MAX_PLAYED_GAMES, type PlayLog } from '@/services/plays';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { deleteAllMyData } from '@/stores/deleteAllData';
 import { useFriendsStore } from '@/stores/friendsStore';
@@ -63,6 +63,8 @@ const full: Required<GameEntry> = {
   source: 'friend',
   friendUsername: 'sam',
 };
+/** `full` as it comes back from a copy: a hand-added game's rating is a friend's, so it stays out. */
+const { userRating: _friends, ...fullInCopy } = full;
 const custom = game('custom-1700000000000', { title: 'House game', source: 'custom' });
 
 /** What a phone holds, by storage key. */
@@ -74,7 +76,7 @@ const MADE: Record<string, unknown> = {
   '@rfg/user/alice/removedIds': ['77'],
   '@rfg/user/bob%20b/manualAdds': { '15': game('15') },
   '@rfg/blacklist': ['99', '98'],
-  '@rfg/blacklistInfo': { '99': game('99') },
+  '@rfg/blacklistInfo': { '99': game('99', { userRating: 8 }) },
   '@rfg/enabledStates': { '13': false, '15': true },
   '@rfg/friends': [{ username: 'Sam' }, { username: 'priya' }],
   '@rfg/removedFriendGames': { Sam: [game('17', { source: 'friend', friendUsername: 'Sam' })] },
@@ -90,6 +92,15 @@ const MADE: Record<string, unknown> = {
     rollStyle: 'random',
   },
   '@rfg/theme': { state: { choice: 'pop' }, version: 1 },
+};
+/** MADE after a restore on an empty phone: without what a copy leaves out. */
+const { showCollectionWorth: _worth, showWishlist: _wishlist, ...copiedSettings } = MADE['@rfg/settings'] as Record<string, unknown>;
+const RESTORED: Record<string, unknown> = {
+  ...MADE,
+  '@rfg/user/alice/manualAdds': { [custom.bggId]: custom, '13': fullInCopy },
+  // Without the rating: a hidden game's can be a friend's.
+  '@rfg/blacklistInfo': { '99': game('99') },
+  '@rfg/settings': copiedSettings,
 };
 const madeOnPhone = async () => Object.fromEntries(await Promise.all(Object.keys(MADE).map(async (k) => [k, await get(k)])));
 const allStorage = async () =>
@@ -155,7 +166,7 @@ describe('round trip', () => {
     expect(copy.device).toBe(from === 'ios' ? 'iPhone' : 'Android phone');
     await restoreCopy(copy);
 
-    expect(await madeOnPhone()).toEqual(MADE);
+    expect(await madeOnPhone()).toEqual(RESTORED);
     // On screen without a restart.
     expect(usePlaysStore.getState().plays['13'].count).toBe(12);
     expect(useOwnPricesStore.getState().prices['13'].amount).toBe(45.5);
@@ -178,6 +189,43 @@ describe('round trip', () => {
     await saveFriendCollection('Sam', [game('2', { title: 'DOWNLOADED' })]);
     const { text } = await makeCopy();
     expect(text).not.toMatch(/DOWNLOADED|WORTH|CACHE|SEARCH|FILTER|[tT]oken|@rfg/);
+  });
+
+  it('leaves out an old username with nothing under it', async () => {
+    await put({ '@rfg/user/oldname/manualAdds': {}, '@rfg/user/oldname/removedIds': [], '@rfg/user/alice/removedIds': ['5'] });
+    expect(JSON.parse((await makeCopy()).text).data.userGames.map((u: { username: string }) => u.username)).toEqual(['alice']);
+  });
+
+  it("leaves friends' ratings out, also when a file has them, and never touches the phone's", async () => {
+    const rated = (id: string, over: Partial<GameEntry> = {}) => game(id, { userRating: 3, ...over });
+    const values = {
+      '@rfg/user/alice/manualAdds': { '20': rated('20') },
+      '@rfg/blacklist': ['20', '21', '22', '23'],
+      // Hidden games of every kind: hand-added, a friend's, and the person's own (23).
+      '@rfg/blacklistInfo': { '20': rated('20'), '21': rated('21', { source: 'friend' }), '22': rated('22', { friendUsername: 'sam' }), '23': rated('23') },
+      '@rfg/removedFriendGames': { sam: [rated('24', { source: 'friend', friendUsername: 'sam' })] },
+    };
+    await put(values);
+    const before = await allStorage();
+    const { text } = await makeCopy();
+    expect(await allStorage()).toEqual(before);
+    const ratings = (data: any) => [
+      data.userGames.find((u: any) => u.username === 'alice').added['20'].userRating,
+      ...['20', '21', '22', '23'].map((id) => data.hiddenGames[id].userRating),
+      data.removedFriendGames[0].games[0].userRating,
+    ];
+    const none = Array(6).fill(undefined);
+    expect(ratings(JSON.parse(text).data)).toEqual(none);
+    const edited = file({
+      userGames: [{ username: 'alice', added: values['@rfg/user/alice/manualAdds'], removedIds: [] }],
+      hiddenIds: values['@rfg/blacklist'],
+      hiddenGames: values['@rfg/blacklistInfo'],
+      removedFriendGames: [{ username: 'sam', games: values['@rfg/removedFriendGames'].sam }],
+    });
+    expect(ratings(readCopy(edited).data)).toEqual(none);
+
+    await restoreCopy(readCopy(text));
+    for (const [key, value] of Object.entries(values)) expect(await get(key)).toEqual(value);
   });
 
   it('restoring twice changes nothing the second time', async () => {
@@ -219,7 +267,7 @@ describe('round trip', () => {
 });
 
 describe('merging', () => {
-  it('adds to what is there, and the copy wins where both have a value', async () => {
+  it('adds to what is there; the copy wins, but the newer price and the username, wishlist and worth of the phone stay', async () => {
     await put({
       '@rfg/ownPrices': { v: 1, games: { '13': { amount: 10, currency: 'USD', at: 1 }, '14': { amount: 5, currency: 'USD', at: 1 } } },
       '@rfg/gamePrefs': { '13': { preferredPlayerCounts: [2], preferredPlaytime: null, manualWeight: 4 }, '14': { preferredPlaytime: 30 } },
@@ -251,8 +299,61 @@ describe('merging', () => {
     expect(Object.keys(removed)).toEqual(['sam', 'zoe']);
     expect(removed.sam.map((g: GameEntry) => g.bggId)).toEqual(['18', '17']);
     expect((await loadFriendCollection('sam'))!.map((g) => g.bggId)).toEqual(['20']);
-    expect(await get('@rfg/settings')).toMatchObject({ bggUsername: 'Alice', showWishlist: true });
+    expect(await get('@rfg/settings')).toMatchObject({ bggUsername: 'dave', showWishlist: false, wishlistSort: 'name' });
     expect(useThemeStore.getState().choice).toBe('pop');
+  });
+
+  it.each([
+    ['newer on the phone', 5000, 10, 60],
+    ['newer in the copy', 10, 5000, 45],
+    ['as old in both', 10, 10, 45],
+  ])('keeps the newer price: %s', async (_what, phoneAt, copyAt, amount) => {
+    await put({ '@rfg/ownPrices': { v: 1, games: { '13': { amount: 60, currency: 'USD', at: phoneAt } } } });
+    useOwnPricesStore.setState({ loaded: false });
+    await restoreCopy(readCopy(file({ ownPrices: { '13': { amount: 45, currency: 'USD', at: copyAt } } })));
+    expect(useOwnPricesStore.getState().prices['13'].amount).toBe(amount);
+  });
+
+  it.each([true, false])('keeps the wishlist and collection worth switches of the phone: %s', async (on) => {
+    const mine = { showCollectionWorth: on, showWishlist: on };
+    expect(await copyOf({ '@rfg/settings': { ...mine, rollStyle: 'random' } })).not.toMatch(/showCollectionWorth|showWishlist/);
+    await put({ '@rfg/settings': { bggUsername: '', ...mine } });
+    const theirs = { showCollectionWorth: !on, showWishlist: !on, notRecommendedThreshold: 55 };
+    await restoreCopy(readCopy(file({ settings: theirs })));
+    expect(await get('@rfg/settings')).toMatchObject({ ...mine, notRecommendedThreshold: 55 });
+    expect(useSettingsStore.getState()).toMatchObject(mine);
+  });
+
+  it.each([
+    [undefined, 'bob', ['1']],
+    [{ switchUser: false }, 'bob', ['1']],
+    [{ switchUser: true }, 'alice', ['2']],
+  ])("changes the phone's username only when asked (%j)", async (options, username, shown) => {
+    await put({ '@rfg/settings': { bggUsername: 'bob' }, '@rfg/user/bob/manualAdds': { '1': game('1') } });
+    const copy = readCopy(file({ settings: { bggUsername: 'alice' }, userGames: [{ username: 'alice', added: { '2': game('2') }, removedIds: [] }] }));
+    await restoreCopy(copy, options);
+    expect((await get('@rfg/settings')).bggUsername).toBe(username);
+    expect(useCollectionStore.getState().games.map((g) => g.bggId)).toEqual(shown);
+    // The other username's games wait under it.
+    expect(Object.keys(await get('@rfg/user/bob/manualAdds'))).toEqual(['1']);
+    expect(Object.keys(await get('@rfg/user/alice/manualAdds'))).toEqual(['2']);
+  });
+
+  const played = (from: number, n: number) =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [String(from + i), { count: 1, last: from + i, recent: [from + i] }]));
+
+  it('refuses more played games than the app keeps, and changes nothing', async () => {
+    await put({ '@rfg/plays': { v: 1, games: played(1, 2) } });
+    const before = await allStorage();
+    await expect(restoreCopy(readCopy(file({ friends: ['sam'], plays: played(3, MAX_PLAYED_GAMES - 1) })))).rejects.toThrow(
+      /more than 2,000 played games together.*Nothing was changed/
+    );
+    // A file that has too many by itself isn't cut either.
+    await expect(restoreCopy(readCopy(file({ plays: played(1, MAX_PLAYED_GAMES + 1) })))).rejects.toThrow(/Nothing was changed/);
+    expect(await allStorage()).toEqual(before);
+    // Exactly as many as fit, some of them in both.
+    await restoreCopy(readCopy(file({ plays: played(2, MAX_PLAYED_GAMES - 1) })));
+    expect(Object.keys((await get('@rfg/plays')).games)).toHaveLength(MAX_PLAYED_GAMES);
   });
 
   const logOf = (times: number[]): PlayLog => times.reduce<PlayLog>((log, t) => addPlay(log, 'x', t), {});
@@ -430,7 +531,7 @@ describe('when the phone fails', () => {
     await expect(restoreCopy(copy)).rejects.toThrow(/Only part of the copy was restored/).finally(mend);
     expect(usePlaysStore.getState().plays['13'].count).toBe(12);
     await restoreCopy(copy);
-    expect(await madeOnPhone()).toEqual(MADE);
+    expect(await madeOnPhone()).toEqual(RESTORED);
   });
 
   it("refuses on Android what it couldn't read back later", async () => {
@@ -461,7 +562,7 @@ describe('work already running', () => {
     await sync;
     await flush();
     expect(useCollectionStore.getState().games.map((g) => g.title)).toEqual([full.title, 'House game']);
-    expect(await madeOnPhone()).toEqual(MADE);
+    expect(await madeOnPhone()).toEqual(RESTORED);
   });
 
   it('keeps a play and a price made just before', async () => {

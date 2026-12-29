@@ -126,7 +126,7 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 - [ ] "Powered by BGG" in Settings is readable on the dark background
 
 ## Backup and restore
-- [ ] Settings > Backup > Save a copy opens the share sheet with one file; Save to Files works, and "Last copy saved <date>" shows
+- [ ] Settings > Backup > Save a copy opens the share sheet with one file; Save to Files works, and "Last copy saved <date>" shows (iPhone only: Android doesn't say if the file was saved)
 - [ ] On a phone with no data, "Restore from a copy" on the first screen opens the file picker, then shows what is in the copy; Cancel changes nothing, Restore brings it all back and the BGG collection loads by itself
 - [ ] A copy from an iPhone restores on Android, and the other way around
 - [ ] A photo or another app's file is refused with a plain sentence

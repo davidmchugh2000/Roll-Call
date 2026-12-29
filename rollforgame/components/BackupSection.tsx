@@ -21,7 +21,7 @@ const askToSaveRest = (damaged: string[]): Promise<boolean> =>
     )
   );
 
-/** Settings' Backup card: save a copy, restore from one, and when the last was saved. */
+/** Settings' Backup card: save a copy, restore from one, and when the last was saved (Android doesn't say). */
 export function BackupSection() {
   const theme = useAppTheme();
   const lastSaved = useBackupStore((s) => s.lastSaved);
@@ -53,7 +53,7 @@ export function BackupSection() {
     <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
       <Row
         title="Save a copy"
-        about="Your plays, prices, preferences, added and hidden games in one small file. You choose where it goes. The file is not encrypted: anyone who has it can read it."
+        about="Saves your plays, prices, preferences, added and hidden games, settings, the BGG usernames used on this phone and your friends' usernames in one file. You choose where it goes. It is not encrypted: anyone who has it can read it."
         action="Save"
         onPress={save}
         problem={saveProblem}

@@ -2,7 +2,7 @@ import type { GameEntry, GamePref, GameSource, PlayerPollEntry } from '@/types/b
 import { isThemeChoice, type ThemeChoice } from '@/theme/themes';
 import { normalizeUsername, trimDescription } from './cache';
 import { isPriceId, parseOwnPrices, type OwnPrices } from './ownPrices';
-import { capPlays, MAX_RECENT_PLAYS, parsePlays, type PlayEntry, type PlayLog } from './plays';
+import { MAX_RECENT_PLAYS, parsePlays, type PlayEntry, type PlayLog } from './plays';
 import { ALL_COMPLEXITY } from './rollFilter';
 import { isPlainObject } from './safeStorage';
 import { complexityLabel } from './xmlParser';
@@ -14,7 +14,8 @@ import { complexityLabel } from './xmlParser';
  * writing the phone's storage is in stores/backup.ts.
  *
  * Not in the file: anything the app can download again (your BGG collection,
- * friends' collections, prices, caches), and the BGG token.
+ * friends' collections, prices, caches), the BGG token, friends' own ratings,
+ * and the settings in NOT_COPIED.
  *
  * A file is untrusted: only known fields with the right types are taken from
  * it, and it never names a storage key.
@@ -62,7 +63,32 @@ export type Backup = {
 
 const DEVICES = ['iPhone', 'iPad', 'Android phone'];
 
-export function backupText({ savedAt, device, data }: Backup): string {
+/** Settings that let the app send game ids to BoardGamePrices: each phone's own choice, so never in a copy. */
+const NOT_COPIED = ['showCollectionWorth', 'showWishlist'];
+
+const isFriends = (g: GameEntry | undefined): boolean => g?.source === 'friend' || !!g?.friendUsername;
+const withoutRating = (g: GameEntry): GameEntry => ({ ...g, userRating: undefined });
+
+/**
+ * `data` without friends' own ratings. A hand-added game's rating is always a
+ * friend's: only adding a friend's game ever saved one. A hidden game's can be
+ * either, so none is kept; BGG has your own.
+ */
+function withoutFriendRatings(data: BackupData): BackupData {
+  const strip = (games: Record<string, GameEntry>) => Object.fromEntries(Object.entries(games).map(([id, g]) => [id, withoutRating(g)]));
+  return {
+    ...data,
+    userGames: data.userGames.map((u) => ({ ...u, added: strip(u.added) })),
+    hiddenGames: strip(data.hiddenGames),
+    removedFriendGames: data.removedFriendGames.map((r) => ({ ...r, games: r.games.map(withoutRating) })),
+  };
+}
+
+export function backupText({ savedAt, device, data: all }: Backup): string {
+  const settings = Object.fromEntries(Object.entries(all.settings).filter(([key]) => !NOT_COPIED.includes(key)));
+  // An old username with nothing under it has no reason to be in the file.
+  const userGames = all.userGames.filter((u) => Object.keys(u.added).length || u.removedIds.length);
+  const data = { ...withoutFriendRatings({ ...all, userGames }), settings };
   return JSON.stringify({ app: BACKUP_APP, version: BACKUP_VERSION, savedAt, device, data });
 }
 
@@ -201,7 +227,8 @@ function cleanPlays(v: unknown): PlayLog {
     const last = numberIn(raw.last, 1, MAX_TIME) ?? null;
     return [[id, { count: Math.min(isNumber(raw.count) ? raw.count : 0, 100_000), last, recent }]];
   }));
-  return parsePlays(JSON.stringify({ v: 1, games }));
+  // Not capped here, so restoring can refuse too many games instead of dropping some.
+  return parsePlays(JSON.stringify({ v: 1, games }), Infinity);
 }
 
 /**
@@ -212,7 +239,7 @@ function cleanSettings(v: unknown, defaults: Record<string, unknown>): Record<st
   const out: Record<string, unknown> = {};
   if (!isPlainObject(v)) return out;
   for (const key of Object.keys(defaults)) {
-    if (!Object.prototype.hasOwnProperty.call(v, key)) continue;
+    if (NOT_COPIED.includes(key) || !Object.prototype.hasOwnProperty.call(v, key)) continue;
     const value = v[key];
     if (typeof value !== typeof defaults[key] || typeof value === 'object') continue;
     if (key === 'bggUsername') {
@@ -284,7 +311,7 @@ export function parseBackup(fileText: string, settingDefaults: Record<string, un
   return {
     savedAt,
     device: DEVICES.find((d) => d === device) ?? null,
-    data: {
+    data: withoutFriendRatings({
       plays: cleanPlays(data.plays),
       ownPrices: parseOwnPrices(data.ownPrices),
       gamePrefs: Object.fromEntries(byGameId(data.gamePrefs).flatMap(([id, raw]) => {
@@ -302,7 +329,7 @@ export function parseBackup(fileText: string, settingDefaults: Record<string, un
       }),
       settings: cleanSettings(data.settings, settingDefaults),
       theme: isThemeChoice(data.theme) ? data.theme : null,
-    },
+    }),
   };
 }
 
@@ -361,14 +388,32 @@ export function mergePlay(phone: PlayEntry | undefined, copy: PlayEntry): PlayEn
   };
 }
 
+/** The copy's version of a game, with the phone's rating where the copy has none (it leaves friends' ratings out). */
+const mergeGame = (mine: GameEntry | undefined, theirs: GameEntry): GameEntry =>
+  mine?.userRating !== undefined && theirs.userRating === undefined && isFriends(mine) === isFriends(theirs)
+    ? { ...theirs, userRating: mine.userRating }
+    : theirs;
+
+const mergeGames = (mine: Record<string, GameEntry>, theirs: Record<string, GameEntry>): Record<string, GameEntry> => ({
+  ...mine,
+  ...Object.fromEntries(Object.entries(theirs).map(([id, g]) => [id, mergeGame(mine[id], g)])),
+});
+
 /**
  * What the phone holds after restoring `copy`: everything on it now plus
- * everything in the copy. Where both have a value the copy's wins. Doing it
- * twice gives the same as doing it once.
+ * everything in the copy. Where both have a value the newer price is kept,
+ * and for the rest, which has no dates, the copy's. Doing it twice gives the
+ * same as doing it once. The play log can come out over its cap: restoreCopy
+ * refuses that.
  */
 export function mergeBackup(phone: BackupData, copy: BackupData): BackupData {
   const plays: PlayLog = { ...phone.plays };
   for (const [id, entry] of Object.entries(copy.plays)) plays[id] = mergePlay(phone.plays[id], entry);
+
+  const ownPrices = { ...phone.ownPrices };
+  for (const [id, price] of Object.entries(copy.ownPrices)) {
+    if (!ownPrices[id] || price.at >= ownPrices[id].at) ownPrices[id] = price;
+  }
 
   const gamePrefs = { ...phone.gamePrefs };
   for (const [id, pref] of Object.entries(copy.gamePrefs)) {
@@ -381,7 +426,7 @@ export function mergeBackup(phone: BackupData, copy: BackupData): BackupData {
   for (const theirs of copy.userGames) {
     const i = userGames.findIndex((u) => sameName(u.username, theirs.username));
     const mine = i < 0 ? { username: theirs.username, added: {}, removedIds: [] } : userGames[i];
-    const added = { ...mine.added, ...theirs.added };
+    const added = mergeGames(mine.added, theirs.added);
     // A game is never both: a hand-added one that counts as removed would lose its details.
     const removedIds = union(mine.removedIds, theirs.removedIds).filter((id) => !added[id]);
     userGames[i < 0 ? userGames.length : i] = { ...mine, added, removedIds };
@@ -395,17 +440,18 @@ export function mergeBackup(phone: BackupData, copy: BackupData): BackupData {
     const i = removedFriendGames.findIndex((r) => sameName(r.username, theirs.username));
     // Kept under the name as it is spelled in the friends list.
     const username = i < 0 ? friends.find((f) => sameName(f, theirs.username)) ?? theirs.username : removedFriendGames[i].username;
-    const byId = new Map([...(removedFriendGames[i]?.games ?? []), ...theirs.games].map((g) => [g.bggId, g]));
+    const byId = new Map((removedFriendGames[i]?.games ?? []).map((g) => [g.bggId, g]));
+    for (const g of theirs.games) byId.set(g.bggId, mergeGame(byId.get(g.bggId), g));
     removedFriendGames[i < 0 ? removedFriendGames.length : i] = { username, games: [...byId.values()] };
   }
 
   return {
-    plays: capPlays(plays),
-    ownPrices: { ...phone.ownPrices, ...copy.ownPrices },
+    plays,
+    ownPrices,
     gamePrefs,
     userGames,
     hiddenIds: union(phone.hiddenIds, copy.hiddenIds),
-    hiddenGames: { ...phone.hiddenGames, ...copy.hiddenGames },
+    hiddenGames: mergeGames(phone.hiddenGames, copy.hiddenGames),
     enabledStates: { ...phone.enabledStates, ...copy.enabledStates },
     friends,
     removedFriendGames,
