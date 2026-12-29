@@ -36,9 +36,10 @@ describe('C: Add to my collection', () => {
       enabledStates: {}, blacklistedIds: [], removedIds: [], manualAdds: useCollectionStore.getState().manualAdds,
     });
     expect(rebuilt.map((g) => g.bggId).sort()).toEqual(['1', '42']);
-    await useCollectionStore.getState().removeGame('42');
+    await useCollectionStore.getState().blacklistGame('42');
     expect(useCollectionStore.getState().games.find((g) => g.bggId === '42')).toBeUndefined();
-    expect(useCollectionStore.getState().manualAdds['42']).toBeUndefined();
+    await useCollectionStore.getState().unblacklistGame('42');
+    expect(useCollectionStore.getState().games.map((g) => g.bggId)).toEqual(['42']);
   });
 
   it('entry added with no details has 0 players: it never matches a player-count filter (until a sync fills it, which never happens for non-owned games)', () => {

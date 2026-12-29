@@ -60,6 +60,8 @@ async function seedEverything() {
     gamePrefs: { '13': { preferredPlaytime: 60 } },
     blacklistedIds: ['99'],
     blacklistedGames: { '99': game('99') },
+    removedIds: ['16'],
+    removedGames: { '16': game('16') },
     activeUser: 'sam',
     fetchStatus: 'success',
     lastUpdated: 123,
@@ -114,6 +116,8 @@ describe('deleteAllMyData', () => {
     expect(col.gamePrefs).toEqual({});
     expect(col.blacklistedIds).toEqual([]);
     expect(col.blacklistedGames).toEqual({});
+    expect(col.removedIds).toEqual([]);
+    expect(col.removedGames).toEqual({});
     expect(col.activeUser).toBeNull();
     expect(col.fetchStatus).toBe('idle');
     expect(col.lastUpdated).toBeNull();

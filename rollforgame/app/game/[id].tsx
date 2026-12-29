@@ -70,7 +70,6 @@ export default function GameScreen() {
   const pref = useCollectionStore((s) => s.gamePrefs[id]);
   const setGamePref = useCollectionStore((s) => s.setGamePref);
   const toggleGame = useCollectionStore((s) => s.toggleGame);
-  const removeGame = useCollectionStore((s) => s.removeGame);
   const blacklistGame = useCollectionStore((s) => s.blacklistGame);
   const removeCustomGame = useCollectionStore((s) => s.removeCustomGame);
   const friendGames = useMemo(() => friends.flatMap((f) => f.games), [friends]);
@@ -187,18 +186,10 @@ export default function GameScreen() {
       ]);
       return;
     }
-    Alert.alert('Remove game', `What would you like to do with "${owned.title}"?`, [
+    Alert.alert('Hide from collection', `Hide "${owned.title}"? It won't show up or be rolled. You can bring it back in Settings.`, [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Remove (this session)',
-        onPress: () => {
-          removeGame(owned.bggId);
-          router.back();
-        },
-      },
-      {
-        text: 'Always Exclude',
-        style: 'destructive',
+        text: 'Hide',
         onPress: () => {
           blacklistGame(owned.bggId);
           router.back();
@@ -412,7 +403,11 @@ export default function GameScreen() {
 
           {owned && (owned.source === 'own' || owned.source === 'custom') && (
             <TouchableOpacity onPress={confirmRemove} accessibilityRole="button" className="py-3">
-              <Text className="text-danger text-sm">{owned.source === 'custom' ? 'Delete this game…' : 'Remove from collection…'}</Text>
+              {isCustom ? (
+                <Text className="text-danger text-sm">Delete this game…</Text>
+              ) : (
+                <Text className="text-textSecondary text-sm">Hide from collection…</Text>
+              )}
             </TouchableOpacity>
           )}
 

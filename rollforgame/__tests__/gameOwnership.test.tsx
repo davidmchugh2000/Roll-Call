@@ -126,7 +126,7 @@ describe('game page: collection status and owners', () => {
     expect(Object.keys(await loadManualAdds())).toEqual(['13']);
   });
 
-  it('brings back an "Always Exclude" game when added again', async () => {
+  it('brings back a hidden game when added again', async () => {
     await act(async () => useCollectionStore.setState({ blacklistedIds: ['13'] }));
     const tree = await render();
     const button = tree.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === 'Add to my collection')[0];

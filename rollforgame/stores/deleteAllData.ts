@@ -24,7 +24,7 @@ export const APP_KEY_PREFIX = '@rfg/';
 
 /** What the confirmation says before deleting. */
 export const DELETE_ALL_MESSAGE =
-  "This removes your username, saved collections, friends, play log, recent searches, preferences, your own prices, exclusions and cached prices from this phone. It can't be undone.";
+  "This removes your username, saved collections, friends, play log, recent searches, preferences, your own prices, hidden games and cached prices from this phone. It can't be undone.";
 
 /** The app's own keys among all AsyncStorage keys. */
 export function appStorageKeys(keys: readonly string[]): string[] {
