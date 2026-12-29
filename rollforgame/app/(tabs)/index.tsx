@@ -290,7 +290,7 @@ export default function RollScreen() {
   // by hand, or friends' games, roll without one.
   if (!bggUsername && !hasAnyGames) {
     return (
-      <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
+      <SafeAreaView className="flex-1 bg-background items-center justify-center px-6" edges={['top']}>
         <InlineSetup onSubmit={startSetup} onAddYourself={() => router.push('/search')} />
       </SafeAreaView>
     );
@@ -315,7 +315,7 @@ export default function RollScreen() {
   // The first sync is running and nothing is saved yet.
   if (games.length === 0 && (fetchStatus === 'loading' || setup === 'started')) {
     return (
-      <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
+      <SafeAreaView className="flex-1 bg-background items-center justify-center px-6" edges={['top']}>
         <FirstSyncProgress progress={syncProgress} username={bggUsername} />
         {changeUsernameLink}
       </SafeAreaView>
@@ -325,7 +325,7 @@ export default function RollScreen() {
   // BGG fetch failed and there is nothing saved to roll from
   if (fetchStatus === 'error' && !hasAnyGames) {
     return (
-      <SafeAreaView className="flex-1 bg-background items-center justify-center px-6">
+      <SafeAreaView className="flex-1 bg-background items-center justify-center px-6" edges={['top']}>
         <Text className="text-textPrimary text-lg font-semibold mb-2">Couldn't load collection</Text>
         <Text className="text-textSecondary text-sm text-center mb-2">{errorMessage}</Text>
         {/* Asking again won't help a username BGG doesn't know. */}
@@ -432,7 +432,7 @@ export default function RollScreen() {
   );
 
   return (
-    <SafeAreaView className="flex-1 bg-background">
+    <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScrollView
         {...scrollProps}
         contentContainerStyle={{ flexGrow: 1 }}

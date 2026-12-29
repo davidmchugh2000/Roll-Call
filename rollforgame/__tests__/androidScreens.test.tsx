@@ -70,7 +70,8 @@ describe('on Android', () => {
     const around = tree.root
       .findAll((n) => Array.isArray(n.props.edges))
       .filter((n) => (n as unknown as Tree['root']).findAll((m) => m.props.placeholder === 'Search mechanisms…').length > 0);
-    expect(around[0]?.props.edges).toEqual(['top', 'bottom']);
+    // The innermost is the sheet's own; the screen around it pads the top only.
+    expect(around.at(-1)?.props.edges).toEqual(['top', 'bottom']);
   });
 
   it('the custom game form makes room for the keyboard', async () => {

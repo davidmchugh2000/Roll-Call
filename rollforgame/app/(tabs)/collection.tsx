@@ -161,7 +161,7 @@ export default function CollectionScreen() {
   const shownAllOn = shownCount > 0 && found.every((g) => g.enabled);
 
   return (
-    <SafeAreaView className="flex-1 bg-background">
+    <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       {/* Header */}
       <View className="px-4 pt-6 pb-3" style={readableColumn}>
         <View className="flex-row items-center justify-between mb-1">
