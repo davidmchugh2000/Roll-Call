@@ -100,6 +100,25 @@ describe('Collection screen', () => {
     expect(Object.values(enabled()).every((v) => !v)).toBe(true);
   });
 
+  it('sorts by complexity by the real weight, your own rating first and unknown last', async () => {
+    await act(async () => {
+      useCollectionStore.setState({
+        games: [
+          game('1', { title: 'Azul', averageWeight: 1.77, complexityLabel: 'Light' }),
+          game('2', { title: 'Codenames', averageWeight: 1.26, complexityLabel: 'Light' }),
+          game('3', { title: 'Homemade', averageWeight: 0, complexityLabel: 'Light' }),
+          game('4', { title: 'Brass', averageWeight: 3.9, complexityLabel: 'Heavy' }),
+          game('5', { title: 'Wingspan', averageWeight: 2.4, complexityLabel: 'Medium Light' }),
+        ],
+        gamePrefs: { '4': { manualWeight: 1.5 } },
+      });
+    });
+    await act(() => byLabel('Sort by weight')[0].props.onPress());
+    const t = textOf(tree!);
+    const order = ['Codenames', 'Brass', 'Azul', 'Wingspan', 'Homemade'];
+    expect([...order].sort((a, b) => t.indexOf(a) - t.indexOf(b))).toEqual(order);
+  });
+
   it('sorts by "Not played lately": never played first, then longest ago (B3)', async () => {
     // Day counts are calendar days; a fixed midday clock keeps them stable at any real time of day.
     const now = new Date(2026, 5, 15, 12, 0, 0).getTime();

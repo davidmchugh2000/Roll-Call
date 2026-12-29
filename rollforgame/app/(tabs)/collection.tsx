@@ -24,6 +24,7 @@ import { formatPlayers } from '@/services/catalogDetails';
 import { thumbUri } from '@/services/expansionThumbs';
 import { buildGameIndex, searchGames } from '@/services/search';
 import { byNotPlayedLately, daysAgoText, daysBetween, type PlayLog } from '@/services/plays';
+import { effectiveWeight } from '@/services/rollFilter';
 import { usePlaysStore } from '@/stores/playsStore';
 import type { GameEntry, GamePref, ComplexityLabel } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
@@ -35,7 +36,7 @@ import { Toggle } from '@/components/Toggle';
 import { CollectionWorthLine } from '@/components/CollectionWorthLine';
 import { DiceIcon } from '@/components/DiceIcon';
 
-const COMPLEXITY_ORDER = ['Light', 'Medium Light', 'Medium', 'Medium Heavy', 'Heavy'];
+const UNKNOWN_WEIGHT_LAST = 99;
 
 type SortKey = 'name' | 'complexity' | 'players' | 'time' | 'played';
 const SORT_KEYS: SortKey[] = ['name', 'complexity', 'players', 'time', 'played'];
@@ -92,9 +93,11 @@ export default function CollectionScreen() {
         case 'name':
           return a.title.localeCompare(b.title);
         case 'complexity':
+          // By weight (your own rating first), lightest first; unknown weights last.
           return (
-            COMPLEXITY_ORDER.indexOf(a.complexityLabel) -
-            COMPLEXITY_ORDER.indexOf(b.complexityLabel)
+            (effectiveWeight(a, gamePrefs[a.bggId]) || UNKNOWN_WEIGHT_LAST) -
+              (effectiveWeight(b, gamePrefs[b.bggId]) || UNKNOWN_WEIGHT_LAST) ||
+            a.title.localeCompare(b.title)
           );
         case 'players':
           return b.maxPlayers - a.maxPlayers;
@@ -113,7 +116,7 @@ export default function CollectionScreen() {
       base,
       expansions: expansionMap.get(base.bggId) ?? [],
     }));
-  }, [games, search, searchIndex, sortKey, plays]);
+  }, [games, search, searchIndex, sortKey, plays, gamePrefs]);
 
   // Pull to refresh: the spinner shows for a pull, not for background syncs.
   const [pulling, setPulling] = useState(false);

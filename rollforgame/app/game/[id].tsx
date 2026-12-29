@@ -281,7 +281,9 @@ export default function GameScreen() {
               />
               <View className="flex-row flex-wrap" style={{ gap: 8 }}>
                 {showTime && <InfoChip label="Time" value={timeText} />}
-                {weight > 0 && <ComplexityChip gameId={id} name={name} weight={weight} />}
+                {(weight > 0 || (pref?.manualWeight ?? 0) > 0) && (
+                  <ComplexityChip gameId={id} name={name} weight={weight} yourWeight={pref?.manualWeight} />
+                )}
               </View>
             </View>
           )}
