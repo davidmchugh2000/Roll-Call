@@ -82,6 +82,13 @@ describe('Collection screen', () => {
     expect(textOf(tree!)).not.toContain('Azul');
   });
 
+  it('leaves the clear button to iPhone, which draws its own', async () => {
+    await type('a');
+    expect(byLabel('Clear search')).toHaveLength(0);
+    const input = tree!.root.findAll((n) => n.props.accessibilityLabel === 'Search games' && 'onChangeText' in n.props)[0];
+    expect(input.props.clearButtonMode).toBe('while-editing');
+  });
+
   it('search box: no autocorrect or spellcheck, and a tap on a game counts while the keyboard is up', async () => {
     await type('a');
     const input = tree!.root.findAll((n) => n.props.accessibilityLabel === 'Search games' && 'onChangeText' in n.props)[0];

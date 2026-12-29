@@ -38,6 +38,7 @@ import { useAppTheme } from '@/theme/useAppTheme';
 import { complexityColor } from '@/theme/themes';
 import { Heading, cardShape, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { Chip } from '@/components/Chip';
+import { ClearTextButton, CLEAR_TEXT_ROOM } from '@/components/ClearTextButton';
 import { IconButton, TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
 import { TimeRangeSlider } from '@/components/TimeRangeSlider';
 import { FirstSyncProgress, InlineSetup } from '@/components/Onboarding';
@@ -541,7 +542,8 @@ export default function RollScreen() {
                 presentationStyle="pageSheet"
                 onRequestClose={() => setShowMechModal(false)}
               >
-                <View style={{ flex: 1, backgroundColor: c.background }}>
+                {/* Android draws a sheet under the status and navigation bars; an iPhone sheet starts below them. */}
+                <SafeAreaView style={{ flex: 1, backgroundColor: c.background }} edges={Platform.OS === 'android' ? ['top', 'bottom'] : []}>
                   {/* Header */}
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: c.border, ...readableColumn }}>
                     <TouchableOpacity
@@ -565,13 +567,14 @@ export default function RollScreen() {
                       onChangeText={setMechSearch}
                       placeholder="Search mechanisms…"
                       placeholderTextColor={c.textMuted}
-                      style={{ backgroundColor: c.surface, color: c.textPrimary, ...controlShape(theme), paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, borderColor: c.border }}
+                      style={{ backgroundColor: c.surface, color: c.textPrimary, ...controlShape(theme), paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, borderColor: c.border, ...CLEAR_TEXT_ROOM }}
                       autoCorrect={false}
                       spellCheck={false}
                       autoComplete="off"
                       autoCapitalize="none"
                       clearButtonMode="while-editing"
                     />
+                    <ClearTextButton value={mechSearch} onClear={() => setMechSearch('')} label="Clear mechanism search" right={12} />
                   </View>
 
                   {/* List */}
@@ -603,7 +606,7 @@ export default function RollScreen() {
                       ) : null
                     }
                   />
-                </View>
+                </SafeAreaView>
               </Modal>
             </>
           )}

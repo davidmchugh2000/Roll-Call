@@ -12,7 +12,6 @@ import {
   Modal,
   ScrollView,
   KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -32,6 +31,7 @@ import { useAppTheme } from '@/theme/useAppTheme';
 import { EmptyState } from '@/components/EmptyState';
 import { Heading, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { Chip } from '@/components/Chip';
+import { ClearTextButton, CLEAR_TEXT_ROOM } from '@/components/ClearTextButton';
 import { IconButton } from '@/components/IconButton';
 import { Toggle } from '@/components/Toggle';
 import { CollectionWorthLine } from '@/components/CollectionWorthLine';
@@ -194,20 +194,23 @@ export default function CollectionScreen() {
         {showWorth && <CollectionWorthLine />}
 
         {/* Search bar */}
-        <TextInput
-          className="bg-surface text-textPrimary px-4 py-3 mb-3 border-border"
-          style={controlShape(theme)}
-          placeholder="Search games…"
-          placeholderTextColor={theme.colors.textMuted}
-          accessibilityLabel="Search games"
-          value={search}
-          onChangeText={setSearch}
-          autoCorrect={false}
-          spellCheck={false}
-          autoComplete="off"
-          autoCapitalize="none"
-          clearButtonMode="while-editing"
-        />
+        <View className="mb-3">
+          <TextInput
+            className="bg-surface text-textPrimary px-4 py-3 border-border"
+            style={[controlShape(theme), CLEAR_TEXT_ROOM]}
+            placeholder="Search games…"
+            placeholderTextColor={theme.colors.textMuted}
+            accessibilityLabel="Search games"
+            value={search}
+            onChangeText={setSearch}
+            autoCorrect={false}
+            spellCheck={false}
+            autoComplete="off"
+            autoCapitalize="none"
+            clearButtonMode="while-editing"
+          />
+          <ClearTextButton value={search} onClear={() => setSearch('')} label="Clear search" />
+        </View>
 
         {/* Sort buttons */}
         <View className="flex-row flex-wrap mb-3" style={{ gap: 6 }}>
@@ -427,7 +430,7 @@ function AddCustomGameModal({
     >
       <SafeAreaView className="flex-1 bg-background">
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior="padding"
           style={{ flex: 1 }}
         >
           <ScrollView contentContainerStyle={{ paddingBottom: 40, ...readableColumn }} keyboardShouldPersistTaps="handled">

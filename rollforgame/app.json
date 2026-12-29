@@ -33,7 +33,13 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "package": "com.rollforgame.app",
-      "predictiveBackGestureEnabled": false
+      "backgroundColor": "#0E1116",
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -42,7 +48,8 @@
     "plugins": [
       "expo-router",
       "./plugins/withThemeIcons",
-      "./plugins/withMidnightSplash"
+      "./plugins/withMidnightSplash",
+      "./plugins/withAndroidStorageLimit"
     ]
   }
 }
