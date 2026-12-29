@@ -16,7 +16,7 @@ A React Native app (iOS-first) that pulls your BoardGameGeek collection and rand
 - **Friends**: add a friend's BGG username and mark them as playing on the Roll tab to roll from their collection too; switch their games on or off on the Friends tab
 - **Collection management**: toggle games in or out of the roll pool, hide games you never want rolled, and bring hidden games back from Settings
 - **Expansion handling**: expansions are grouped under their base game, and rolled only when the Expansions filter is on (player count extensions never are)
-- **Manual game add**: search BGG and add any game that is not in your owned collection
+- **Manual game add**: search BGG and add any game that is not in your owned collection, with the + on each search result (one after another) or from the game page
 - **Game search**: as-you-type, typo-tolerant search over the top 20,000 ranked BGG games, bundled in the app (works offline)
 - **Deals**: each searched game's page shows the best current offers from [BoardGamePrices.com](https://boardgameprices.com) for your region, with a chip for each other edition (deluxe, anniversary...) that is sold
 

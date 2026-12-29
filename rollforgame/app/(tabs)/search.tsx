@@ -24,6 +24,7 @@ import { useFriendsStore } from '@/stores/friendsStore';
 import { useRecentSearchesStore } from '@/stores/recentSearchesStore';
 import { ownersIndex, ownershipBadge } from '@/services/recentSearches';
 import { useWishlistIds } from '@/hooks/useWishlistIds';
+import { useQuickAdd } from '@/hooks/useQuickAdd';
 
 const DEBOUNCE_MS = 120;
 const MAX_QUERY_LENGTH = 100;
@@ -63,6 +64,7 @@ export default function SearchScreen() {
   const owners = useMemo(() => ownersIndex(friends), [friends]);
   const badgeFor = (id: string) => ownershipBadge(id, ownedIds, owners);
   const wishlistIds = useWishlistIds();
+  const quickAdd = useQuickAdd();
 
   useEffect(() => {
     void loadRecent();
@@ -113,6 +115,12 @@ export default function SearchScreen() {
     // A search counts as recent once it led to a game.
     if (trimmed) noteSearch(trimmed);
     router.push({ pathname: '/game/[id]', params: { id, name, year: String(year || '') } });
+  };
+
+  const addFromRow = (id: string, name: string, year: number) => {
+    // Adding is as good as opening: the search led to a game.
+    if (trimmed) noteSearch(trimmed);
+    void quickAdd.add(id, name, year);
   };
 
   const searchOnline = async () => {
@@ -184,6 +192,9 @@ export default function SearchScreen() {
             badge={badgeFor(item.id)}
             wishlisted={wishlistIds.has(item.id)}
             onPress={() => openGame(item.id, item.name, item.year)}
+            collection={quickAdd.stateFor(item.id)}
+            onAdd={() => addFromRow(item.id, item.name, item.year)}
+            onUndo={() => void quickAdd.undo(item.id)}
           />
         )}
         ListEmptyComponent={
@@ -243,6 +254,9 @@ export default function SearchScreen() {
                     badge={badgeFor(r.id)}
                     wishlisted={wishlistIds.has(r.id)}
                     onPress={() => openGame(r.id, r.name, r.year)}
+                    collection={quickAdd.stateFor(r.id)}
+                    onAdd={() => addFromRow(r.id, r.name, parseInt(r.year, 10) || 0)}
+                    onUndo={() => void quickAdd.undo(r.id)}
                   />
                 ))}
                 {!onlineForQuery && (
