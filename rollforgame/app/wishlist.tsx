@@ -23,6 +23,7 @@ import { deviceLocale } from '@/services/prices';
 import { shortPrice } from '@/services/priceMemory';
 import { ownPriceText } from '@/services/ownPrices';
 import { BOARDGAMEPRICES_URL } from '@/components/CollectionWorthLine';
+import { ClearTextButton, CLEAR_TEXT_ROOM } from '@/components/ClearTextButton';
 import { EmptyState } from '@/components/EmptyState';
 import { IconButton, TEXT_LINK_HIT_SLOP } from '@/components/IconButton';
 import { WishlistFilterSheet } from '@/components/WishlistFilterSheet';
@@ -184,20 +185,23 @@ export default function WishlistScreen() {
         {!!statusNote && <Text className="text-textMuted text-xs mt-1">{statusNote}</Text>}
         {items.length > 0 && (
           <View className="flex-row items-center mt-3" style={{ gap: 12 }}>
-            <TextInput
-              className="flex-1 bg-surface text-textPrimary px-4 py-3 border-border"
-              style={controlShape(theme)}
-              placeholder="Search wishlist…"
-              placeholderTextColor={theme.colors.textMuted}
-              accessibilityLabel="Search wishlist"
-              value={search}
-              onChangeText={setSearch}
-              autoCorrect={false}
-              spellCheck={false}
-              autoComplete="off"
-              autoCapitalize="none"
-              clearButtonMode="while-editing"
-            />
+            <View className="flex-1">
+              <TextInput
+                className="bg-surface text-textPrimary px-4 py-3 border-border"
+                style={[controlShape(theme), CLEAR_TEXT_ROOM]}
+                placeholder="Search wishlist…"
+                placeholderTextColor={theme.colors.textMuted}
+                accessibilityLabel="Search wishlist"
+                value={search}
+                onChangeText={setSearch}
+                autoCorrect={false}
+                spellCheck={false}
+                autoComplete="off"
+                autoCapitalize="none"
+                clearButtonMode="while-editing"
+              />
+              <ClearTextButton value={search} onClear={() => setSearch('')} label="Clear search" />
+            </View>
             <IconButton
               accessibilityLabel={`Sort and filter${filterCount > 0 ? `, ${filterCount} ${filterCount === 1 ? 'filter' : 'filters'} on` : ''}`}
               onPress={() => {
