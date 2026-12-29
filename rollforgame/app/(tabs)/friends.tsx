@@ -307,11 +307,11 @@ function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry
 
   const handleRemove = () => {
     Alert.alert(
-      'Remove game',
-      `Remove "${game.title}" from ${username}'s games?`,
+      'Hide game',
+      `Hide "${game.title}" from ${username}'s games? You can bring it back in Settings.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: onRemove },
+        { text: 'Hide', onPress: onRemove },
       ]
     );
   };
@@ -354,7 +354,7 @@ function FriendGameRow({ game, username, onToggle, onRemove }: { game: GameEntry
       </TouchableOpacity>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 10, gap: 10 }}>
         <Toggle accessibilityLabel={`Include ${game.title} in rolls`} value={game.enabled} onValueChange={onToggle} />
-        <IconButton accessibilityLabel={`Remove ${game.title}`} onPress={handleRemove} size={28}>
+        <IconButton accessibilityLabel={`Hide ${game.title}`} onPress={handleRemove} size={28}>
           <Text style={{ color: theme.colors.danger, fontSize: 14 }}>✕</Text>
         </IconButton>
       </View>

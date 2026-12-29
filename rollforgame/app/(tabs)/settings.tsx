@@ -23,6 +23,7 @@ import { AppearancePicker } from '@/components/AppearancePicker';
 import { Chip } from '@/components/Chip';
 import { StepSlider } from '@/components/StepSlider';
 import { ROLL_STYLES } from '@/services/rollStyle';
+import { getCatalogGame } from '@/services/search';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
 import { PRIVACY_POLICY_URL } from '@/services/links';
@@ -55,6 +56,16 @@ export default function SettingsScreen() {
   const blacklistedIds = useCollectionStore((s) => s.blacklistedIds);
   const blacklistedGames = useCollectionStore((s) => s.blacklistedGames);
   const unblacklistGame = useCollectionStore((s) => s.unblacklistGame);
+  const removedIds = useCollectionStore((s) => s.removedIds);
+  const removedGames = useCollectionStore((s) => s.removedGames);
+  const restoreRemovedGames = useCollectionStore((s) => s.restoreRemovedGames);
+  // Hidden now, or removed with an earlier version's "Remove".
+  const hiddenIds = [...new Set([...blacklistedIds, ...removedIds])];
+  const restoreHidden = (ids: string[]) => {
+    ids.filter((id) => blacklistedIds.includes(id)).forEach((id) => unblacklistGame(id));
+    const removed = ids.filter((id) => removedIds.includes(id));
+    if (removed.length) restoreRemovedGames(removed);
+  };
 
   const removedFriendGames = useFriendsStore((s) => s.removedFriendGames);
   const restoreFriendGame = useFriendsStore((s) => s.restoreFriendGame);
@@ -64,8 +75,8 @@ export default function SettingsScreen() {
   );
 
   const [usernameInput, setUsernameInput] = useState(bggUsername);
-  const [excludedExpanded, setExcludedExpanded] = useState(false);
-  const [excludedFriendExpanded, setExcludedFriendExpanded] = useState(false);
+  const [hiddenExpanded, setHiddenExpanded] = useState(false);
+  const [hiddenFriendExpanded, setHiddenFriendExpanded] = useState(false);
 
   const handleSaveAccount = () => {
     const trimmedUser = usernameInput.trim();
@@ -285,27 +296,28 @@ export default function SettingsScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Excluded games section */}
-          {blacklistedIds.length > 0 && (
+          {/* Hidden games section */}
+          {hiddenIds.length > 0 && (
             <>
               <TouchableOpacity
-                onPress={() => setExcludedExpanded((v) => !v)}
+                onPress={() => setHiddenExpanded((v) => !v)}
                 accessibilityRole="button"
-                accessibilityState={{ expanded: excludedExpanded }}
+                accessibilityState={{ expanded: hiddenExpanded }}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
               >
                 <Text style={{ color: theme.colors.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
-                  Excluded games ({blacklistedIds.length})
+                  Hidden games ({hiddenIds.length})
                 </Text>
-                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{excludedExpanded ? '▲' : '▼'}</Text>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{hiddenExpanded ? '▲' : '▼'}</Text>
               </TouchableOpacity>
-              {excludedExpanded && (
+              {hiddenExpanded && (
               <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
                 <Text className="text-textSecondary text-sm mb-3">
-                  These games are permanently excluded and won't return on sync.
+                  These games stay out of your collection and rolls, even after a sync, until you restore them.
                 </Text>
-                {blacklistedIds.map((id) => {
-                  const info = blacklistedGames[id];
+                {hiddenIds.map((id) => {
+                  const info = blacklistedGames[id] ?? removedGames[id];
+                  const title = info?.title ?? getCatalogGame(id)?.name ?? `Game ${id}`;
                   const uri = thumbUri(info?.thumbnail);
                   return (
                     <View
@@ -323,12 +335,12 @@ export default function SettingsScreen() {
                         </View>
                       )}
                       <Text className="text-textSecondary text-sm flex-1" numberOfLines={1}>
-                        {info?.title ?? id}
+                        {title}
                       </Text>
                       <TouchableOpacity
-                        onPress={() => unblacklistGame(id)}
+                        onPress={() => restoreHidden([id])}
                         accessibilityRole="button"
-                        accessibilityLabel={`Restore ${info?.title ?? id}`}
+                        accessibilityLabel={`Restore ${title}`}
                         style={{ paddingHorizontal: 12, paddingVertical: 6, ...controlShape(theme), borderColor: theme.colors.border, marginLeft: 8 }}
                       >
                         <Text className="text-link text-xs font-semibold">Restore</Text>
@@ -341,43 +353,43 @@ export default function SettingsScreen() {
                   accessibilityRole="button"
                   onPress={() => {
                     Alert.alert(
-                      'Clear all exclusions',
-                      'Restore all excluded games? They will return on your next sync.',
+                      'Restore all hidden games',
+                      'Bring every hidden game back to your collection?',
                       [
                         { text: 'Cancel', style: 'cancel' },
                         {
-                          text: 'Clear all',
-                          onPress: () => blacklistedIds.forEach((id) => unblacklistGame(id)),
+                          text: 'Restore all',
+                          onPress: () => restoreHidden(hiddenIds),
                         },
                       ]
                     );
                   }}
                 >
-                  <Text className="text-link text-sm font-semibold">Clear all exclusions</Text>
+                  <Text className="text-link text-sm font-semibold">Restore all hidden games</Text>
                 </TouchableOpacity>
               </View>
               )}
             </>
           )}
 
-          {/* Excluded friend games section */}
+          {/* Hidden friend games section */}
           {allRemovedFriendEntries.length > 0 && (
             <>
               <TouchableOpacity
-                onPress={() => setExcludedFriendExpanded((v) => !v)}
+                onPress={() => setHiddenFriendExpanded((v) => !v)}
                 accessibilityRole="button"
-                accessibilityState={{ expanded: excludedFriendExpanded }}
+                accessibilityState={{ expanded: hiddenFriendExpanded }}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingVertical: 10, paddingHorizontal: 4 }}
               >
                 <Text style={{ color: theme.colors.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 }}>
-                  Excluded friend games ({allRemovedFriendEntries.length})
+                  Hidden friend games ({allRemovedFriendEntries.length})
                 </Text>
-                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{excludedFriendExpanded ? '▲' : '▼'}</Text>
+                <Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{hiddenFriendExpanded ? '▲' : '▼'}</Text>
               </TouchableOpacity>
-              {excludedFriendExpanded && (
+              {hiddenFriendExpanded && (
               <View className="bg-surface p-4 border-border mb-6" style={cardShape(theme)}>
                 <Text className="text-textSecondary text-sm mb-3">
-                  These games are hidden from friends' collections and won't return on sync.
+                  These games stay out of your friends' collections, even after a sync, until you restore them.
                 </Text>
                 {allRemovedFriendEntries.map(({ username, game }) => {
                   const uri = thumbUri(game.thumbnail);
@@ -417,7 +429,7 @@ export default function SettingsScreen() {
                   onPress={() => {
                     Alert.alert(
                       'Restore all friend games',
-                      'Restore all excluded friend games? They will return on your next sync.',
+                      "Bring every hidden game back to your friends' collections?",
                       [
                         { text: 'Cancel', style: 'cancel' },
                         {

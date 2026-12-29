@@ -14,7 +14,7 @@ A React Native app (iOS-first) that pulls your BoardGameGeek collection and rand
 - **BGG poll awareness**: uses BGG's community "Best / Recommended / Not Recommended" poll per player count to skip poorly rated counts (threshold is adjustable in Settings)
 - **Local-first**: your collection is cached on-device and loads instantly; it re-syncs in the background once the cache is more than 24 hours old
 - **Friends**: add a friend's BGG username to include their collection in your rolls; toggle per friend and per game
-- **Collection management**: toggle games in or out of the roll pool, exclude games permanently, and restore excluded games from Settings
+- **Collection management**: toggle games in or out of the roll pool, hide games you never want rolled, and bring hidden games back from Settings
 - **Expansion handling**: expansions are grouped under their base game and never rolled on their own
 - **Manual game add**: search BGG and add any game that is not in your owned collection
 - **Game search**: as-you-type, typo-tolerant search over the top 20,000 ranked BGG games, bundled in the app (works offline)
@@ -49,7 +49,7 @@ rollforgame/
 │   │   ├── index.tsx        # Roll screen (filters + random pick)
 │   │   ├── collection.tsx   # Collection list, expansions, manual add
 │   │   ├── friends.tsx      # Friends + per-game toggles
-│   │   └── settings.tsx     # BGG username, poll threshold, force sync, excluded games
+│   │   └── settings.tsx     # BGG username, poll threshold, force sync, hidden games
 │   ├── game/[id].tsx        # Game detail + per-game preferences
 │   └── catalog/[id].tsx     # Any BGG game (from Search): details + deals
 ├── components/              # Small shared UI pieces (deals list, result row, BGG attribution)

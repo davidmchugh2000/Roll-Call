@@ -49,7 +49,7 @@ export function CollectionStatus({
   }
 
   const add = async () => {
-    // An "Always Exclude" game would be hidden again by every sync.
+    // A game hidden with "Hide from collection" would be hidden again by every sync.
     if (blacklisted) await unblacklistGame(bggId);
     const friendGame = friends.flatMap((f) => f.games).find((g) => g.bggId === bggId);
     await addGame(collectionEntryFor(bggId, { details, friendGame, name, year }));

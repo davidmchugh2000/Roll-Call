@@ -136,7 +136,7 @@ describe('Settings screen', () => {
     expect(textOf(tree!)).not.toContain('143');
   });
 
-  it('restores every excluded friend game at once (P10)', async () => {
+  it('restores every hidden friend game at once (P10)', async () => {
     const restore = jest.fn();
     useFriendsStore.setState({
       restoreFriendGame: restore,
@@ -147,21 +147,60 @@ describe('Settings screen', () => {
     });
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await render();
-    await press('Excluded friend games (3)');
+    await press('Hidden friend games (3)');
     await press('Restore all');
     alert.mock.calls[0][2]!.find((b) => b.text === 'Restore all')!.onPress!();
     expect(restore.mock.calls).toEqual([['bob', '1'], ['ann', '2'], ['ann', '3']]);
   });
 });
 
+describe('Settings: hidden games', () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    useCollectionStore.setState({
+      games: [game('1')],
+      blacklistedIds: ['5'],
+      blacklistedGames: { '5': game('5', { title: 'Azul' }) },
+      removedIds: ['6', '13', '99999999'],
+      removedGames: { '6': game('6', { title: 'Wingspan' }) },
+    });
+  });
+  const shown = () => useCollectionStore.getState().games.map((g) => g.title);
+  const hiddenLeft = () => [...useCollectionStore.getState().blacklistedIds, ...useCollectionStore.getState().removedIds];
+  const restore = (title: string) =>
+    act(async () => tree!.root.findAll((n) => typeof n.props.onPress === 'function' && n.props.accessibilityLabel === `Restore ${title}`)[0].props.onPress());
+
+  it('lists games hidden now and removed earlier by name, each with Restore', async () => {
+    await render();
+    await press('Hidden games (4)');
+    for (const name of ['Azul', 'Wingspan', 'Catan', 'Game 99999999']) expect(textOf(tree!)).toContain(name);
+    await restore('Wingspan');
+    await restore('Azul');
+    await restore('Catan');
+    expect(shown()).toEqual(['Game 1', 'Wingspan', 'Azul', 'Catan']);
+    expect(hiddenLeft()).toEqual(['99999999']);
+  });
+
+  it('restores all of them at once, after asking', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render();
+    await press('Hidden games (4)');
+    await press('Restore all hidden games');
+    await act(async () => alert.mock.calls[0][2]!.find((b) => b.text === 'Restore all')!.onPress!());
+    expect(shown().sort()).toEqual(['Azul', 'Catan', 'Game 1', 'Game 99999999', 'Wingspan']);
+    expect(hiddenLeft()).toEqual([]);
+    expect(textOf(tree!)).not.toContain('Hidden games');
+  });
+});
+
 describe('Settings: accessibility', () => {
-  it('excluded-game headers say whether they are open, and Restore names the game', async () => {
+  it('hidden-game headers say whether they are open, and Restore names the game', async () => {
     useFriendsStore.setState({
       removedFriendGames: { bob: [game('1', { title: 'Azul', source: 'friend', friendUsername: 'bob' })] },
     });
     await render();
     const header = () =>
-      tree!.root.findAll((n) => typeof n.props.onPress === 'function' && text(n).startsWith('Excluded friend games (1)'))[0];
+      tree!.root.findAll((n) => typeof n.props.onPress === 'function' && text(n).startsWith('Hidden friend games (1)'))[0];
     expect(header().props).toMatchObject({ accessibilityRole: 'button', accessibilityState: { expanded: false } });
     await act(() => header().props.onPress());
     expect(header().props.accessibilityState).toEqual({ expanded: true });

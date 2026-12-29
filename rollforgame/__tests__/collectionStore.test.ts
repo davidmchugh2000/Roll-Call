@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as api from '@/services/bggApi';
 import { useCollectionStore } from '@/stores/collectionStore';
-import { saveCollection, loadCollection, isCollectionStale, saveManualAdds, loadManualAdds } from '@/services/cache';
+import { saveCollection, loadCollection, isCollectionStale, saveManualAdds, loadManualAdds, saveRemovedIds, loadRemovedIds } from '@/services/cache';
 import { colItem, thingItem, game } from './helpers/fixtures';
 import { checkSyncAnswer, resetSyncAnswerChecks } from '@/services/collectionMerge';
 
@@ -168,15 +168,15 @@ describe('manual adds and removals persist (H4)', () => {
     expect(ids()).toEqual(['1', '2', '99']);
   });
 
-  it('keeps a removed game hidden after a restart', async () => {
-    await useCollectionStore.getState().removeGame('2');
+  it('keeps a hidden game hidden after a restart', async () => {
+    await useCollectionStore.getState().blacklistGame('2');
     await restart();
     expect(ids()).toEqual(['1']);
   });
 
   it('keeps both after a BGG sync', async () => {
     await useCollectionStore.getState().addGame(game('99'));
-    await useCollectionStore.getState().removeGame('2');
+    await useCollectionStore.getState().blacklistGame('2');
     mocked.fetchCollection.mockResolvedValue([colItem('1'), colItem('2'), colItem('3')]);
     mocked.fetchThingDetails.mockResolvedValue([thingItem('1'), thingItem('2'), thingItem('3')]);
 
@@ -186,24 +186,93 @@ describe('manual adds and removals persist (H4)', () => {
     expect(ids()).toEqual(['1', '3', '99']);
   });
 
-  it('re-adding a removed game brings it back', async () => {
-    await useCollectionStore.getState().removeGame('2');
+  it('re-adding a game removed by an earlier version brings it back', async () => {
+    await saveRemovedIds(['2'], USER);
+    await restart();
+    expect(ids()).toEqual(['1']);
     await useCollectionStore.getState().addGame(game('2'));
     await restart();
     expect(ids().sort()).toEqual(['1', '2']);
   });
 
-  it('removing a hand-added game forgets it', async () => {
+  it('a hidden hand-added game stays hidden, and Restore brings it back', async () => {
     await useCollectionStore.getState().addGame(game('99'));
-    await useCollectionStore.getState().removeGame('99');
+    await useCollectionStore.getState().blacklistGame('99');
     await restart();
     expect(ids()).toEqual(['1', '2']);
+    await useCollectionStore.getState().unblacklistGame('99');
+    await restart();
+    expect(ids()).toEqual(['1', '2', '99']);
   });
 
   it('keeps toggles after a restart', async () => {
     await useCollectionStore.getState().toggleGame('1');
     await restart();
     expect(useCollectionStore.getState().games.find((g) => g.bggId === '1')?.enabled).toBe(false);
+  });
+});
+
+// Earlier versions' "Remove (this session)" saved only the game's id.
+describe('games removed by an earlier version', () => {
+  const S = () => useCollectionStore.getState();
+  const ids = () => S().games.map((g) => g.bggId);
+
+  beforeEach(async () => {
+    await saveCollection(USER, [game('1'), game('2', { title: 'Two', enabled: false }), game('3', { title: 'Three' })]);
+    await saveRemovedIds(['2', '3', '13'], USER);
+    await S().loadFromCache(USER);
+  });
+
+  const syncAll = async () => {
+    mocked.fetchCollection.mockResolvedValue([colItem('1'), colItem('2'), colItem('3')]);
+    mocked.fetchThingDetails.mockResolvedValue([thingItem('1'), thingItem('2'), thingItem('3')]);
+    await S().syncCollection(USER, true);
+  };
+
+  it('stay hidden, and can be named from the saved collection', async () => {
+    expect(ids()).toEqual(['1']);
+    expect(S().removedIds).toEqual(['2', '3', '13']);
+    expect(S().removedGames['2'].title).toBe('Two');
+    await syncAll();
+    expect(ids()).toEqual(['1']);
+    expect(Object.keys(S().removedGames)).toEqual(['2', '3']);
+  });
+
+  it('Restore brings one back at once, and it survives a restart and a sync', async () => {
+    await S().restoreRemovedGames(['2']);
+    expect(ids()).toEqual(['1', '2']);
+    expect(S().games[1].enabled).toBe(true);
+    await restart();
+    expect(ids()).toEqual(['1', '2']);
+    expect(S().removedIds).toEqual(['3', '13']);
+    // It is BGG's game, not a hand-added one: it goes if it goes from BGG.
+    expect(S().manualAdds).toEqual({});
+    await syncAll();
+    expect(ids()).toEqual(['1', '2']);
+  });
+
+  it('a hand-added one, which kept no copy, comes back under its name as a hand-added game', async () => {
+    await S().restoreRemovedGames(['2', '3', '13']);
+    expect(S().games.map((g) => g.title)).toEqual(['Game 1', 'Two', 'Three', 'Catan']);
+    await restart();
+    expect(ids()).toEqual(['1', '2', '3', '13']);
+    await syncAll();
+    expect(ids()).toEqual(['1', '2', '3', '13']);
+    expect(await loadRemovedIds(USER)).toEqual([]);
+  });
+
+  it('stay restored when the saved list could not be read at startup', async () => {
+    const real = (AsyncStorage.getItem as jest.Mock).getMockImplementation()!;
+    (AsyncStorage.getItem as jest.Mock).mockImplementation((key: string) =>
+      key.endsWith('/alice/manualAdds') ? Promise.reject(new Error('disk I/O error')) : real(key)
+    );
+    await restart();
+    (AsyncStorage.getItem as jest.Mock).mockImplementation(real);
+    expect(S().overlaysFor).toBeNull();
+    await S().restoreRemovedGames(['2']);
+    await restart();
+    expect(ids()).toEqual(['1', '2']);
+    expect(S().removedIds).toEqual(['3', '13']);
   });
 });
 
@@ -231,7 +300,7 @@ describe('sync races (M1, M2)', () => {
 
     const sync = useCollectionStore.getState().syncCollection(USER, true);
     await useCollectionStore.getState().toggleGame('1');
-    await useCollectionStore.getState().removeGame('2');
+    await useCollectionStore.getState().blacklistGame('2');
     await useCollectionStore.getState().addGame(game('50'));
     bgg.resolve([colItem('1'), colItem('2'), colItem('3')]);
     await sync;

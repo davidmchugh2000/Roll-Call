@@ -211,7 +211,7 @@ describe('screens', () => {
     await act(() => view.props.onClick());
     expect(byLabel(tree, "Include all of bob's games").props.accessibilityRole).toBe('switch');
     expect(byLabel(tree, 'Include Root in rolls').props.accessibilityState).toMatchObject({ checked: true });
-    expect(byLabel(tree, 'Remove Root').props.accessibilityRole).toBe('button');
+    expect(byLabel(tree, 'Hide Root').props.accessibilityRole).toBe('button');
   });
 
   it('Friends: pull to refresh syncs every friend (P1)', async () => {

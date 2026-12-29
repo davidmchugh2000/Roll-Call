@@ -28,6 +28,9 @@ import {
   type ManualAdds,
 } from '@/services/cache';
 import { buildCollection, checkSyncAnswer, enabledStatesOf } from '@/services/collectionMerge';
+import { getCachedCatalogDetails } from '@/services/catalogDetails';
+import { collectionEntryFor } from '@/services/ownership';
+import { getCatalogGame } from '@/services/search';
 import { logFailure } from '@/services/safeStorage';
 import { dataEpoch, isCurrentEpoch } from '@/services/dataEpoch';
 
@@ -45,11 +48,15 @@ type ChoiceEdit = (choices: GameChoices) => Partial<GameChoices>;
 
 type CollectionStore = {
   games: GameEntry[];
+  /** Games the user hid ("Hide from collection"), and the copies Restore puts back. */
   blacklistedIds: string[];
   blacklistedGames: BlacklistInfo;
   gamePrefs: Record<string, GamePref>;
   manualAdds: ManualAdds;
+  /** Games removed with an earlier version's "Remove". Hidden too, and only ids were saved. */
   removedIds: string[];
+  /** The BGG collection's copies of the removed games, so they can be named and put back. Not saved. */
+  removedGames: Record<string, GameEntry>;
   /** Username whose collection is on screen ('' when none is set). */
   activeUser: string | null;
   /**
@@ -73,7 +80,6 @@ type CollectionStore = {
   loadFromCache: (username: string) => Promise<void>;
   syncCollection: (username: string, force?: boolean) => Promise<void>;
   toggleGame: (bggId: string) => Promise<void>;
-  removeGame: (bggId: string) => Promise<void>;
   addGame: (game: GameEntry) => Promise<void>;
   /** Adds a game made with the custom game form (source 'custom'). */
   addCustomGame: (game: GameEntry) => Promise<void>;
@@ -81,6 +87,8 @@ type CollectionStore = {
   removeCustomGame: (bggId: string) => Promise<void>;
   blacklistGame: (bggId: string) => Promise<void>;
   unblacklistGame: (bggId: string) => Promise<void>;
+  /** Brings back games removed with an earlier version's "Remove" (removedIds). */
+  restoreRemovedGames: (bggIds: string[]) => Promise<void>;
   setGamePref: (bggId: string, pref: GamePref) => Promise<void>;
   /** Turns games on or off: all of them, or only those with these ids. */
   setEnabledForAll: (enabled: boolean, ids?: string[]) => Promise<void>;
@@ -100,6 +108,11 @@ const inFlight = new Map<string, { promise: Promise<void>; force: boolean; epoch
 let syncGeneration = 0;
 /** The username whose hand-added and removed games are on screen ('' when none is set). */
 const scopeOf = (activeUser: string | null) => normalizeUsername(activeUser);
+
+const copiesOf = (games: GameEntry[], ids: string[]): Record<string, GameEntry> => {
+  const wanted = new Set(ids);
+  return Object.fromEntries(games.filter((g) => wanted.has(g.bggId)).map((g) => [g.bggId, g]));
+};
 
 export const useCollectionStore = create<CollectionStore>((set, get) => {
   async function runSync(username: string, force: boolean, epoch: number = dataEpoch()): Promise<void> {
@@ -175,6 +188,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const enabledStates = { ...loadedStates, ...enabledStatesOf(get().games) };
       const games = buildCollection(synced, { enabledStates, blacklistedIds, removedIds, manualAdds });
       syncGeneration++;
+      set({ removedGames: copiesOf(synced, removedIds) });
       if (storageError) set({ games, activeUser: username, fetchStatus: 'error', errorMessage: storageError });
       else set({ games, activeUser: username, fetchStatus: 'success', lastUpdated: Date.now() });
     } catch (err) {
@@ -190,9 +204,10 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
    * the saved lists were never read for this username (no username set, or
    * a tap before loadFromCache finished), they are read first and merged:
    * this run's changes win, nothing saved earlier is dropped (review M4). If
-   * they can't be read, nothing is written over them this time.
+   * they can't be read, nothing is written over them this time. `restored`
+   * are ids just taken off the removed list, so the merge leaves them off.
    */
-  async function persistOverlays(what: string, alsoSave?: () => Promise<unknown>): Promise<boolean> {
+  async function persistOverlays(what: string, alsoSave?: () => Promise<unknown>, restored: string[] = []): Promise<boolean> {
     let ok = false;
     await logFailure(what, async () => {
       const user = get().activeUser;
@@ -208,7 +223,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
         const manualAdds = { ...saved.manualAdds };
         for (const id of myRemoved) delete manualAdds[id];
         Object.assign(manualAdds, mine);
-        const removedIds = [...new Set([...saved.removedIds.filter((id) => !mine[id]), ...myRemoved])];
+        const removedIds = [...new Set([...saved.removedIds.filter((id) => !mine[id] && !restored.includes(id)), ...myRemoved])];
         // Saved hand-added games show up now too.
         const onScreen = new Set(games.map((g) => g.bggId));
         const hidden = new Set(blacklistedIds);
@@ -268,6 +283,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
     gamePrefs: {},
     manualAdds: {},
     removedIds: [],
+    removedGames: {},
     activeUser: null,
     overlaysFor: null,
     choicesLoaded: false,
@@ -309,7 +325,7 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       const sameUser = scopeOf(get().activeUser) === scope;
       const changedMeanwhile = sameUser && get().overlaysFor === scope;
       const { manualAdds, removedIds } = changedMeanwhile ? get() : overlays;
-      set({ blacklistedIds, blacklistedGames, gamePrefs, manualAdds, removedIds });
+      set({ blacklistedIds, blacklistedGames, gamePrefs, manualAdds, removedIds, removedGames: copiesOf(cached ?? [], removedIds) });
       if (sameUser && !changedMeanwhile && overlays.complete) set({ overlaysFor: scope });
       if (generation !== syncGeneration || get().activeUser !== username) return;
       const games = buildCollection(cached ?? [], { enabledStates, blacklistedIds, removedIds, manualAdds });
@@ -342,15 +358,6 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
       set({ games });
 
       await logFailure('Saving a game toggle', () => saveEnabledStates(enabledStatesOf(games)));
-    },
-
-    removeGame: async (bggId) => {
-      const games = get().games.filter((g) => g.bggId !== bggId);
-      const removedIds = [...get().removedIds.filter((id) => id !== bggId), bggId];
-      const manualAdds = { ...get().manualAdds };
-      delete manualAdds[bggId];
-      set({ games, removedIds, manualAdds });
-      await persistOverlays('Saving a removed game', () => saveEnabledStates(enabledStatesOf(games)));
     },
 
     blacklistGame: async (bggId) => {
@@ -386,6 +393,33 @@ export const useCollectionStore = create<CollectionStore>((set, get) => {
         }
       });
       if (gameToRestore) await logFailure('Saving game toggles', () => saveEnabledStates(enabledStatesOf(games)));
+    },
+
+    restoreRemovedGames: async (bggIds) => {
+      const epoch = dataEpoch();
+      // A hand-added game isn't in the BGG collection and lost its copy when
+      // it was removed. It is hand-added again, from the details still on the
+      // phone or just its name, as "Add to my collection" does.
+      const rebuilt = await Promise.all(
+        bggIds
+          .filter((id) => !get().removedGames[id])
+          .map(async (id) => {
+            const known = getCatalogGame(id);
+            const details = await getCachedCatalogDetails(id);
+            return collectionEntryFor(id, { details, name: known?.name, year: known?.year });
+          })
+      );
+      if (!isCurrentEpoch(epoch)) return;
+      const back = new Set(bggIds);
+      const { removedGames: copies, games: shown } = get();
+      const restored = [...bggIds.flatMap((id) => copies[id] ?? []), ...rebuilt]
+        .filter((g) => !shown.some((s) => s.bggId === g.bggId))
+        .map((g) => ({ ...g, enabled: true }));
+      const games = [...shown, ...restored];
+      const removedIds = get().removedIds.filter((id) => !back.has(id));
+      const manualAdds = { ...get().manualAdds, ...Object.fromEntries(rebuilt.map((g) => [g.bggId, g])) };
+      set({ games, removedIds, manualAdds, removedGames: copiesOf(Object.values(copies), removedIds) });
+      await persistOverlays('Saving restored games', () => saveEnabledStates(enabledStatesOf(games)), bggIds);
     },
 
     setGamePref: async (bggId, pref) => {
