@@ -17,6 +17,8 @@ type PlaysState = {
   logPlay: (id: string, title: string, at?: number) => number;
   /** Takes back the play offered for Undo. */
   undoLastPlay: () => void;
+  /** Logs `play` for the time `to` instead, and offers Undo for that. */
+  movePlay: (play: PendingUndo, to: number) => void;
   /** Removes one logged play of `id`, the one at `at` (a play logged by mistake). */
   removePlayAt: (id: string, at: number) => void;
   /** Hides the Undo offer, keeping the play. */
@@ -36,6 +38,15 @@ let generation = 0;
 // Plays removed before the saved log was read: taken out again once it is, so
 // a removed play can't come back with the read (or a retried one).
 let removedBeforeLoad: { id: string; at: number }[] = [];
+// The log around the last play logged. Undo puts `before` back when nothing
+// changed since: a full list of dates drops its oldest one, which can be the
+// play just logged for an earlier day, and removePlay can't get that back.
+let lastAdded: { id: string; at: number; before: PlayLog; after: PlayLog } | null = null;
+
+function takeBack(plays: PlayLog, id: string, at: number): PlayLog {
+  const exact = lastAdded && lastAdded.after === plays && lastAdded.id === id && lastAdded.at === at;
+  return exact ? lastAdded!.before : removePlay(plays, id, at);
+}
 
 export const usePlaysStore = create<PlaysState>((set, get) => ({
   plays: {},
@@ -81,7 +92,9 @@ export const usePlaysStore = create<PlaysState>((set, get) => ({
     // Two taps in the same millisecond would collide in Undo.
     const taken = get().plays[id]?.recent ?? [];
     while (taken.includes(at)) at += 1;
-    const plays = addPlay(get().plays, id, at);
+    const before = get().plays;
+    const plays = addPlay(before, id, at);
+    lastAdded = { id, at, before, after: plays };
     set({ plays, lastLogged: { id, title, at } });
     // Never write over the saved log before it is read: loading (or retrying a
     // failed read) merges this tap in and saves.
@@ -93,14 +106,19 @@ export const usePlaysStore = create<PlaysState>((set, get) => ({
   undoLastPlay: () => {
     const pending = get().lastLogged;
     if (!pending) return;
-    const plays = removePlay(get().plays, pending.id, pending.at);
+    const plays = takeBack(get().plays, pending.id, pending.at);
     set({ plays, lastLogged: null });
     if (get().loaded) void savePlays(plays);
     else removedBeforeLoad.push({ id: pending.id, at: pending.at });
   },
 
+  movePlay: ({ id, title, at }, to) => {
+    get().removePlayAt(id, at);
+    get().logPlay(id, title, to);
+  },
+
   removePlayAt: (id, at) => {
-    const plays = removePlay(get().plays, id, at);
+    const plays = takeBack(get().plays, id, at);
     if (plays === get().plays) return;
     const pending = get().lastLogged;
     set({ plays, lastLogged: pending && pending.id === id && pending.at === at ? null : pending });
@@ -117,6 +135,7 @@ export const usePlaysStore = create<PlaysState>((set, get) => ({
     generation++;
     loading = null;
     removedBeforeLoad = [];
+    lastAdded = null;
     set({ plays: {}, loaded: true, loadFailed: false, lastLogged: null });
   },
 }));

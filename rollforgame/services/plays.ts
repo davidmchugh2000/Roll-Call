@@ -100,6 +100,18 @@ export function removePlay(log: PlayLog, id: string, at: number): PlayLog {
   return { ...log, [id]: { count, last, recent } };
 }
 
+/**
+ * The time to log for a play on the calendar day of `day`: now when that is
+ * today (or later, so never a future play), else shortly after noon, which
+ * stays that day in nearby time zones. The minutes are the current ones, so
+ * two plays logged for one day differ.
+ */
+export function playTimeOn(day: Date, now: number): number {
+  const noon = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12).getTime();
+  if (new Date(now).toDateString() === day.toDateString() || noon > now) return now;
+  return noon + (now % 3_600_000);
+}
+
 /** Whole calendar days from `then` to `now`, in local time (0 = same day). */
 export function daysBetween(then: number, now: number): number {
   const a = new Date(then);
