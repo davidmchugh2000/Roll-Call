@@ -483,6 +483,11 @@ export function getCatalogGame(id: string): CatalogGame | undefined {
 // Searching your own lists (Collection, Friends)
 // ---------------------------------------------------------------------------
 
+/** A title to sort by: "The Crew" goes under C, "A Feast for Odin" under F. */
+export function sortTitle(title: string): string {
+  return title.replace(/^\s*(?:the|an|a)\s+(?=\S)/i, '');
+}
+
 type Titled = { bggId: string; title: string };
 
 /** An index over a list of games, to reuse across keystrokes. */

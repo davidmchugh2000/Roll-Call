@@ -117,6 +117,80 @@ describe('Collection screen', () => {
     clock.mockRestore();
   });
 
+  const show = (games: ReturnType<typeof game>[]) => act(async () => useCollectionStore.setState({ games }));
+  const inOrder = (names: string[]) => {
+    const t = textOf(tree!);
+    names.forEach((n) => expect(t).toContain(n));
+    expect([...names].sort((a, b) => t.indexOf(a) - t.indexOf(b))).toEqual(names);
+  };
+
+  it('finds an owned expansion and shows it opened under its base game', async () => {
+    await show([
+      game('1', { title: 'Wingspan' }),
+      game('2', { title: 'Wingspan: European Expansion', isExpansion: true, parentGameId: '1' }),
+      game('3', { title: 'Wingspan: Oceania Expansion', isExpansion: true, parentGameId: '1' }),
+      game('4', { title: 'Azul' }),
+    ]);
+    await type('wingspan europ');
+    expect(textOf(tree!)).toContain('Enable 1 shown');
+    expect(textOf(tree!)).toContain('European Expansion');
+    expect(textOf(tree!)).not.toContain('Oceania');
+    // "Enable N shown" acts on what was found, not on the base game shown around it.
+    await act(() => byLabel('Enable 1 shown games')[0].props.onValueChange(false));
+    expect(enabled()).toMatchObject({ Wingspan: true, 'Wingspan: European Expansion': false, 'Wingspan: Oceania Expansion': true });
+    expect(textOf(tree!)).not.toContain('Azul');
+    // It can be closed, and a search for the base game keeps its expansions folded.
+    await act(() => byLabel('1 expansion')[0].props.onPress());
+    expect(textOf(tree!)).not.toContain('European Expansion');
+    await type('azul');
+    await type('wingspan');
+    expect(textOf(tree!)).toContain('2 expansions');
+    expect(textOf(tree!)).not.toContain('European Expansion');
+  });
+
+  it('lists an expansion under a base game you own when BGG names another one first', async () => {
+    // As already saved: only the first parent (not owned) is known, but Catan lists the expansion.
+    await show([
+      game('1', { title: 'Catan', expansionIds: ['2'] }),
+      game('2', { title: 'Multi Base Promo', isExpansion: true, parentGameId: '99' }),
+    ]);
+    expect(textOf(tree!)).toContain('1 expansion');
+    expect(textOf(tree!)).not.toContain('Other expansions');
+  });
+
+  it('lists expansions without an owned base game at the end, and only then shows that group', async () => {
+    expect(textOf(tree!)).not.toContain('Other expansions');
+    await show([
+      game('1', { title: 'Orphan Box', isExpansion: true, enabled: false }),
+      game('2', { title: 'Lost Promo', isExpansion: true, parentGameId: '99', enabled: false }),
+      game('3', { title: 'Wingspan', enabled: false }),
+    ]);
+    inOrder(['Wingspan', 'Other expansions', 'Lost Promo', 'Orphan Box']);
+    await type('orphan');
+    expect(textOf(tree!)).toContain('Orphan Box');
+    expect(textOf(tree!)).not.toContain('No games match');
+    await act(() => byLabel('Enable 1 shown games')[0].props.onValueChange(true));
+    expect(enabled()).toEqual({ 'Orphan Box': true, 'Lost Promo': false, Wingspan: false });
+  });
+
+  it('sorts titles without a leading The, A or An', async () => {
+    await show(['The Crew', 'Tapestry', 'A Feast for Odin', 'An Age Contrived', 'Azul', 'Dominion'].map((title, i) => game(String(i), { title })));
+    inOrder(['An Age Contrived', 'Azul', 'The Crew', 'Dominion', 'A Feast for Odin', 'Tapestry']);
+  });
+
+  it('sorts by your own rating, highest first and unrated last; the sort is hidden without ratings', async () => {
+    expect(byLabel('Sort by your rating')).toHaveLength(0);
+    await show([
+      game('1', { title: 'Azul' }),
+      game('2', { title: 'Brass', userRating: 7.5 }),
+      game('3', { title: 'Catan', userRating: 9 }),
+    ]);
+    await act(() => byLabel('Sort by your rating')[0].props.onPress());
+    inOrder(['Catan', 'Brass', 'Azul']);
+    expect(textOf(tree!)).toContain('you: 9');
+    expect(textOf(tree!)).toContain('you: 7.5');
+  });
+
   it('syncs on pull to refresh, with no Refresh link in the header (P1)', async () => {
     expect(textOf(tree!)).not.toContain('Refresh');
     const sync = jest.fn(() => Promise.resolve());

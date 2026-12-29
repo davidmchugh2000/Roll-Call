@@ -277,6 +277,13 @@ describe('game page for a game in the collection', () => {
     expect(text.indexOf('Expansions (2)')).toBeLessThan(text.indexOf('Store in the US'));
   });
 
+  it('shows your own BGG rating beside the average, only when you rated it', async () => {
+    await act(async () => useCollectionStore.setState({ games: [{ ...owned, userRating: 8 }] }));
+    expect(textOf(await render())).toContain('You: 8');
+    await act(async () => useCollectionStore.setState({ games: [{ ...owned, userRating: undefined }] }));
+    expect(textOf(await render())).not.toContain('You:');
+  });
+
   it('says when no preferences are set', async () => {
     await act(async () => useCollectionStore.setState({ games: [owned] }));
     expect(textOf(await render())).toContain("None set, BGG's numbers are used");

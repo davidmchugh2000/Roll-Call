@@ -321,6 +321,14 @@ describe('filterGames: v1.1 rules', () => {
     expect(ids(filterGames(games, {}, withExp))).toEqual(['base']);
   });
 
+  it('finds the owned base game when the saved parent is one you do not own', () => {
+    const games = [
+      game({ bggId: 'base', maxPlayers: 4, expansionIds: ['ext'] }),
+      game({ bggId: 'ext', isExpansion: true, parentGameId: 'notOwned', minPlayers: 5, maxPlayers: 6 }),
+    ];
+    expect(ids(filterGames(games, {}, withExp))).toEqual(['base']);
+  });
+
   it('never rolls an expansion of an expansion', () => {
     const games = [
       game({ bggId: 'base', expansionIds: ['exp'] }),

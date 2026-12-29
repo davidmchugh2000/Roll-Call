@@ -25,6 +25,7 @@ import { IconButton } from '@/components/IconButton';
 import { EmptyState } from '@/components/EmptyState';
 import { Toggle } from '@/components/Toggle';
 import { formatAge } from '@/services/deviceCache';
+import { ownedBaseIds } from '@/services/expansions';
 import { searchGames } from '@/services/search';
 import { thumbUri } from '@/services/expansionThumbs';
 import { DiceIcon } from '@/components/DiceIcon';
@@ -180,8 +181,9 @@ export default function FriendsScreen() {
           // their expansions, like Collection's "Enable N shown" (review L23).
           const searching = search.trim().length > 0;
           const shownIds = new Set(filtered.map((g) => g.bggId));
-          const toggleGames = searching
-            ? item.games.filter((g) => shownIds.has(g.bggId) || (g.parentGameId != null && shownIds.has(g.parentGameId)))
+          const baseIds = searching ? ownedBaseIds(item.games) : null;
+          const toggleGames = baseIds
+            ? item.games.filter((g) => shownIds.has(g.bggId) || shownIds.has(baseIds.get(g.bggId) ?? ''))
             : item.games;
           const toggleAllOn = toggleGames.length > 0 && toggleGames.every((g) => g.enabled);
 

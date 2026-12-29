@@ -123,6 +123,17 @@ describe('mergeCollectionWithDetails', () => {
     expect(merged.enabled).toBe(false);
   });
 
+  it('gives an expansion a parent that is in the collection, else the first link', () => {
+    const links = [
+      { type: 'boardgameexpansion', id: '99', value: 'Not owned', inbound: true },
+      { type: 'boardgameexpansion', id: '13', value: 'Catan', inbound: true },
+    ];
+    const items = [colItem('13'), colItem('5', { subtype: 'boardgameexpansion' })];
+    const merge = (cols: typeof items) => mergeCollectionWithDetails(cols, [thingItem('5', { links })], 'own').find((g) => g.bggId === '5');
+    expect(merge(items)).toMatchObject({ parentGameId: '13', parentGameTitle: 'Catan' });
+    expect(merge([items[1]])).toMatchObject({ parentGameId: '99', parentGameTitle: 'Not owned' });
+  });
+
   it('uses fresh /thing details when present', () => {
     const existing = new Map([['1', game('1', { averageWeight: 1 })]]);
     const [merged] = mergeCollectionWithDetails([colItem('1')], [thingItem('1')], 'own', undefined, existing);

@@ -54,6 +54,38 @@ export function orderExpansions(
   );
 }
 
+/**
+ * For each expansion in a collection, the base game in it to list it under.
+ * Only one parent is saved per expansion, and it may be a game you don't own,
+ * so a base game that lists the expansion counts too; an expansion of an
+ * expansion goes under that one's base game. Left out when there is none.
+ */
+export function ownedBaseIds(games: GameEntry[]): Map<string, string> {
+  const byId = new Map(games.map((g) => [g.bggId, g]));
+  const listedBy = new Map<string, string>();
+  for (const g of games) {
+    for (const id of g.expansionIds ?? []) {
+      // A base game's list wins over another expansion's.
+      const prev = listedBy.get(id);
+      if (!prev || (byId.get(prev)!.isExpansion && !g.isExpansion)) listedBy.set(id, g.bggId);
+    }
+  }
+  const out = new Map<string, string>();
+  for (const g of games) {
+    if (!g.isExpansion) continue;
+    const seen = new Set<string>();
+    let at: GameEntry | undefined = g;
+    while (at?.isExpansion && !seen.has(at.bggId)) {
+      seen.add(at.bggId);
+      const saved: GameEntry | undefined = at.parentGameId ? byId.get(at.parentGameId) : undefined;
+      const listed: GameEntry | undefined = byId.get(listedBy.get(at.bggId) ?? '');
+      at = saved && !(saved.isExpansion && listed && !listed.isExpansion) ? saved : listed;
+    }
+    if (at && !at.isExpansion) out.set(g.bggId, at.bggId);
+  }
+  return out;
+}
+
 /** "Catan: Seafarers" -> "Seafarers" for the base "Catan". Never strips to nothing. */
 export function stripBasePrefix(name: string, baseName: string): string {
   const n = name.trim();
