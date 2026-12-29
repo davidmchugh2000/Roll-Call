@@ -225,7 +225,7 @@ describe('edition chips', () => {
     expect(chips()).toEqual(['Standard · $63*', 'Deluxe · $107']);
   });
 
-  it('has no chip for an edition only foreign stores have, even with stores abroad on', async () => {
+  it('has a chip for an edition only foreign stores have just when the setting includes them', async () => {
     const items = brassItems();
     items[2].prices = [offer(120, { country: 'GB' })];
     shelves['224517'] = items;
@@ -235,10 +235,12 @@ describe('edition chips', () => {
     expect(text()).not.toContain('Deluxe');
     expect(text()).not.toContain('abroad');
     await act(async () => useSettingsStore.setState({ dealsLocalOnly: false }));
-    expect(text()).not.toContain('Deluxe');
+    expect(chips()).toEqual(['Standard · $63*', 'Deluxe · $120']);
+    await press('Deluxe · $120');
+    expect(deals()).toEqual(['$120.00']);
   });
 
-  it('never lists stores abroad for a picked edition, nor a link to show them', async () => {
+  it('lists stores abroad for a picked edition only by the setting, with no link to show them', async () => {
     const items = brassItems();
     items[0].prices!.push(offer(30, { country: 'GB' }));
     items[2].prices!.push(offer(120, { country: 'GB' }));
@@ -250,14 +252,16 @@ describe('edition chips', () => {
     await press('Deluxe · $176');
     expect(deals()).toEqual(['$176.44']);
     expect(text()).not.toContain('abroad');
-    // Shown in the main list, or by the setting: still not for the edition.
+    // Shown in the main list: still not for the edition.
     await press('Standard · $63');
     await press('Show 1 store abroad');
     expect(deals()).toContain('$30.00');
     await press('Deluxe · $176');
     expect(deals()).toEqual(['$176.44']);
+    // The user wants stores abroad: after the one here.
     await act(async () => useSettingsStore.setState({ dealsLocalOnly: false }));
-    expect(deals()).toEqual(['$176.44']);
+    expect(deals()).toEqual(['$176.44', '$120.00']);
+    expect(text()).not.toContain('Show 1 store abroad');
   });
 
   it('lists every store for an edition where BoardGamePrices doesn’t cover the country', async () => {

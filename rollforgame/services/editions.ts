@@ -268,20 +268,14 @@ export type EditionOption = Edition & {
 const ALL_EDITIONS: Edition = { key: '*', label: 'All' };
 
 /**
- * Editions other than the page's own list only stores in the shopper's
- * country, whatever the setting (David, Dec 29). Where BoardGamePrices doesn't
- * cover that country, no store would be left, so they list all.
- */
-export const editionsLocalOnly = (region: Region): boolean => !region.fallback;
-
-/**
  * The editions to choose from: the page's own first, then the others in
  * `info`, then those only in `found`; each part by price, then sold out.
  * `found` loads later, so it only adds to the end: a chip
  * never moves from under a finger. Empty when there is nothing to choose.
  * `mode` is as for bestDeals, and so is `localOnly`, for the page's own. The
- * others never show stores abroad (editionsLocalOnly): one no store here has
- * is left out.
+ * others go by `othersLocalOnly`, the user's setting alone: "Show stores
+ * abroad" on the page doesn't widen them. With it, one no store here has is
+ * left out.
  */
 export function editionOptions(
   info: PriceInfo,
@@ -289,7 +283,8 @@ export function editionOptions(
   title: string | undefined,
   region: Region,
   mode: DealPriceMode,
-  localOnly: boolean
+  localOnly: boolean,
+  othersLocalOnly = localOnly
 ): EditionOption[] {
   const own = itemsInLanguage(info, region.languages);
   const titleLabel = title ? splitEdition(title).label : null;
@@ -299,7 +294,7 @@ export function editionOptions(
   const option = (edition: Edition, from: PriceInfo, isDefault: boolean, otherGame = false): EditionOption => {
     const top = (local: boolean) =>
       bestDeals(from, region.languages, 1, region.destination, mode, local, region.country, isDefault ? title : undefined)[0];
-    const deal = top(isDefault ? localOnly : editionsLocalOnly(region));
+    const deal = top(isDefault ? localOnly : othersLocalOnly);
     // Sold out here (or not sold here), but a store abroad may have it.
     const anywhere = isDefault && localOnly && (!deal || deal.stock === 'out_of_stock') ? top(false) : undefined;
     const abroadOnly = !!anywhere && anywhere.stock !== 'out_of_stock';

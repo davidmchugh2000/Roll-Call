@@ -20,7 +20,7 @@ import {
   type StockStatus,
 } from '@/services/prices';
 import { editionOf, editionPhrase, splitEdition } from '@/services/editionNames';
-import { editionLookupKey, editionOptions, editionsLocalOnly, findEditions, unexpectedEdition, type EditionOption, type FoundEditions } from '@/services/editions';
+import { editionLookupKey, editionOptions, findEditions, unexpectedEdition, type EditionOption, type FoundEditions } from '@/services/editions';
 import { ownPriceIn, ownPriceOf } from '@/services/ownPrices';
 import { formatAge } from '@/services/deviceCache';
 import { memoryPrice, priceMemoryText, rememberPrice, shortAmount, shortPrice, type PriceMemoryLine } from '@/services/priceMemory';
@@ -119,7 +119,8 @@ export function DealsSection({ bggId, name, offerOwnPrice = false }: { bggId: st
 
   // Where BoardGamePrices doesn't cover the shopper's country these are US
   // prices, and "only my country" would keep only US stores (M13): show all.
-  const mainFiltering = localOnly && !showAbroad && !region.fallback;
+  const settingFilter = localOnly && !region.fallback;
+  const mainFiltering = settingFilter && !showAbroad;
 
   // The other editions come after the deals, which don't wait for them.
   const info = state.status === 'ready' ? state.info : null;
@@ -142,14 +143,15 @@ export function DealsSection({ bggId, name, offerOwnPrice = false }: { bggId: st
   const options = useMemo(
     () =>
       info
-        ? editionOptions(info, extra?.currency === info.currency ? extra.items : NO_ITEMS, name, region, mode, mainFiltering)
+        ? editionOptions(info, extra?.currency === info.currency ? extra.items : NO_ITEMS, name, region, mode, mainFiltering, settingFilter)
         : [],
-    [info, extra, name, region, mode, mainFiltering]
+    [info, extra, name, region, mode, mainFiltering, settingFilter]
   );
   // The edition picked by hand; null for the page's own, which needs no chips.
   const edition = options.find((o) => !o.isDefault && picked?.bggId === bggId && o.key === picked.key) ?? null;
-  // A picked edition never lists stores abroad, nor offers to.
-  const filtering = edition ? editionsLocalOnly(region) : mainFiltering;
+  // A picked edition goes by the setting alone, with no link to show stores
+  // abroad (David, Dec 29).
+  const filtering = edition ? settingFilter : mainFiltering;
   const shown = edition?.info ?? info;
   const shownTitle = edition ? undefined : name;
 

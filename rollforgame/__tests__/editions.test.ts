@@ -344,12 +344,14 @@ describe('editionOptions', () => {
       ['Standard', null, true, true],
       ['Special', 90, false, false],
     ]);
-    // Whatever the setting; and with nothing else to choose, no chips.
+    // With nothing else to choose, no chips.
+    expect(options([own], '224517', 'Brass: Birmingham', [abroad])).toEqual([]);
+    // With stores abroad wanted, all of them.
     expect(options([own], '224517', 'Brass: Birmingham', [abroad, here], false)).toEqual([
       ['Standard', 50, true, false],
+      ['Deluxe', 80, false, false],
       ['Special', 90, false, false],
     ]);
-    expect(options([own], '224517', 'Brass: Birmingham', [abroad], false)).toEqual([]);
   });
 
   it('offers All when the page’s items are several editions and none is its own', () => {
