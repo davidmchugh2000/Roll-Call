@@ -20,7 +20,7 @@ import {
   type StockStatus,
 } from '@/services/prices';
 import { editionOf, editionPhrase, splitEdition } from '@/services/editionNames';
-import { editionLookupKey, editionOptions, findEditions, unexpectedEdition, type EditionOption, type FoundEditions } from '@/services/editions';
+import { editionLookupKey, editionOptions, editionsLocalOnly, findEditions, unexpectedEdition, type EditionOption, type FoundEditions } from '@/services/editions';
 import { ownPriceIn, ownPriceOf } from '@/services/ownPrices';
 import { formatAge } from '@/services/deviceCache';
 import { memoryPrice, priceMemoryText, rememberPrice, shortAmount, shortPrice, type PriceMemoryLine } from '@/services/priceMemory';
@@ -119,7 +119,7 @@ export function DealsSection({ bggId, name, offerOwnPrice = false }: { bggId: st
 
   // Where BoardGamePrices doesn't cover the shopper's country these are US
   // prices, and "only my country" would keep only US stores (M13): show all.
-  const filtering = localOnly && !showAbroad && !region.fallback;
+  const mainFiltering = localOnly && !showAbroad && !region.fallback;
 
   // The other editions come after the deals, which don't wait for them.
   const info = state.status === 'ready' ? state.info : null;
@@ -142,12 +142,14 @@ export function DealsSection({ bggId, name, offerOwnPrice = false }: { bggId: st
   const options = useMemo(
     () =>
       info
-        ? editionOptions(info, extra?.currency === info.currency ? extra.items : NO_ITEMS, name, region, mode, filtering)
+        ? editionOptions(info, extra?.currency === info.currency ? extra.items : NO_ITEMS, name, region, mode, mainFiltering)
         : [],
-    [info, extra, name, region, mode, filtering]
+    [info, extra, name, region, mode, mainFiltering]
   );
   // The edition picked by hand; null for the page's own, which needs no chips.
   const edition = options.find((o) => !o.isDefault && picked?.bggId === bggId && o.key === picked.key) ?? null;
+  // A picked edition never lists stores abroad, nor offers to.
+  const filtering = edition ? editionsLocalOnly(region) : mainFiltering;
   const shown = edition?.info ?? info;
   const shownTitle = edition ? undefined : name;
 
@@ -155,7 +157,7 @@ export function DealsSection({ bggId, name, offerOwnPrice = false }: { bggId: st
     () => (shown ? bestDeals(shown, region.languages, 5, region.destination, mode, filtering, region.country, shownTitle) : []),
     [shown, shownTitle, region, mode, filtering]
   );
-  // With only stores abroad, "See all prices" still goes to this edition.
+  // With only stores abroad, "See all prices" still goes to the page's own edition.
   const allPricesUrl = useMemo(
     () =>
       shown
@@ -167,8 +169,8 @@ export function DealsSection({ bggId, name, offerOwnPrice = false }: { bggId: st
     [shown, shownTitle, deals, region, mode]
   );
   const abroad = useMemo(
-    () => (shown && filtering ? abroadCount(shown, region.languages, region.destination, region.country, shownTitle) : 0),
-    [shown, shownTitle, region, filtering]
+    () => (shown && filtering && !edition ? abroadCount(shown, region.languages, region.destination, region.country, shownTitle) : 0),
+    [shown, shownTitle, region, filtering, edition]
   );
   // Price memory (I12): note the top deal's price, like with like (mode, store
   // filter, region), and get back a "↓ $5 since Tue" / "Lowest we've seen" line.

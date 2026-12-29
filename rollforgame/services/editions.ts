@@ -256,7 +256,7 @@ export type EditionOption = Edition & {
   price: number | null;
   /** True when its top deal is out of stock (so all of them are). */
   soldOut: boolean;
-  /** True when only stores abroad (which are being left out) have it. */
+  /** True when only stores abroad (which are being left out) have it. Only for the page's own. */
   abroadOnly: boolean;
   /** Then, the best price abroad; else null. */
   abroadPrice: number | null;
@@ -268,11 +268,20 @@ export type EditionOption = Edition & {
 const ALL_EDITIONS: Edition = { key: '*', label: 'All' };
 
 /**
+ * Editions other than the page's own list only stores in the shopper's
+ * country, whatever the setting (David, Dec 29). Where BoardGamePrices doesn't
+ * cover that country, no store would be left, so they list all.
+ */
+export const editionsLocalOnly = (region: Region): boolean => !region.fallback;
+
+/**
  * The editions to choose from: the page's own first, then the others in
- * `info`, then those only in `found`; each part by price, then sold out, then
- * only sold abroad. `found` loads later, so it only adds to the end: a chip
+ * `info`, then those only in `found`; each part by price, then sold out.
+ * `found` loads later, so it only adds to the end: a chip
  * never moves from under a finger. Empty when there is nothing to choose.
- * `localOnly` and `mode` are as for bestDeals.
+ * `mode` is as for bestDeals, and so is `localOnly`, for the page's own. The
+ * others never show stores abroad (editionsLocalOnly): one no store here has
+ * is left out.
  */
 export function editionOptions(
   info: PriceInfo,
@@ -290,9 +299,9 @@ export function editionOptions(
   const option = (edition: Edition, from: PriceInfo, isDefault: boolean, otherGame = false): EditionOption => {
     const top = (local: boolean) =>
       bestDeals(from, region.languages, 1, region.destination, mode, local, region.country, isDefault ? title : undefined)[0];
-    const deal = top(localOnly);
+    const deal = top(isDefault ? localOnly : editionsLocalOnly(region));
     // Sold out here (or not sold here), but a store abroad may have it.
-    const anywhere = localOnly && (!deal || deal.stock === 'out_of_stock') ? top(false) : undefined;
+    const anywhere = isDefault && localOnly && (!deal || deal.stock === 'out_of_stock') ? top(false) : undefined;
     const abroadOnly = !!anywhere && anywhere.stock !== 'out_of_stock';
     const soldOut = !abroadOnly && (deal ?? anywhere)?.stock === 'out_of_stock';
     return {
@@ -327,12 +336,13 @@ export function editionOptions(
     first = [...groups.values()][0].edition;
     groups.clear();
   }
-  const rank = (o: EditionOption) => (o.price !== null ? 0 : o.soldOut ? 1 : 2);
+  const rank = (o: EditionOption) => (o.price !== null ? 0 : 1);
   const toOptions = () =>
     [...groups.values()]
       .map(({ edition, items }) =>
         option(edition, { ...info, items }, false, edition.key === STANDARD_EDITION.key && items.some((it) => !ownIds.has(it.id)))
       )
+      .filter((o) => o.price !== null || o.soldOut)
       .sort((a, b) => rank(a) - rank(b) || (a.price ?? 0) - (b.price ?? 0));
   const before = toOptions().map((o) => o.key);
   found.filter((it) => it.offers.length > 0 && !ownIds.has(it.id) && isInLanguage(it, region.languages)).forEach(add);

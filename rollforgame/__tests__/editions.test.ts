@@ -332,13 +332,24 @@ describe('editionOptions', () => {
     expect(options([brassItems()[0]], '224517', 'Brass: Birmingham', [german])).toEqual([]);
   });
 
-  it('keeps the page’s own without a price, and marks what is only sold abroad', () => {
+  it('keeps the page’s own without a price, and leaves out other editions only sold abroad', () => {
     const abroad = item(9, 'Brass: Birmingham', ['Deluxe'], '1', [offer(80, { country: 'GB' })]);
-    expect(options([], '224517', 'Brass: Birmingham', [abroad])).toEqual([
+    const here = item(8, 'Brass: Birmingham', ['Special'], '1', [offer(90)]);
+    const own = item(7, 'Brass: Birmingham', [], '224517', [offer(50, { country: 'GB' })]);
+    expect(options([], '224517', 'Brass: Birmingham', [abroad, here])).toEqual([
       ['Standard', null, true, false],
-      ['Deluxe', null, false, true],
+      ['Special', 90, false, false],
     ]);
-    expect(options([], '224517', 'Brass: Birmingham', [abroad], false)[1]).toEqual(['Deluxe', 80, false, false]);
+    expect(options([own], '224517', 'Brass: Birmingham', [abroad, here])).toEqual([
+      ['Standard', null, true, true],
+      ['Special', 90, false, false],
+    ]);
+    // Whatever the setting; and with nothing else to choose, no chips.
+    expect(options([own], '224517', 'Brass: Birmingham', [abroad, here], false)).toEqual([
+      ['Standard', 50, true, false],
+      ['Special', 90, false, false],
+    ]);
+    expect(options([own], '224517', 'Brass: Birmingham', [abroad], false)).toEqual([]);
   });
 
   it('offers All when the page’s items are several editions and none is its own', () => {
@@ -355,7 +366,7 @@ describe('editionOptions', () => {
     ]);
   });
 
-  it('marks a sold-out edition, after the priced ones and before those abroad', () => {
+  it('marks a sold-out edition, after the priced ones, and leaves out one only sold abroad', () => {
     const items = [
       brassItems()[0],
       item(2, 'Brass: Birmingham', ['Special'], '224517', [offer(10, { country: 'GB' })]),
@@ -367,7 +378,6 @@ describe('editionOptions', () => {
       ['Standard', 63.2, false, false],
       ['Deluxe', 176.44, false, false],
       ['Limited', null, true, false],
-      ['Special', null, false, true],
     ]);
   });
 
@@ -588,7 +598,7 @@ describe('short, foreign and abroad labels', () => {
     expect(splitEdition('Foo: Deluxe Edition (English Version)')).toEqual({ core: 'Foo', label: 'Deluxe' });
   });
 
-  it('says abroad, not sold out, when only a store abroad has the edition in stock', () => {
+  it('says sold out, not abroad, when only a store abroad has the edition in stock', () => {
     const info = parsePriceResponse(
       response([
         item(1, 'Foo', { lang: ['GB'] }, '5', [offer(40)]),
@@ -597,7 +607,7 @@ describe('short, foreign and abroad labels', () => {
       '5'
     );
     const [, ks] = editionOptions(info, [], 'Foo', regionForCountry('US'), 'withShipping', true);
-    expect(ks).toMatchObject({ label: 'Kickstarter', price: null, soldOut: false, abroadOnly: true });
+    expect(ks).toMatchObject({ label: 'Kickstarter', price: null, soldOut: true, abroadOnly: false, abroadPrice: null });
   });
 });
 
@@ -605,7 +615,7 @@ it('adds editions found later to the end, leaving the chips already shown in pla
   const info = parsePriceResponse(
     response([
       item(23597, 'Everdell', { lang: ['GB'] }, '199792', [offer(80)]),
-      item(163840, 'Everdell: Essential Edition', { lang: ['GB'] }, '199792', [offer(68, { country: 'DE' })]),
+      item(163840, 'Everdell: Essential Edition', { lang: ['GB'] }, '199792', [offer(68)]),
     ]),
     '199792'
   );

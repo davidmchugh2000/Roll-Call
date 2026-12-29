@@ -225,21 +225,49 @@ describe('edition chips', () => {
     expect(chips()).toEqual(['Standard · $63*', 'Deluxe · $107']);
   });
 
-  it('shows the price abroad for an edition only foreign stores have, and the empty list is about the edition', async () => {
+  it('has no chip for an edition only foreign stores have, even with stores abroad on', async () => {
     const items = brassItems();
     items[2].prices = [offer(120, { country: 'GB' })];
     shelves['224517'] = items;
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
     await mount(brass);
     await flush();
-    expect(chips()).toEqual(['Standard · $63*', 'Deluxe · $120 abroad']);
-    expect(text()).not.toContain('Show 1 store abroad');
-    await press('Deluxe · $120 abroad');
-    expect(text()).toContain('No stores in the US have this edition.');
-    await press('See all prices');
-    expect(open).toHaveBeenLastCalledWith('https://boardgameprices.com/item/show/26623/x');
+    expect(deals()).toEqual(['$63.20', '$71.50']);
+    expect(text()).not.toContain('Deluxe');
+    expect(text()).not.toContain('abroad');
+    await act(async () => useSettingsStore.setState({ dealsLocalOnly: false }));
+    expect(text()).not.toContain('Deluxe');
+  });
+
+  it('never lists stores abroad for a picked edition, nor a link to show them', async () => {
+    const items = brassItems();
+    items[0].prices!.push(offer(30, { country: 'GB' }));
+    items[2].prices!.push(offer(120, { country: 'GB' }));
+    shelves['224517'] = items;
+    await mount(brass);
+    await flush();
+    // The main list keeps its link.
+    expect(text()).toContain('Show 1 store abroad');
+    await press('Deluxe · $176');
+    expect(deals()).toEqual(['$176.44']);
+    expect(text()).not.toContain('abroad');
+    // Shown in the main list, or by the setting: still not for the edition.
+    await press('Standard · $63');
     await press('Show 1 store abroad');
-    expect(chips()).toEqual(['Standard · $63', 'Deluxe · $120*']);
+    expect(deals()).toContain('$30.00');
+    await press('Deluxe · $176');
+    expect(deals()).toEqual(['$176.44']);
+    await act(async () => useSettingsStore.setState({ dealsLocalOnly: false }));
+    expect(deals()).toEqual(['$176.44']);
+  });
+
+  it('lists every store for an edition where BoardGamePrices doesn’t cover the country', async () => {
+    (deviceRegion as jest.Mock).mockImplementation(() => regionForCountry('JP'));
+    const items = brassItems();
+    items[2].prices = [offer(120, { country: 'GB' })];
+    shelves['224517'] = items;
+    await mount(brass);
+    await flush();
+    await press('Deluxe · $120');
     expect(deals()).toEqual(['$120.00']);
   });
 
@@ -411,18 +439,18 @@ describe('"Use $176 as your price"', () => {
 
   it('is not offered for an edition without a price here, or where the page offers no own price', async () => {
     const items = brassItems();
-    items[2].prices = [offer(120, { country: 'GB' })];
+    items[2].prices = [offer(120, { stock: 'N' })];
     shelves['224517'] = items;
     await mount(owned);
     await flush();
-    await press('Deluxe · $120 abroad');
+    await press('Deluxe · sold out');
     expect(text()).not.toContain('as your price');
     await act(async () => tree.unmount());
+    await AsyncStorage.clear();
+    shelves['224517'] = brassItems();
     await mount(brass);
     await flush();
-    await press('Deluxe · $120 abroad');
-    await press('Show 1 store abroad');
-    expect(chips()).toContain('Deluxe · $120*');
+    await press('Deluxe · $176');
     expect(text()).not.toContain('as your price');
   });
 
