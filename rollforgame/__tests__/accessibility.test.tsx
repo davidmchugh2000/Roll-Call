@@ -152,6 +152,19 @@ describe('step slider and label sizes', () => {
   });
 });
 
+describe('play time label positions', () => {
+  it('centers every label over its slider step, one step wide', async () => {
+    const tree = await render(<TimeRangeSlider minTime={0} maxTime={240} onChange={() => {}} />);
+    const labels = tree.root.findAll((n) => n.type === 'Text').map((n) => n.props.style);
+    const step = 100 / (TIME_STEPS.length - 1);
+    labels.forEach((style, i) => {
+      expect(parseFloat(style.width)).toBeCloseTo(step);
+      expect(parseFloat(style.left) + parseFloat(style.width) / 2).toBeCloseTo(i * step);
+      expect(style.textAlign).toBe('center');
+    });
+  });
+});
+
 describe('screens', () => {
   const collection = useCollectionStore.getState();
   const friendsInitial = useFriendsStore.getState();

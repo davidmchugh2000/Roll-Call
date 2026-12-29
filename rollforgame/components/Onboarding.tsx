@@ -4,7 +4,7 @@ import { useCollectionStore } from '@/stores/collectionStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { Heading, controlShape, primaryButtonShape } from '@/components/Themed';
 import type { SyncProgress } from '@/stores/collectionStore';
-import { DiceIcon } from '@/components/DiceIcon';
+import { HexLogo } from '@/components/StartupView';
 
 /**
  * First run on Roll: a BGG username field and Go, right here instead of a
@@ -20,7 +20,7 @@ export function InlineSetup({ onSubmit, onAddYourself }: { onSubmit: (username: 
   };
   return (
     <View style={{ width: '100%', maxWidth: 420, alignItems: 'center' }}>
-      <DiceIcon size={56} color={theme.colors.primary} style={{ marginBottom: 16 }} />
+      <View style={{ marginBottom: 16 }}><HexLogo size={96} /></View>
       <Heading className="text-textPrimary text-2xl mb-2" accessibilityRole="header">
         Roll For Game
       </Heading>

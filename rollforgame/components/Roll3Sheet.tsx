@@ -17,7 +17,7 @@ import {
   type VoteResult,
 } from '@/services/vote';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { Heading, cardShape, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { IconButton, hitSlopFor } from '@/components/IconButton';
 import { DiceIcon } from '@/components/DiceIcon';
 
@@ -109,7 +109,7 @@ export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcoun
         <View
           style={{
             flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-            paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.border,
+            paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.border, ...readableColumn,
           }}
         >
           <Heading style={{ color: c.textPrimary, fontSize: 18 }}>Roll 3 and vote</Heading>
@@ -118,7 +118,7 @@ export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcoun
           </TouchableOpacity>
         </View>
 
-        <ScrollView contentContainerStyle={{ padding: 16, flexGrow: 1 }}>
+        <ScrollView contentContainerStyle={{ padding: 16, flexGrow: 1, ...readableColumn }}>
           {phase.kind === 'setup' && (
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
               <Text style={{ color: c.textPrimary, fontSize: 18, fontWeight: '600' }}>How many players?</Text>

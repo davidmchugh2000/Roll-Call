@@ -20,7 +20,7 @@ import { SHARE_ICON } from '@/components/ShareGameButton';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { GameEntry } from '@/types/bgg';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading, cardShape, controlShape, primaryButtonShape } from '@/components/Themed';
+import { Heading, cardShape, controlShape, primaryButtonShape, readableColumn } from '@/components/Themed';
 import { IconButton } from '@/components/IconButton';
 import { EmptyState } from '@/components/EmptyState';
 import { Toggle } from '@/components/Toggle';
@@ -100,7 +100,7 @@ export default function FriendsScreen() {
       <FlatList
         data={friends}
         keyExtractor={(item) => item.username}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, ...readableColumn }}
         refreshControl={
           friends.length > 0 ? (
             <RefreshControl

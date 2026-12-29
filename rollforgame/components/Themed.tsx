@@ -14,6 +14,15 @@ export function Heading({ style, ...rest }: TextProps) {
   return <Text {...rest} style={[fontStyle, style]} />;
 }
 
+/** The widest a screen's content gets, side padding included. */
+export const COLUMN_WIDTH = 680;
+
+/**
+ * Centers a screen's content in a readable column on tablets. Changes nothing
+ * on a phone, which is narrower than the column.
+ */
+export const readableColumn: ViewStyle = { width: '100%', maxWidth: COLUMN_WIDTH, alignSelf: 'center' };
+
 /** Corner radius, border width and shadow for cards and list groups. */
 export function cardShape(theme: Theme): ViewStyle {
   return {

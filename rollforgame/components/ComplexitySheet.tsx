@@ -24,7 +24,7 @@ import {
 import { getCatalogGame } from '@/services/search';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading } from '@/components/Themed';
+import { Heading, readableColumn } from '@/components/Themed';
 
 /** Chart geometry, after the mockup: ramp from y 24 (weight 5) down to the line at 170. */
 const PAD = 12;
@@ -145,7 +145,7 @@ function SheetBody({ gameId, name, weight, bggWeight, onClose }: { gameId: strin
   const bandX = (w: number) => rampX(w, box);
 
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 22 }}>
+    <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 22, ...readableColumn }}>
       <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: c.border, alignSelf: 'center', marginBottom: 12 }} />
       <View className="flex-row items-start mb-3" style={{ gap: 12 }}>
         <View className="flex-1">

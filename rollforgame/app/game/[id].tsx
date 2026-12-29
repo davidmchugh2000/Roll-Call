@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Linking, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Image, Linking, Pressable, ScrollView, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -38,7 +38,7 @@ import { usePlaysStore } from '@/stores/playsStore';
 import { SimilarRoll } from '@/components/SimilarRoll';
 import { canFindSimilar, type SimilarSource } from '@/services/similar';
 import { useAppTheme } from '@/theme/useAppTheme';
-import { Heading, cardShape } from '@/components/Themed';
+import { COLUMN_WIDTH, Heading, cardShape, readableColumn } from '@/components/Themed';
 import { DiceIcon } from '@/components/DiceIcon';
 
 type Load = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; stale: boolean; savedAt: number } | { status: 'error' };
@@ -98,6 +98,8 @@ export default function GameScreen() {
     logPlay(id, name);
   };
   const [editing, setEditing] = useState(false);
+  // Box art is about square: a wider header needs more height to show as much of it.
+  const headerHeight = useWindowDimensions().width > COLUMN_WIDTH ? 390 : 224;
 
   const fetchDetails = useCallback(() => {
     if (!bgg) return undefined;
@@ -225,11 +227,11 @@ export default function GameScreen() {
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       {/* The price dialogs open inside this list: without "handled", the first
           tap on their buttons would only hide the keyboard. */}
-      <ScrollView contentContainerStyle={{ paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ paddingBottom: 32, ...readableColumn }} keyboardShouldPersistTaps="handled">
         {image ? (
-          <Image source={{ uri: image }} className="w-full h-56" resizeMode="cover" />
+          <Image source={{ uri: image }} className="w-full" style={{ height: headerHeight }} resizeMode="cover" />
         ) : (
-          <View className="w-full h-56 bg-surface items-center justify-center">
+          <View className="w-full bg-surface items-center justify-center" style={{ height: headerHeight }}>
             {load.status === 'loading' && !local ? null : <DiceIcon size={56} color={theme.colors.textMuted} />}
           </View>
         )}
