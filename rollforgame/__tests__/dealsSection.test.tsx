@@ -131,6 +131,14 @@ describe('DealsSection logo', () => {
     expect(logoImages(tree).length).toBeGreaterThan(0);
   });
 
+  it('puts the white logo on a dark patch', async () => {
+    getPricesMock.mockResolvedValue({ value: info, savedAt: Date.now(), stale: false });
+    const tree = await render();
+    const [link] = tree.root.findAll((n) => n.props.accessibilityLabel === `Prices from ${info.sitename}`);
+    const [r, g, b] = link.props.style.backgroundColor.slice(1).match(/../g)!.map((h: string) => parseInt(h, 16));
+    expect(Math.max(r, g, b)).toBeLessThan(80);
+  });
+
   it('shows the site name as text for an svg logo, which Image cannot draw', async () => {
     const svg = { ...info, logo: 'https://boardgameprices.com/img/logo.svg?v=2', sitename: 'BoardGamePrices' };
     getPricesMock.mockResolvedValue({ value: svg, savedAt: Date.now(), stale: false });
