@@ -12,7 +12,9 @@ export type Shortlist = { games: GameEntry[]; session: RollSession };
  * Up to `count` different games from the pool, drawn with nextPick so the
  * shortlist skips games already shown this roll session (and those passed on
  * with "Not this one"), exactly like the main Roll button. Returns the
- * session with the shortlist marked as seen.
+ * session with the shortlist marked as seen. The pool here can be a small part
+ * of Roll's (only games for this many players), so running out of it starts
+ * over for the shortlist only and never forgets what Roll has shown.
  */
 export function drawShortlist(
   pool: GameEntry[],
@@ -35,7 +37,8 @@ export function drawShortlist(
     if (games.length >= want) break;
     if (!games.some((x) => x.bggId === g.bggId)) games.push(g);
   }
-  return { games, session: s };
+  const drawn = games.map((g) => g.bggId).filter((id) => !session.seen.includes(id));
+  return { games, session: { ...session, seen: [...session.seen, ...drawn] } };
 }
 
 /** One player's turn: at most one heart and at most one veto, never on the same game. */

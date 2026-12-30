@@ -520,6 +520,27 @@ describe('Roll screen', () => {
       expect(textOf(tree!)).toContain('Catan');
     });
 
+    it("rates the winner for the number that voted, not the Players filter", async () => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+      const playerPollData = [
+        { numPlayers: '2', best: 1, recommended: 4, notRecommended: 40 },
+        { numPlayers: '1', best: 40, recommended: 4, notRecommended: 1 },
+      ];
+      useFilterStore.setState({ playerCount: 2, playerCountManual: true, includePollLeftOut: true });
+      useCollectionStore.setState({
+        games: ['1', '2', '3'].map((id) => game(id, { title: `Game ${id}`, minPlayers: 1, playerPollData })),
+      });
+      await render();
+      await act(() => pressable(tree!, (l) => l === 'Roll 3 and vote').props.onPress());
+      await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Fewer players' && n.props.onPress)[0].props.onPress());
+      await act(() => pressable(tree!, (l) => l.includes('Start voting')).props.onPress());
+      await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Heart Game 2' && n.props.onPress)[0].props.onPress());
+      await act(() => pressable(tree!, (l) => l.includes('See the winner')).props.onPress());
+      await act(() => pressable(tree!, (l) => l.includes('Go with Game 2')).props.onPress());
+      expect(textOf(tree!)).toContain('Best with 1');
+      expect(textOf(tree!)).not.toContain('Not great with 2');
+    });
+
     it('the result card has a share button', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
       const { Share } = jest.requireActual('react-native');

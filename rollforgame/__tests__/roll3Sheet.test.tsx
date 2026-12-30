@@ -111,9 +111,9 @@ describe('Roll 3 and vote', () => {
     expect(textOf(tree)).toContain("Tonight's pick");
     expect(textOf(tree)).toContain('Go with Wingspan');
     await press(byText(tree, 'Go with Wingspan'));
-    expect(props.onChoose).toHaveBeenCalledWith(expect.objectContaining({ bggId: '3' }));
+    expect(props.onChoose).toHaveBeenCalledWith(expect.objectContaining({ bggId: '3' }), { players: 3 });
     await press(byText(tree, 'Go with it and log a play'));
-    expect(props.onChoose).toHaveBeenLastCalledWith(expect.objectContaining({ bggId: '3' }), { played: true });
+    expect(props.onChoose).toHaveBeenLastCalledWith(expect.objectContaining({ bggId: '3' }), { played: true, players: 3 });
   });
 
   it('notes a random tie-break', async () => {
@@ -212,5 +212,12 @@ describe('Roll 3 and vote', () => {
     // Still one voter.
     await press(byLabel(tree, 'Heart Root'));
     expect(byText(tree, 'See the winner').props.disabled).toBe(false);
+  });
+
+  it('needs two games to vote on', async () => {
+    const { props } = sheet({ poolFor: () => [game('1', { title: 'Azul' })], playerCount: 5 });
+    const tree = await render(props);
+    expect(textOf(tree)).toContain('Only 1 game for 5 players with these filters.');
+    expect(byText(tree, 'Start voting').props.disabled).toBe(true);
   });
 });

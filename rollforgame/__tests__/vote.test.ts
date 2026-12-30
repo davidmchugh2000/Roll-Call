@@ -37,6 +37,14 @@ describe('drawShortlist', () => {
     }
   });
 
+  it('a small pool running out never forgets what Roll has shown or passed on', () => {
+    const before = { seen: ['1', '2', '8', '9'], vetoed: ['3', '7'] };
+    const { games, session } = drawShortlist(pool.slice(0, 3), before, 3, seq(0));
+    expect(games).toHaveLength(3);
+    expect(session.vetoed).toEqual(['3', '7']);
+    expect(session.seen).toEqual(['1', '2', '8', '9', '3']);
+  });
+
   it('gives as many as the pool has', () => {
     expect(drawShortlist(pool.slice(0, 2), EMPTY_SESSION).games).toHaveLength(2);
     expect(drawShortlist([], EMPTY_SESSION).games).toHaveLength(0);

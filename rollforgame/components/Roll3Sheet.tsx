@@ -39,14 +39,12 @@ type Props = {
   playerCount: number | null;
   onClose: () => void;
   /** "Go with it": the winner becomes the Roll screen's result; `played` also logs a play of it. */
-  onChoose: (game: GameEntry, opts?: { played?: boolean }) => void;
+  onChoose: (game: GameEntry, opts: { played?: boolean; players: number }) => void;
   /** Tests pass a fixed random. */
   random?: () => number;
   /** The roll style's weights, so the shortlist leans the same way as Roll. */
   weight?: (g: GameEntry) => number;
 };
-
-const turnTitle = (name: string) => (name === 'You' ? 'Your turn' : `${name}'s turn`);
 
 /**
  * "Roll 3 and vote" on one phone: how many players, three games that play
@@ -66,13 +64,14 @@ export function Roll3Sheet({ visible, poolFor, getSession, onSession, playerCoun
 
   const names = useMemo(() => voterNames(count), [count]);
 
-  // Only worked out while the sheet is up.
-  const pool = useMemo(() => (visible ? poolFor(count) : []), [visible, poolFor, count]);
+  // Only worked out while the sheet is up (null: closed, or still sliding away).
+  const pool = useMemo(() => (visible ? poolFor(count) : null), [visible, poolFor, count]);
+  const players = `${count} ${count === 1 ? 'player' : 'players'}`;
 
   // Draws a fresh three for this many players ("Roll 3 again" keeps the number).
   const start = () => {
+    if (!pool?.length) return;
     const drawn = drawShortlist(pool, getSession(), 3, random, weight);
-    if (drawn.games.length === 0) return;
     setGames(drawn.games);
     onSession(drawn.session);
     setBallots([]);
@@ -128,22 +127,24 @@ export function Roll3Sheet({ visible, poolFor, getSession, onSession, playerCoun
                 <StepButton label="Fewer players" symbol="−" disabled={count <= 1} onPress={() => setCount((n) => n - 1)} />
                 <Text
                   style={{ color: c.textPrimary, fontSize: 32, fontWeight: '700', minWidth: 48, textAlign: 'center' }}
-                  accessibilityLabel={`${count} ${count === 1 ? 'player' : 'players'}`}
+                  accessibilityLabel={pool ? `${players}, ${pool.length} ${pool.length === 1 ? 'game' : 'games'}` : players}
                   accessibilityLiveRegion="polite"
                 >
                   {count}
                 </Text>
                 <StepButton label="More players" symbol="+" disabled={count >= MAX_VOTERS} onPress={() => setCount((n) => n + 1)} />
               </View>
-              <Text style={{ color: c.textSecondary, fontSize: 13, textAlign: 'center' }} accessibilityLiveRegion="polite">
-                {pool.length === 0
-                  ? `No games for ${count} ${count === 1 ? 'player' : 'players'} with these filters.`
-                  : `${pool.length} ${pool.length === 1 ? 'game' : 'games'} for ${count} ${count === 1 ? 'player' : 'players'}`}
+              <Text style={{ color: c.textSecondary, fontSize: 13, textAlign: 'center' }}>
+                {!pool
+                  ? ' '
+                  : pool.length >= 2
+                    ? `${pool.length} games for ${players}`
+                    : `${pool.length === 1 ? 'Only 1 game' : 'No games'} for ${players} with these filters.`}
               </Text>
               <Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center' }}>
                 Pass the phone around. Each player hearts one game and/or vetoes one.
               </Text>
-              <PrimaryButton label="Start voting" disabled={pool.length === 0} onPress={start} />
+              <PrimaryButton label="Start voting" disabled={pool !== null && pool.length < 2} onPress={start} />
             </View>
           )}
 
@@ -163,7 +164,7 @@ export function Roll3Sheet({ visible, poolFor, getSession, onSession, playerCoun
           {phase.kind === 'vote' && (
             <View>
               <Text style={{ color: c.textPrimary, fontSize: 18, fontWeight: '600' }} accessibilityRole="header">
-                {turnTitle(names[phase.turn])}
+                {`${names[phase.turn]}'s turn`}
               </Text>
               <Text style={{ color: c.textMuted, fontSize: 12, marginTop: 2, marginBottom: 12 }}>
                 ♥ the one you'd like, ✕ the one you'd rather not. One of each at most.
@@ -194,7 +195,7 @@ export function Roll3Sheet({ visible, poolFor, getSession, onSession, playerCoun
               result={phase.result}
               games={games}
               byId={byId}
-              onChoose={onChoose}
+              onChoose={(g, opts) => onChoose(g, { ...opts, players: count })}
               onAgain={start}
             />
           )}

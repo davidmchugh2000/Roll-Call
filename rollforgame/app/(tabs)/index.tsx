@@ -164,6 +164,9 @@ export default function RollScreen() {
   );
   const [showMechModal, setShowMechModal] = useState(false);
   const [showRoll3, setShowRoll3] = useState(false);
+  // How many voted for the game on screen, for its "Best with N"; the Players filter once that changes.
+  const [votedCount, setVotedCount] = useState<number | null>(null);
+  useEffect(() => setVotedCount(null), [playerCount]);
   const getSession = useCallback(() => session.current, []);
   const setSession = useCallback((s: RollSession) => {
     session.current = s;
@@ -228,6 +231,7 @@ export default function RollScreen() {
 
       const land = () => {
         setResult(next.pick);
+        setVotedCount(null);
         setAddOn(next.pick ? suggestExpansion(next.pick, playerGames) : null);
         if (next.pick) noteRoll(next.pick.bggId);
         rollingRef.current = false;
@@ -736,11 +740,12 @@ export default function RollScreen() {
               setStartedOver(false);
               setFiltersOpen(false);
               setResult(g);
+              setVotedCount(opts.players);
               setAddOn(suggestExpansion(g, playerGames));
               reveal.setValue(1);
               noteRoll(g.bggId);
               // Logging a play announces the game itself.
-              if (opts?.played) logPlay(g.bggId, g.title);
+              if (opts.played) logPlay(g.bggId, g.title);
               else announceRolled(g.title);
               bringIntoView();
             }}
@@ -776,7 +781,7 @@ export default function RollScreen() {
                 <RollResultCard
                   large={folded}
                   game={result}
-                  playerCount={playerCount}
+                  playerCount={votedCount ?? playerCount}
                   addOn={addOn}
                   onPress={() => router.push(`/game/${result.bggId}`)}
                 />
