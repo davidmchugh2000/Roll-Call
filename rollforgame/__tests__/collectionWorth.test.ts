@@ -118,7 +118,7 @@ describe('computeWorth', () => {
 
   it('sums the prices and counts priced and owned games', () => {
     const w = computeWorth(['13', '7'], entries(), US, 'withShipping', true);
-    expect(w).toEqual({ total: 64.99, currency: 'USD', pricedCount: 2, ownedCount: 2, ownPricedCount: 0, unpricedIds: [] });
+    expect(w).toEqual({ total: 64.99, currency: 'USD', pricedCount: 2, ownedCount: 2, ownPricedCount: 0, outOfStockCount: 0, unpricedIds: [] });
   });
 
   it('follows the price mode', () => {
@@ -165,7 +165,7 @@ describe('computeWorth', () => {
   });
 
   it('is zero for an empty collection', () => {
-    expect(computeWorth([], {}, US, 'withShipping', true)).toEqual({ total: 0, currency: 'USD', pricedCount: 0, ownedCount: 0, ownPricedCount: 0, unpricedIds: [] });
+    expect(computeWorth([], {}, US, 'withShipping', true)).toEqual({ total: 0, currency: 'USD', pricedCount: 0, ownedCount: 0, ownPricedCount: 0, outOfStockCount: 0, unpricedIds: [] });
   });
 });
 
@@ -190,12 +190,129 @@ describe('sold out', () => {
     expect(p['withShipping|all']).toBe(30);
   });
 
-  it('is left out of the total and listed with the games without a price', () => {
+  it("counts at the listing's price when never seen in stock, unless the user set one", () => {
     const e = { '7': entryFromInfo(soldOut(), US, NOW), '8': entryFromInfo(infoFor('8', [{ price: 5 }]), US, NOW) };
-    expect(computeWorth(['7', '8'], e, US, 'withShipping', true)).toMatchObject({ total: 5, pricedCount: 1, ownedCount: 2, unpricedIds: ['7'] });
-    // The user's own price still counts.
+    expect(e['7'].last!['withShipping|local']).toEqual({ price: 15, at: NOW, listed: true });
+    expect(e['8']).not.toHaveProperty('last');
+    expect(computeWorth(['7', '8'], e, US, 'withShipping', true)).toMatchObject({ total: 20, pricedCount: 2, ownedCount: 2, outOfStockCount: 1, unpricedIds: [] });
+    // The user's own price still wins.
     const own = { '7': { amount: 12, currency: 'USD', at: NOW } };
-    expect(computeWorth(['7', '8'], e, US, 'withShipping', true, own)).toMatchObject({ total: 17, pricedCount: 2, unpricedIds: [] });
+    expect(computeWorth(['7', '8'], e, US, 'withShipping', true, own)).toMatchObject({ total: 17, pricedCount: 2, outOfStockCount: 0, unpricedIds: [] });
+  });
+
+  const inStock = () => infoFor('7', [{ price: 30, product: 25, shipping: '5.00' }]);
+  const none = () => infoFor('7', []);
+  const worthOf = (e: WorthEntries[string], mode: 'withShipping' | 'withoutShipping' = 'withShipping', local = true) =>
+    computeWorth(['7'], { '7': e }, US, mode, local);
+
+  it('keeps the last in-stock price, not the sold-out listing\'s, however often it is looked up', () => {
+    const first = entryFromInfo(inStock(), US, NOW);
+    let e = entryFromInfo(soldOut(), US, NOW + 1, undefined, first);
+    e = entryFromInfo(soldOut(), US, NOW + 2, undefined, e);
+    expect(e.p['withShipping|local']).toBe('sold_out');
+    expect(e.last!['withShipping|local']).toEqual({ price: 30, at: NOW });
+    expect(worthOf(e)).toMatchObject({ total: 30, pricedCount: 1, outOfStockCount: 1 });
+    expect(worthOf(e, 'withoutShipping')).toMatchObject({ total: 25, outOfStockCount: 1 });
+  });
+
+  it('keeps it when the offers disappear altogether', () => {
+    let e = entryFromInfo(none(), US, NOW + 1, undefined, entryFromInfo(inStock(), US, NOW));
+    e = entryFromInfo(none(), US, NOW + 2, undefined, e);
+    expect(e.p['withShipping|local']).toBeNull();
+    expect(worthOf(e)).toMatchObject({ total: 30, pricedCount: 1, outOfStockCount: 1, unpricedIds: [] });
+    // So does a listing's price, when the listing goes.
+    const listed = entryFromInfo(none(), US, NOW + 1, undefined, entryFromInfo(soldOut(), US, NOW));
+    expect(listed.last!['withShipping|local']).toEqual({ price: 15, at: NOW, listed: true });
+  });
+
+  it('uses the new price on a restock, and forgets the old one', () => {
+    const out = entryFromInfo(soldOut(), US, NOW + 1, undefined, entryFromInfo(inStock(), US, NOW));
+    const back = entryFromInfo(infoFor('7', [{ price: 40 }]), US, NOW + 2, undefined, out);
+    expect(back).not.toHaveProperty('last');
+    expect(worthOf(back)).toMatchObject({ total: 40, outOfStockCount: 0 });
+  });
+
+  it('remembers per store filter', () => {
+    const first = entryFromInfo(infoFor('7', [{ price: 30 }, { price: 22, country: 'DE' }]), US, NOW);
+    const e = entryFromInfo(infoFor('7', [{ price: 20, stock: 'N' }, { price: 24, country: 'DE' }]), US, NOW + 1, undefined, first);
+    expect(worthOf(e, 'withShipping', true)).toMatchObject({ total: 30, outOfStockCount: 1 });
+    expect(worthOf(e, 'withShipping', false)).toMatchObject({ total: 24, outOfStockCount: 0 });
+    expect(Object.keys(e.last!).sort()).toEqual(['withShipping|local', 'withoutShipping|local']);
+  });
+
+  it('carries nothing over from prices in another currency', () => {
+    const eur = entryFromInfo(infoFor('7', [{ price: 99 }], 'EUR'), US, NOW);
+    expect(entryFromInfo(none(), US, NOW + 1, undefined, eur)).not.toHaveProperty('last');
+    expect(entryFromInfo(soldOut(), US, NOW + 1, undefined, eur).last!['withShipping|local']).toEqual({ price: 15, at: NOW + 1, listed: true });
+  });
+
+  const depsFor = (info: () => PriceInfo, at: number) => ({
+    peek: async () => null,
+    fetchBatch: jest.fn(async () => new Map([['7', info()]])),
+    sleep: async () => undefined,
+    now: () => at,
+  });
+  const price = (deps: ReturnType<typeof depsFor>) => priceCollection(['7'], US, () => undefined, undefined, deps);
+
+  it('remembers the price across app restarts', async () => {
+    await price(depsFor(inStock, NOW));
+    resetCollectionWorthCache();
+    await price(depsFor(soldOut, NOW + WORTH_TTL_MS + 1));
+    resetCollectionWorthCache();
+    const deps = depsFor(soldOut, NOW + WORTH_TTL_MS + 2);
+    const kept = await price(deps);
+    expect(deps.fetchBatch).not.toHaveBeenCalled();
+    expect(kept['7'].last!['withShipping|local']).toEqual({ price: 30, at: NOW });
+    expect(worthOf(kept['7'])).toMatchObject({ total: 30, outOfStockCount: 1 });
+  });
+
+  it("also remembers it when the sold-out answer comes from the game page's cache", async () => {
+    await price(depsFor(inStock, NOW));
+    const kept = await price({ ...depsFor(none, NOW + WORTH_TTL_MS + 1), peek: (async () => soldOut()) as never });
+    expect(worthOf(kept['7'])).toMatchObject({ total: 30, outOfStockCount: 1 });
+  });
+
+  const save = (p: unknown, last?: unknown) =>
+    AsyncStorage.setItem(WORTH_CACHE_KEY, JSON.stringify({ v: 2, region: 'USD|US|US', entries: { '7': { at: NOW, currency: 'USD', p, last } } }));
+  const all = (v: unknown) => ({ 'withShipping|local': v, 'withShipping|all': v, 'withoutShipping|local': v, 'withoutShipping|all': v });
+
+  it('looks up at once a game saved as sold out without a price', async () => {
+    await save(all('sold_out'));
+    const deps = depsFor(soldOut, NOW);
+    const entries = await price(deps);
+    expect(deps.fetchBatch).toHaveBeenCalledTimes(1);
+    expect(worthOf(entries['7'])).toMatchObject({ total: 15, outOfStockCount: 1 });
+  });
+
+  it('carries over an in-stock price saved by the older version', async () => {
+    await save(all(20));
+    const entries = await price(depsFor(soldOut, NOW + WORTH_TTL_MS + 1));
+    expect(worthOf(entries['7'])).toMatchObject({ total: 20, outOfStockCount: 1 });
+  });
+
+  it('drops a saved last price that makes no sense', () => {
+    const saved = {
+      v: 2,
+      region: 'USD|US|US',
+      entries: {
+        '7': {
+          at: NOW,
+          currency: 'USD',
+          p: { ...all(null), 'withoutShipping|all': 8 },
+          last: {
+            'withShipping|local': { price: -5, at: NOW },
+            'withShipping|all': { price: 5, at: 'yesterday' },
+            'withoutShipping|local': { price: 5, at: NOW, listed: 'yes' },
+            'withoutShipping|all': { price: 5, at: NOW },
+            other: { price: 5, at: NOW },
+          },
+        },
+        '8': { at: NOW, currency: 'USD', p: all(null), last: 'junk' },
+      },
+    };
+    const out = parseWorthEntries(saved, US);
+    expect(out['7'].last).toEqual({ 'withoutShipping|local': { price: 5, at: NOW } });
+    expect(out['8']).not.toHaveProperty('last');
   });
 
   it('is saved, and looked at again after 3 h', async () => {
@@ -216,7 +333,7 @@ describe('sold out', () => {
     const fetchBatch = jest.fn(async () => new Map([['7', soldOut()]]));
     const entries = await priceCollection(['7'], US, () => undefined, undefined, { peek: async () => null, fetchBatch, now: () => NOW });
     expect(fetchBatch).toHaveBeenCalledTimes(1);
-    expect(computeWorth(['7'], entries, US, 'withShipping', true)).toMatchObject({ total: 0, pricedCount: 0, unpricedIds: ['7'] });
+    expect(computeWorth(['7'], entries, US, 'withShipping', true)).toMatchObject({ total: 15, pricedCount: 1, outOfStockCount: 1, unpricedIds: [] });
   });
 });
 

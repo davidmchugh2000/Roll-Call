@@ -79,8 +79,12 @@ export function CollectionWorthLine() {
           accessibilityHint="Hides how this is worked out"
         >
           An estimate: the best offer found for each game you own, from BoardGamePrices.com, in your region's currency and
-          with your Deals settings. Games that are sold out or have no offer are left out, and stores may charge differently
-          at checkout.{' '}
+          with your Deals settings. Games never seen with a price are left out, and stores may charge differently at
+          checkout.{' '}
+          {worth.outOfStockCount > 0 &&
+            (worth.outOfStockCount === 1
+              ? '1 game is out of stock right now and counts at the most recent price found. '
+              : `${worth.outOfStockCount} games are out of stock right now and count at the most recent price found. `)}
           {worth.ownPricedCount > 0 &&
             (worth.pricedCount > worth.ownPricedCount
               ? `${worth.ownPricedCount} of these ${worth.ownPricedCount === 1 ? 'is a price' : 'are prices'} you set yourself, used instead of the store price. `

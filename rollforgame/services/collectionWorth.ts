@@ -8,7 +8,11 @@
  * in my country" rule the Deals section uses, for the same edition: a deluxe
  * copy isn't counted for the standard game. Nothing here re-ranks offers.
  * A price the user set (services/ownPrices.ts) counts instead of it.
- * A game whose offers are all sold out has no price: it can't be bought.
+ * A game that is out of stock (all offers sold out, or none listed) still
+ * counts, at the most recent price known for it (`last`): the last one it
+ * could be bought at, else what the sold-out listing says. Only a game never
+ * seen with a price is left out. The wishlist, which reads `p` alone, still
+ * says "Sold out".
  *
  * Fetching is gentle: games with a fresh price (this cache, or the game
  * page's price cache) are not asked for again; the rest go out in batches of
@@ -20,7 +24,7 @@
  * hundreds, so pricing it through that cache would evict what the game page
  * relies on. Worth keeps one small blob of its own, `@rfg/collectionWorth`:
  * per game just the top price for each of the four setting combinations
- * (mode x home stores only), so flipping a Deals setting needs no refetch.
+ * (mode x home stores only), plus the last known one where there is none, so flipping a Deals setting needs no refetch.
  * Cached 24 h (a total doesn't need fresher prices; the game page's terms
  * minimum is one hour), games nobody sells for 3 h. The game page's cache is
  * only read, never written. "Delete all my data" removes the key (it has the
@@ -33,6 +37,7 @@ import {
   fetchPricesBatch,
   peekPrices,
   PRICES_TTL_MS,
+  type Deal,
   type DealPriceMode,
   type PriceInfo,
   type Region,
@@ -61,6 +66,15 @@ export type WorthEntry = {
   currency: string;
   /** Top deal price per `variantKey`; null when the game has no offer. */
   p: Record<string, WorthPrice>;
+  /** The most recent price per `variantKey`, only where `p` has none. */
+  last?: Record<string, LastPrice>;
+};
+export type LastPrice = {
+  price: number;
+  /** When that price was looked up. */
+  at: number;
+  /** It is a sold-out listing's price: the game was never seen for sale at it. */
+  listed?: true;
 };
 export type WorthPrice = number | 'sold_out' | null;
 export type WorthEntries = Record<string, WorthEntry>;
@@ -72,7 +86,9 @@ export type Worth = {
   ownedCount: number;
   /** How many of the counted prices are the user's own. */
   ownPricedCount: number;
-  /** Owned ids BoardGamePrices was asked about and had nothing in stock for, in the order given (never-checked ids and games with the user's price are left out). */
+  /** How many of the counted prices are the last known one, for a game with none right now. */
+  outOfStockCount: number;
+  /** Owned ids BoardGamePrices was asked about and no price is known for, in the order given (never-checked ids and games with the user's price are left out). */
   unpricedIds: string[];
 };
 
@@ -104,12 +120,17 @@ export function ownedBggIds(games: readonly GameEntry[]): string[] {
   return [...ids];
 }
 
+/** The game page's first deal in one mode / store filter. */
+function topDeal(info: PriceInfo, region: Region, mode: DealPriceMode, localOnly: boolean, title?: string) {
+  return bestDeals(info, region.languages, 1, region.destination, mode, effectiveLocalOnly(localOnly, region), region.country, title)[0];
+}
+
 /**
  * The top deal's price for a game in one mode / store filter; 'sold_out' when
  * even the top deal is (it ranks last), null with no offers.
  */
 export function topDealPrice(info: PriceInfo, region: Region, mode: DealPriceMode, localOnly: boolean, title?: string): WorthPrice {
-  const top = bestDeals(info, region.languages, 1, region.destination, mode, effectiveLocalOnly(localOnly, region), region.country, title)[0];
+  const top = topDeal(info, region, mode, localOnly, title);
   if (!top) return null;
   return top.stock === 'out_of_stock' ? 'sold_out' : dealPrice(top, mode);
 }
@@ -117,30 +138,51 @@ export function topDealPrice(info: PriceInfo, region: Region, mode: DealPriceMod
 /**
  * What to remember about a game: its top price under all four setting
  * combinations. `title` tells which edition the game is, as on its page.
+ * Where there is no price now, `last` keeps the most recent one, from `prev`
+ * (what was remembered before) or else from the sold-out listing.
  */
-export function entryFromInfo(info: PriceInfo, region: Region, now: number, title?: string): WorthEntry {
+export function entryFromInfo(info: PriceInfo, region: Region, now: number, title?: string, prev?: WorthEntry): WorthEntry {
+  const before = prev && prev.currency === info.currency ? prev : undefined;
   const p: Record<string, WorthPrice> = {};
+  const last: Record<string, LastPrice> = {};
   for (const mode of MODES) {
     for (const local of [true, false]) {
+      const k = variantKey(mode, local);
       const price = topDealPrice(info, region, mode, local, title);
-      p[variantKey(mode, local)] = price === 'sold_out' || (price !== null && price > 0) ? price : null;
+      p[k] = price === 'sold_out' || (price !== null && price > 0) ? price : null;
+      if (typeof p[k] === 'number') continue;
+      const known = lastPrice(before, k, p[k] === 'sold_out' ? topDeal(info, region, mode, local, title) : undefined, mode, now);
+      if (known) last[k] = known;
     }
   }
-  return { at: now, currency: info.currency, p };
+  return { at: now, currency: info.currency, p, ...(Object.keys(last).length > 0 && { last }) };
+}
+
+/** A price it could be bought at beats a sold-out listing's, however new. */
+function lastPrice(before: WorthEntry | undefined, k: string, soldOut: Deal | undefined, mode: DealPriceMode, now: number): LastPrice | undefined {
+  const price = before?.p[k];
+  if (before && typeof price === 'number') return { price, at: before.at };
+  const kept = before?.last?.[k];
+  if (kept && !kept.listed) return kept;
+  const listed = soldOut ? dealPrice(soldOut, mode) : 0;
+  return listed > 0 ? { price: listed, at: now, listed: true } : kept;
 }
 
 function isFresh(entry: WorthEntry, now: number): boolean {
   const age = now - entry.at;
   if (age < 0) return false; // the clock moved back
-  const values = Object.values(entry.p);
+  const variants = Object.entries(entry.p);
+  // Saved by an older version, which kept no price for a sold-out game: ask now.
+  if (variants.some(([k, v]) => v === 'sold_out' && !entry.last?.[k])) return false;
   // Sold out is looked at again as soon as no offers: it may be restocked.
-  const priced = values.some((v) => v !== null) && !values.includes('sold_out');
+  const priced = variants.some(([, v]) => v !== null) && !variants.some(([, v]) => v === 'sold_out');
   return age < (priced ? WORTH_TTL_MS : WORTH_EMPTY_TTL_MS);
 }
 
 /**
- * The total of the owned games' top prices. Games with no entry, no offer or
- * only sold-out ones are unpriced. Only prices in the region's currency are added (a response in
+ * The total of the owned games' top prices. A game with none right now (sold
+ * out, or no offer) counts at its last known price; games with no entry or no
+ * price ever known are unpriced. Only prices in the region's currency are added (a response in
  * another currency would be a different number altogether). Old entries are
  * used too: an estimate from yesterday beats none when offline.
  *
@@ -161,6 +203,7 @@ export function computeWorth(
   let cents = 0;
   let pricedCount = 0;
   let ownPricedCount = 0;
+  let outOfStockCount = 0;
   const addOwn = (id: string) => {
     const own = ownPriceIn(ownPriceOf(ownPrices, id), region.currency);
     if (own === null) return false;
@@ -173,18 +216,21 @@ export function computeWorth(
   for (const id of ownedIds) {
     if (addOwn(id)) continue;
     const entry = entries[id];
-    const price = entry && entry.currency === region.currency ? entry.p[key] : null;
-    if (typeof price !== 'number' || !(price > 0)) {
+    const usable = entry && entry.currency === region.currency ? entry : undefined;
+    const now = usable?.p[key];
+    const price = typeof now === 'number' ? now : usable?.last?.[key]?.price;
+    if (price === undefined || !(price > 0)) {
       // Only games it was asked about: one a failed run never reached isn't "no offer".
       if (entry) unpricedIds.push(id);
       continue;
     }
+    if (typeof now !== 'number') outOfStockCount++;
     cents += Math.round(price * 100);
     pricedCount++;
   }
   let ownedCount = ownedIds.length;
   for (const id of customIds) if (addOwn(id)) ownedCount++;
-  return { total: cents / 100, currency: region.currency, pricedCount, ownedCount, ownPricedCount, unpricedIds };
+  return { total: cents / 100, currency: region.currency, pricedCount, ownedCount, ownPricedCount, outOfStockCount, unpricedIds };
 }
 
 // ---------------------------------------------------------------------------
@@ -204,14 +250,19 @@ export function parseWorthEntries(saved: unknown, region: Region): WorthEntries 
   for (const [id, raw] of Object.entries(saved.entries)) {
     if (!/^\d{1,9}$/.test(id) || !isPlainObject(raw) || !isNum(raw.at) || typeof raw.currency !== 'string' || !isPlainObject(raw.p)) continue;
     const p: Record<string, WorthPrice> = {};
+    const last: Record<string, LastPrice> = {};
     for (const mode of MODES) {
       for (const local of [true, false]) {
         const k = variantKey(mode, local);
         const v = raw.p[k];
         p[k] = v === 'sold_out' || (isNum(v) && v > 0) ? v : null;
+        const l = isPlainObject(raw.last) ? raw.last[k] : undefined;
+        if (typeof p[k] !== 'number' && isPlainObject(l) && isNum(l.price) && l.price > 0 && isNum(l.at)) {
+          last[k] = { price: l.price, at: l.at, ...(l.listed === true && { listed: true }) };
+        }
       }
     }
-    out[id] = { at: raw.at, currency: raw.currency, p };
+    out[id] = { at: raw.at, currency: raw.currency, p, ...(Object.keys(last).length > 0 && { last }) };
   }
   return out;
 }
@@ -341,7 +392,7 @@ export async function priceCollection(
     }
     if (stop()) return entries;
     if (info) {
-      entries[id] = entryFromInfo(info, region, d.now(), titleOf(id));
+      entries[id] = entryFromInfo(info, region, d.now(), titleOf(id), entries[id]);
       done++;
       changed = true;
     } else stillPending.push(id);
@@ -366,7 +417,7 @@ export async function priceCollection(
     for (const id of batch) {
       const info = got.get(id);
       // A game missing from the answer stays unpriced and is asked again next time.
-      if (info) entries[id] = entryFromInfo(info, region, at, titleOf(id));
+      if (info) entries[id] = entryFromInfo(info, region, at, titleOf(id), entries[id]);
     }
     done += batch.length;
     await saveEntries(region, entries, gen, epoch);
