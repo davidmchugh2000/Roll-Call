@@ -487,7 +487,7 @@ describe('Roll screen', () => {
     it('"Go with it and log a play" from Roll 3 logs the winner', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
       useCollectionStore.setState({
-        games: [game('1', { title: 'Azul' }), game('2', { title: 'Catan' }), game('3', { title: 'Root' })],
+        games: [game('1', { title: 'Azul', minPlayers: 1 }), game('2', { title: 'Catan', minPlayers: 1 }), game('3', { title: 'Root', minPlayers: 1 })],
       });
       await render();
       await act(() => pressable(tree!, (l) => l === 'Roll 3 and vote').props.onPress());
@@ -505,7 +505,7 @@ describe('Roll screen', () => {
     it('opens the vote sheet and puts the winner on the result card', async () => {
       jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
       useCollectionStore.setState({
-        games: [game('1', { title: 'Azul' }), game('2', { title: 'Catan' }), game('3', { title: 'Root' })],
+        games: [game('1', { title: 'Azul', minPlayers: 1 }), game('2', { title: 'Catan', minPlayers: 1 }), game('3', { title: 'Root', minPlayers: 1 })],
       });
       await render();
       await act(() => pressable(tree!, (l) => l === 'Roll 3 and vote').props.onPress());
@@ -518,6 +518,27 @@ describe('Roll screen', () => {
       expect(textOf(tree!)).not.toContain("Tonight's pick");
       expect(textOf(tree!)).toContain('Tap for details');
       expect(textOf(tree!)).toContain('Catan');
+    });
+
+    it("rates the winner for the number that voted, not the Players filter", async () => {
+      jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+      const playerPollData = [
+        { numPlayers: '2', best: 1, recommended: 4, notRecommended: 40 },
+        { numPlayers: '1', best: 40, recommended: 4, notRecommended: 1 },
+      ];
+      useFilterStore.setState({ playerCount: 2, playerCountManual: true, includePollLeftOut: true });
+      useCollectionStore.setState({
+        games: ['1', '2', '3'].map((id) => game(id, { title: `Game ${id}`, minPlayers: 1, playerPollData })),
+      });
+      await render();
+      await act(() => pressable(tree!, (l) => l === 'Roll 3 and vote').props.onPress());
+      await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Fewer players' && n.props.onPress)[0].props.onPress());
+      await act(() => pressable(tree!, (l) => l.includes('Start voting')).props.onPress());
+      await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Heart Game 2' && n.props.onPress)[0].props.onPress());
+      await act(() => pressable(tree!, (l) => l.includes('See the winner')).props.onPress());
+      await act(() => pressable(tree!, (l) => l.includes('Go with Game 2')).props.onPress());
+      expect(textOf(tree!)).toContain('Best with 1');
+      expect(textOf(tree!)).not.toContain('Not great with 2');
     });
 
     it('the result card has a share button', async () => {
@@ -536,6 +557,112 @@ describe('Roll screen', () => {
       useCollectionStore.setState({ games: [game('1')] });
       await render();
       expect(textOf(tree!)).not.toContain('Roll 3 and vote');
+    });
+  });
+
+  describe('Roll 3 and vote: number of players', () => {
+    const press = (label: string) =>
+      act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === label && !!n.props.onPress)[0].props.onPress());
+    const open = () => act(() => pressable(tree!, (l) => l === 'Roll 3 and vote').props.onPress());
+    const button = (l: string) => act(() => pressable(tree!, (t) => t === l).props.onPress());
+    const inVote = () =>
+      [...new Set(
+        tree!.root
+          .findAll((n) => /^Heart /.test(n.props.accessibilityLabel ?? '') && !!n.props.onPress)
+          .map((n) => (n.props.accessibilityLabel as string).slice('Heart '.length))
+      )].sort();
+    const friend = (username: string, games: ReturnType<typeof game>[] = []) => ({
+      username, lastUpdated: null, fetchStatus: 'idle' as const,
+      games: games.map((g) => ({ ...g, source: 'friend' as const, friendUsername: username })),
+    });
+    const pick = async (...names: string[]) => {
+      for (const name of names) await act(() => pressable(tree!, (l) => l === name).props.onPress());
+    };
+
+    it('asks it with friends picked, starting on 2, and never names the turns after them', async () => {
+      useCollectionStore.setState({ games: [game('1'), game('2')] });
+      useFriendsStore.setState({ friends: [friend('bob'), friend('ann')] });
+      await render();
+      await pick('bob', 'ann');
+      await open();
+      expect(useFilterStore.getState().playerCount).toBeNull();
+      expect(textOf(tree!)).toContain('How many players?');
+      expect(textOf(tree!)).toContain('2 games for 2 players');
+      await button('Start voting');
+      expect(textOf(tree!)).toContain("Player 1's turn");
+      expect(textOf(tree!)).toContain('Player 1 of 2.');
+      expect(textOf(tree!)).not.toContain('Your turn');
+      await press('Heart Game 1');
+      await button('Next player');
+      expect(textOf(tree!)).toContain('Pass the phone to Player 2');
+      expect(textOf(tree!)).not.toContain('Pass the phone to bob');
+      expect(textOf(tree!)).not.toContain('Pass the phone to ann');
+      await button("I'm Player 2, show me");
+      expect(textOf(tree!)).toContain("Player 2's turn");
+    });
+
+    it('starts on the Players filter, not on how many are picked', async () => {
+      useCollectionStore.setState({ games: [game('1'), game('2')] });
+      useFriendsStore.setState({ friends: [friend('bob'), friend('ann')] });
+      await render();
+      await pick('bob', 'ann');
+      await act(() => useFilterStore.getState().setPlayerCount(4));
+      await open();
+      expect(textOf(tree!)).toContain('2 games for 4 players');
+      await button('Start voting');
+      expect(textOf(tree!)).toContain('Player 1 of 4.');
+    });
+
+    it('draws only games that play with the chosen number, friends\' games included', async () => {
+      useCollectionStore.setState({
+        games: [game('1', { title: 'Azul' }), game('2', { title: 'Catan' }), game('3', { title: 'Root', maxPlayers: 6 })],
+      });
+      useFriendsStore.setState({
+        friends: [friend('bob', [game('4', { title: 'Wingspan', maxPlayers: 5 }), game('5', { title: 'Patchwork', maxPlayers: 2 })])],
+      });
+      await render();
+      await pick('bob');
+      await open();
+      for (let i = 0; i < 3; i++) await press('More players');
+      expect(textOf(tree!)).toContain('2 games for 5 players');
+      await button('Start voting');
+      expect(inVote()).toEqual(['Root', 'Wingspan']);
+    });
+
+    it('takes the "8+" filter as exactly 8 in the sheet', async () => {
+      useCollectionStore.setState({
+        games: [
+          game('1', { title: 'Party', minPlayers: 10, maxPlayers: 20 }),
+          game('2', { title: 'Werewolf', maxPlayers: 10 }),
+          game('3', { title: 'Codenames', maxPlayers: 8 }),
+        ],
+      });
+      await render();
+      await press('8 or more players');
+      expect(textOf(tree!)).toContain('Roll · 3 games');
+      await open();
+      expect(textOf(tree!)).toContain('2 games for 8 players');
+      await button('Start voting');
+      expect(inVote()).toEqual(['Codenames', 'Werewolf']);
+    });
+
+    it('keeps brought-back games at the filter\'s count only', async () => {
+      const disliked = ['3', '4'].map((numPlayers) => ({ numPlayers, best: 0, recommended: 0, notRecommended: 20 }));
+      useCollectionStore.setState({
+        games: [game('1', { title: 'Azul' }), game('2', { title: 'Catan', playerPollData: disliked })],
+      });
+      await render();
+      await act(() => useFilterStore.getState().setPlayerCount(4));
+      await button('Bring back');
+      await open();
+      expect(textOf(tree!)).toContain('2 games for 4 players');
+      await press('Fewer players');
+      expect(textOf(tree!)).toContain('1 game for 3 players');
+      await press('More players');
+      expect(textOf(tree!)).toContain('2 games for 4 players');
+      await press('Fewer players');
+      await button('Start voting');
+      expect(inVote()).toEqual(['Azul']);
     });
   });
 });

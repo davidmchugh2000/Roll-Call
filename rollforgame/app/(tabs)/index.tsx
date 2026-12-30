@@ -164,6 +164,9 @@ export default function RollScreen() {
   );
   const [showMechModal, setShowMechModal] = useState(false);
   const [showRoll3, setShowRoll3] = useState(false);
+  // How many voted for the game on screen, for its "Best with N"; the Players filter once that changes.
+  const [votedCount, setVotedCount] = useState<number | null>(null);
+  useEffect(() => setVotedCount(null), [playerCount]);
   const getSession = useCallback(() => session.current, []);
   const setSession = useCallback((s: RollSession) => {
     session.current = s;
@@ -194,7 +197,7 @@ export default function RollScreen() {
 
   // The games a roll picks from (who's playing, minus removed friends, and
   // the filters); also drives the count on the Roll button.
-  const { pool, hasAnyGames, leftOutByPoll, who, playerGames } = useRollPool();
+  const { pool, poolFor, hasAnyGames, leftOutByPoll, who, playerGames } = useRollPool();
   // Several people ticked while Players is on Any: offer to roll for that many.
   const headcount = playerCountForPeople(who) ?? 1;
   const offerHeadcount = playerCount === null && headcount > 1;
@@ -228,6 +231,7 @@ export default function RollScreen() {
 
       const land = () => {
         setResult(next.pick);
+        setVotedCount(null);
         setAddOn(next.pick ? suggestExpansion(next.pick, playerGames) : null);
         if (next.pick) noteRoll(next.pick.bggId);
         rollingRef.current = false;
@@ -725,11 +729,10 @@ export default function RollScreen() {
           {!folded && rollControls}
           <Roll3Sheet
             visible={showRoll3}
-            pool={pool}
+            poolFor={poolFor}
             getSession={getSession}
             onSession={setSession}
-            who={who}
-            headcount={playerCount}
+            playerCount={playerCount}
             weight={weight}
             onClose={() => setShowRoll3(false)}
             onChoose={(g, opts) => {
@@ -737,11 +740,12 @@ export default function RollScreen() {
               setStartedOver(false);
               setFiltersOpen(false);
               setResult(g);
+              setVotedCount(opts.players);
               setAddOn(suggestExpansion(g, playerGames));
               reveal.setValue(1);
               noteRoll(g.bggId);
               // Logging a play announces the game itself.
-              if (opts?.played) logPlay(g.bggId, g.title);
+              if (opts.played) logPlay(g.bggId, g.title);
               else announceRolled(g.title);
               bringIntoView();
             }}
@@ -777,7 +781,7 @@ export default function RollScreen() {
                 <RollResultCard
                   large={folded}
                   game={result}
-                  playerCount={playerCount}
+                  playerCount={votedCount ?? playerCount}
                   addOn={addOn}
                   onPress={() => router.push(`/game/${result.bggId}`)}
                 />

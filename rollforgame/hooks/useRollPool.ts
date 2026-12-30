@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useCollectionStore } from '@/stores/collectionStore';
 import { useFilterStore } from '@/stores/filterStore';
 import { useFriendsStore } from '@/stores/friendsStore';
@@ -13,6 +13,8 @@ import type { GameEntry } from '@/types/bgg';
  */
 export function useRollPool(): {
   pool: GameEntry[];
+  /** The same pool for exactly `count` players, whatever the Players filter says (Roll 3 and vote). */
+  poolFor: (count: number) => GameEntry[];
   hasAnyGames: boolean;
   /** Games only the BGG poll keeps out at this player count; 0 once they are brought back. */
   leftOutByPoll: number;
@@ -74,6 +76,19 @@ export function useRollPool(): {
     () => buildRollPool(players.ownGames, players.friendGames, gamePrefs, opts),
     [players, gamePrefs, opts]
   );
+  const poolFor = useCallback(
+    (count: number) => {
+      if (count === opts.playerCount && !opts.playerCountAtLeast) return pool;
+      return buildRollPool(players.ownGames, players.friendGames, gamePrefs, {
+        ...opts,
+        playerCount: count,
+        playerCountAtLeast: false,
+        // Games brought back past the poll check were brought back for the filter's count only.
+        notRecommendedThreshold: savedThreshold,
+      });
+    },
+    [pool, players, gamePrefs, opts, savedThreshold]
+  );
   const leftOutByPoll = useMemo(
     () => countLeftOutByPoll(players.ownGames, players.friendGames, gamePrefs, opts),
     [players, gamePrefs, opts]
@@ -81,5 +96,5 @@ export function useRollPool(): {
 
   const hasAnyGames = games.length > 0 || friends.some((f) => f.games.length > 0);
   const playerGames = useMemo(() => [...players.ownGames, ...players.friendGames], [players]);
-  return { pool, hasAnyGames, leftOutByPoll, who, playerGames };
+  return { pool, poolFor, hasAnyGames, leftOutByPoll, who, playerGames };
 }

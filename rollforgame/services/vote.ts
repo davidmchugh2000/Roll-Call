@@ -12,7 +12,9 @@ export type Shortlist = { games: GameEntry[]; session: RollSession };
  * Up to `count` different games from the pool, drawn with nextPick so the
  * shortlist skips games already shown this roll session (and those passed on
  * with "Not this one"), exactly like the main Roll button. Returns the
- * session with the shortlist marked as seen.
+ * session with the shortlist marked as seen. The pool here can be a small part
+ * of Roll's (only games for this many players), so running out of it starts
+ * over for the shortlist only and never forgets what Roll has shown.
  */
 export function drawShortlist(
   pool: GameEntry[],
@@ -35,7 +37,8 @@ export function drawShortlist(
     if (games.length >= want) break;
     if (!games.some((x) => x.bggId === g.bggId)) games.push(g);
   }
-  return { games, session: s };
+  const drawn = games.map((g) => g.bggId).filter((id) => !session.seen.includes(id));
+  return { games, session: { ...session, seen: [...session.seen, ...drawn] } };
 }
 
 /** One player's turn: at most one heart and at most one veto, never on the same game. */
@@ -103,19 +106,24 @@ export function tallyVotes(
   };
 }
 
-/** Names for the turns: who's playing when friends are picked, else "Player 1..N". */
-export function voterNames(
-  who: { meIsPlaying: boolean; playingFriends: string[] },
-  headcount: number
-): string[] {
-  if (who.playingFriends.length > 0) {
-    return [...(who.meIsPlaying ? ['You'] : []), ...who.playingFriends];
-  }
+export const MAX_VOTERS = 12;
+
+/** Voters the sheet starts on when the Players filter is on Any. */
+export const DEFAULT_VOTERS = 2;
+
+/**
+ * The number of voters the sheet opens with: the Players filter when set, else
+ * DEFAULT_VOTERS. Friends picked in Who's playing never change it (David).
+ */
+export function startingVoters(playerCount: number | null): number {
+  return Math.max(1, Math.min(MAX_VOTERS, playerCount ?? DEFAULT_VOTERS));
+}
+
+/** Names for the turns: "Player 1..N". */
+export function voterNames(headcount: number): string[] {
   const n = Math.max(1, Math.min(MAX_VOTERS, Math.round(headcount)));
   return Array.from({ length: n }, (_, i) => `Player ${i + 1}`);
 }
-
-export const MAX_VOTERS = 12;
 
 /** "Chance broke a tie with Catan." / "...with Catan and Azul." */
 export function tieNote(names: string[]): string | null {

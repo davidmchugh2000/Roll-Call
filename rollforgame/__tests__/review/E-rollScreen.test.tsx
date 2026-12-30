@@ -84,15 +84,14 @@ describe('E: Roll screen review', () => {
   // the removed friend got a turn.
   it('Roll 3 does not give a removed friend a turn', async () => {
     jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
-    useCollectionStore.setState({ games: [game('1', { title: 'Azul' }), game('2', { title: 'Catan' }), game('3', { title: 'Root' })] });
+    useCollectionStore.setState({ games: [game('1', { title: 'Azul', minPlayers: 1 }), game('2', { title: 'Catan', minPlayers: 1 }), game('3', { title: 'Root', minPlayers: 1 })] });
     // sam was picked in Who's playing, then removed on the Friends tab.
     useFilterStore.setState({ meIsPlaying: true, playingFriends: ['sam'], playerCount: null, playerCountManual: false });
     useFriendsStore.setState({ friends: [] });
     await render();
     await act(() => pressable(tree!, (l) => l === 'Roll 3 and vote').props.onPress());
-    // Adapted with the M9 fix: with the removed friend dropped, only you are
-    // playing, so the sheet asks how many vote first (its normal you-only
-    // flow). Pick 1 player and start; the removed friend must still get no turn.
+    // The sheet asks how many vote (friends never set the number). Pick 1
+    // player and start; the removed friend must still get no turn.
     // The step button shows only "−"; its name is its accessibilityLabel.
     await act(() => tree!.root.findAll((n) => n.props.accessibilityLabel === 'Fewer players' && n.props.onPress)[0].props.onPress());
     await act(() => pressable(tree!, (l) => l === 'Start voting').props.onPress());
