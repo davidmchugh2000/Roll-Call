@@ -31,6 +31,7 @@ Manual checks to run on a real phone (Expo Go or a dev build).
 ## Dice icon
 - [ ] The die on the Roll tab, the Roll button, the tumble while rolling, first-run setup and games with no picture is a drawn die in the theme's colors, never a "?" box (some iOS simulators cannot draw emoji)
 - [ ] Roll 3 and vote, "Pass the phone" shows a phone icon
+- [ ] Roll 3 and vote with friends picked in Who's playing still asks "How many players?", starts on the Players filter (2 on Any), and gives that many turns ("Player 1", "Player 2", ...)
 
 ## Game page (one page for every game)
 - [ ] A searched game shows image, the Players card, Time and Complexity chips, Deals, description, designers, mechanics

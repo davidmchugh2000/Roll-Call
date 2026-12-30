@@ -158,9 +158,9 @@ describe('E: vote', () => {
     expect(all).toMatchObject({ winner: '1', allOut: true });
   });
   it('voter names', () => {
-    expect(voterNames({ meIsPlaying: false, playingFriends: ['sam'] }, 5)).toEqual(['sam']);
-    expect(voterNames({ meIsPlaying: true, playingFriends: [] }, 0)).toEqual(['Player 1']);
-    expect(voterNames({ meIsPlaying: true, playingFriends: [] }, 99)).toHaveLength(12);
+    expect(voterNames(2)).toEqual(['Player 1', 'Player 2']);
+    expect(voterNames(0)).toEqual(['Player 1']);
+    expect(voterNames(99)).toHaveLength(12);
   });
 });
 

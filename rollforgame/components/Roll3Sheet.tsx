@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Image, Modal, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -9,6 +9,7 @@ import {
   MAX_VOTERS,
   ballotReady,
   drawShortlist,
+  startingVoters,
   tallyVotes,
   tieNote,
   toggleBallot,
@@ -29,13 +30,13 @@ type Phase =
 
 type Props = {
   visible: boolean;
-  pool: GameEntry[];
+  /** The Roll pool for exactly this many players. */
+  poolFor: (count: number) => GameEntry[];
   /** The Roll screen's session, so the shortlist skips games already shown. */
   getSession: () => RollSession;
   onSession: (s: RollSession) => void;
-  who: { meIsPlaying: boolean; playingFriends: string[] };
-  /** Starting value for "How many players?" (the Players filter, if set). */
-  headcount: number | null;
+  /** The Players filter: where "How many players?" starts, when set. */
+  playerCount: number | null;
   onClose: () => void;
   /** "Go with it": the winner becomes the Roll screen's result; `played` also logs a play of it. */
   onChoose: (game: GameEntry, opts?: { played?: boolean }) => void;
@@ -48,42 +49,43 @@ type Props = {
 const turnTitle = (name: string) => (name === 'You' ? 'Your turn' : `${name}'s turn`);
 
 /**
- * "Roll 3 and vote" on one phone: three games, then each player in turn
+ * "Roll 3 and vote" on one phone: how many players, three games that play
+ * with that many, then each player in turn
  * hearts one and/or vetoes one; "Next player" hides the choices before the
  * phone is passed on. The winner is the most hearts among games not vetoed
  * by everyone (services/vote.ts).
  */
-export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcount, onClose, onChoose, random, weight }: Props) {
+export function Roll3Sheet({ visible, poolFor, getSession, onSession, playerCount, onClose, onChoose, random, weight }: Props) {
   const theme = useAppTheme();
   const c = theme.colors;
-  const friendsPlaying = who.playingFriends.length > 0;
-  const [count, setCount] = useState(2);
+  const [count, setCount] = useState(() => startingVoters(playerCount));
   const [games, setGames] = useState<GameEntry[]>([]);
   const [ballots, setBallots] = useState<Ballot[]>([]);
   const [ballot, setBallot] = useState<Ballot>(EMPTY_BALLOT);
   const [phase, setPhase] = useState<Phase>({ kind: 'setup' });
 
-  const names = useMemo(() => voterNames(who, count), [who, count]);
+  const names = useMemo(() => voterNames(count), [count]);
 
-  const start = useCallback(
-    (again: boolean) => {
-      const drawn = drawShortlist(pool, getSession(), 3, random, weight);
-      setGames(drawn.games);
-      onSession(drawn.session);
-      setBallots([]);
-      setBallot(EMPTY_BALLOT);
-      // "Roll 3 again" keeps the head count; a fresh opening asks it again.
-      setPhase(friendsPlaying || again ? { kind: 'vote', turn: 0 } : { kind: 'setup' });
-    },
-    [pool, random, weight, getSession, onSession, friendsPlaying]
-  );
+  // Only worked out while the sheet is up.
+  const pool = useMemo(() => (visible ? poolFor(count) : []), [visible, poolFor, count]);
 
-  // Each opening draws a fresh three.
+  // Draws a fresh three for this many players ("Roll 3 again" keeps the number).
+  const start = () => {
+    const drawn = drawShortlist(pool, getSession(), 3, random, weight);
+    if (drawn.games.length === 0) return;
+    setGames(drawn.games);
+    onSession(drawn.session);
+    setBallots([]);
+    setBallot(EMPTY_BALLOT);
+    setPhase({ kind: 'vote', turn: 0 });
+  };
+
+  // Each opening asks the number of players again, starting from the Players filter.
   useEffect(() => {
     if (!visible) return;
-    setCount(Math.max(2, Math.min(MAX_VOTERS, headcount ?? 2)));
-    start(false);
-    // Only on opening: the session changes as soon as we draw.
+    setCount(startingVoters(playerCount));
+    setPhase({ kind: 'setup' });
+    // Only on opening.
   }, [visible]);
 
   const nextTurn = () => {
@@ -133,10 +135,15 @@ export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcoun
                 </Text>
                 <StepButton label="More players" symbol="+" disabled={count >= MAX_VOTERS} onPress={() => setCount((n) => n + 1)} />
               </View>
+              <Text style={{ color: c.textSecondary, fontSize: 13, textAlign: 'center' }} accessibilityLiveRegion="polite">
+                {pool.length === 0
+                  ? `No games for ${count} ${count === 1 ? 'player' : 'players'} with these filters.`
+                  : `${pool.length} ${pool.length === 1 ? 'game' : 'games'} for ${count} ${count === 1 ? 'player' : 'players'}`}
+              </Text>
               <Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center' }}>
                 Pass the phone around. Each player hearts one game and/or vetoes one.
               </Text>
-              <PrimaryButton label="Start voting" onPress={() => setPhase({ kind: 'vote', turn: 0 })} />
+              <PrimaryButton label="Start voting" disabled={pool.length === 0} onPress={start} />
             </View>
           )}
 
@@ -188,7 +195,7 @@ export function Roll3Sheet({ visible, pool, getSession, onSession, who, headcoun
               games={games}
               byId={byId}
               onChoose={onChoose}
-              onAgain={() => start(true)}
+              onAgain={start}
             />
           )}
         </ScrollView>

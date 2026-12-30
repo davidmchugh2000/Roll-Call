@@ -2,6 +2,7 @@ import {
   EMPTY_BALLOT,
   ballotReady,
   drawShortlist,
+  startingVoters,
   tallyVotes,
   tieNote,
   toggleBallot,
@@ -122,16 +123,20 @@ describe('tallyVotes', () => {
   });
 });
 
-describe('voterNames', () => {
-  it("uses who's playing when friends are picked", () => {
-    expect(voterNames({ meIsPlaying: true, playingFriends: ['sam', 'alex'] }, 2)).toEqual(['You', 'sam', 'alex']);
-    expect(voterNames({ meIsPlaying: false, playingFriends: ['sam'] }, 4)).toEqual(['sam']);
+describe('startingVoters', () => {
+  it('is 2 on Any, else the Players filter, at most 12', () => {
+    expect(startingVoters(null)).toBe(2);
+    expect(startingVoters(1)).toBe(1);
+    expect(startingVoters(4)).toBe(4);
+    expect(startingVoters(99)).toBe(12);
   });
+});
 
-  it('numbers players when it is just you', () => {
-    expect(voterNames({ meIsPlaying: true, playingFriends: [] }, 3)).toEqual(['Player 1', 'Player 2', 'Player 3']);
-    expect(voterNames({ meIsPlaying: true, playingFriends: [] }, 0)).toEqual(['Player 1']);
-    expect(voterNames({ meIsPlaying: true, playingFriends: [] }, 99)).toHaveLength(12);
+describe('voterNames', () => {
+  it('numbers the players, 1 to 12', () => {
+    expect(voterNames(3)).toEqual(['Player 1', 'Player 2', 'Player 3']);
+    expect(voterNames(0)).toEqual(['Player 1']);
+    expect(voterNames(99)).toHaveLength(12);
   });
 });
 

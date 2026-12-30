@@ -194,7 +194,7 @@ export default function RollScreen() {
 
   // The games a roll picks from (who's playing, minus removed friends, and
   // the filters); also drives the count on the Roll button.
-  const { pool, hasAnyGames, leftOutByPoll, who, playerGames } = useRollPool();
+  const { pool, poolFor, hasAnyGames, leftOutByPoll, who, playerGames } = useRollPool();
   // Several people ticked while Players is on Any: offer to roll for that many.
   const headcount = playerCountForPeople(who) ?? 1;
   const offerHeadcount = playerCount === null && headcount > 1;
@@ -725,11 +725,10 @@ export default function RollScreen() {
           {!folded && rollControls}
           <Roll3Sheet
             visible={showRoll3}
-            pool={pool}
+            poolFor={poolFor}
             getSession={getSession}
             onSession={setSession}
-            who={who}
-            headcount={playerCount}
+            playerCount={playerCount}
             weight={weight}
             onClose={() => setShowRoll3(false)}
             onChoose={(g, opts) => {
