@@ -174,7 +174,7 @@ describe('Collection tab: worth line', () => {
     fetchMock.mockImplementation(answer([gone('1', 40), item('2', 10)]));
     const one = await note();
     expect(one).toContain('Worth about $50 via BoardGamePrices · 2 of 3 priced');
-    expect(one).toContain('Games never seen with a price are left out');
+    expect(one).toContain('Games with no price found are left out');
     expect(one).toContain('1 game is out of stock right now and counts at the most recent price found.');
 
     await act(() => tree!.unmount());

@@ -192,7 +192,7 @@ describe('sold out', () => {
 
   it("counts at the listing's price when never seen in stock, unless the user set one", () => {
     const e = { '7': entryFromInfo(soldOut(), US, NOW), '8': entryFromInfo(infoFor('8', [{ price: 5 }]), US, NOW) };
-    expect(e['7'].last!['withShipping|local']).toEqual({ price: 15, at: NOW, listed: true });
+    expect(e['7'].last!['withShipping|local']).toEqual({ price: 15, at: NOW, guess: true });
     expect(e['8']).not.toHaveProperty('last');
     expect(computeWorth(['7', '8'], e, US, 'withShipping', true)).toMatchObject({ total: 20, pricedCount: 2, ownedCount: 2, outOfStockCount: 1, unpricedIds: [] });
     // The user's own price still wins.
@@ -222,7 +222,7 @@ describe('sold out', () => {
     expect(worthOf(e)).toMatchObject({ total: 30, pricedCount: 1, outOfStockCount: 1, unpricedIds: [] });
     // So does a listing's price, when the listing goes.
     const listed = entryFromInfo(none(), US, NOW + 1, undefined, entryFromInfo(soldOut(), US, NOW));
-    expect(listed.last!['withShipping|local']).toEqual({ price: 15, at: NOW, listed: true });
+    expect(listed.last!['withShipping|local']).toEqual({ price: 15, at: NOW, guess: true });
   });
 
   it('uses the new price on a restock, and forgets the old one', () => {
@@ -243,7 +243,7 @@ describe('sold out', () => {
   it('carries nothing over from prices in another currency', () => {
     const eur = entryFromInfo(infoFor('7', [{ price: 99 }], 'EUR'), US, NOW);
     expect(entryFromInfo(none(), US, NOW + 1, undefined, eur)).not.toHaveProperty('last');
-    expect(entryFromInfo(soldOut(), US, NOW + 1, undefined, eur).last!['withShipping|local']).toEqual({ price: 15, at: NOW + 1, listed: true });
+    expect(entryFromInfo(soldOut(), US, NOW + 1, undefined, eur).last!['withShipping|local']).toEqual({ price: 15, at: NOW + 1, guess: true });
   });
 
   const depsFor = (info: () => PriceInfo, at: number) => ({
@@ -334,6 +334,51 @@ describe('sold out', () => {
     const entries = await priceCollection(['7'], US, () => undefined, undefined, { peek: async () => null, fetchBatch, now: () => NOW });
     expect(fetchBatch).toHaveBeenCalledTimes(1);
     expect(computeWorth(['7'], entries, US, 'withShipping', true)).toMatchObject({ total: 15, pricedCount: 1, outOfStockCount: 1, unpricedIds: [] });
+  });
+});
+
+describe('another edition or language standing in', () => {
+  const std = (stock: string, price = 30) => rawItem('7', [{ price, stock }]);
+  const deluxe = (stock = 'Y') => ({ ...rawItem('7', [{ price: 150, stock }], 2000), versions: ['Deluxe'] });
+  const german = { ...rawItem('7', [{ price: 9 }], 3000), versions: { lang: ['DE'] } };
+  const info = (...items: unknown[]) => parsePriceResponse(rawResponse(items), '7');
+  const worth = (e: ReturnType<typeof entryFromInfo>) => {
+    // Through storage too, as after a restart.
+    const saved = parseWorthEntries(JSON.parse(JSON.stringify({ v: 2, region: 'USD|US|US', entries: { '7': e } })), US);
+    expect(saved['7']).toEqual(e);
+    const w = computeWorth(['7'], saved, US, 'withShipping', true);
+    return [w.total, w.outOfStockCount];
+  };
+
+  it.each([['deluxe', deluxe()], ['foreign language', german]])("doesn't replace the game's own last price (%s copy)", (_n, other) => {
+    const first = entryFromInfo(info(std('Y'), other), US, NOW);
+    expect(worth(first)).toEqual([30, 0]);
+    const onlyOther = entryFromInfo(info(other), US, NOW + 1, undefined, first);
+    expect(worth(onlyOther)).toEqual([30, 1]);
+    // The wishlist and Deals still go by what is for sale.
+    expect(typeof onlyOther.p['withShipping|local']).toBe('number');
+    const back = entryFromInfo(info(std('N', 20), other), US, NOW + 2, undefined, onlyOther);
+    expect(worth(back)).toEqual([30, 1]);
+    expect(worth(entryFromInfo(info(), US, NOW + 3, undefined, back))).toEqual([30, 1]);
+    expect(worth(entryFromInfo(info(std('Y', 35)), US, NOW + 4, undefined, back))).toEqual([35, 0]);
+  });
+
+  it('counts while nothing better is known, and gives way to the game itself', () => {
+    const first = entryFromInfo(info(deluxe()), US, NOW);
+    expect(worth(first)).toEqual([150, 0]);
+    expect(worth(entryFromInfo(info(std('N', 20)), US, NOW + 1, undefined, first))).toEqual([20, 1]);
+    // Sold out itself: what it sold for.
+    const gone = entryFromInfo(info(deluxe('N')), US, NOW + 1, undefined, first);
+    expect(worth(gone)).toEqual([150, 1]);
+    expect(worth(entryFromInfo(info(std('Y')), US, NOW + 2, undefined, gone))).toEqual([30, 0]);
+  });
+
+  it("isn't a stand-in when the game's own title names that edition", () => {
+    const e = entryFromInfo(info(deluxe()), US, NOW, 'Foo: Deluxe Edition');
+    expect(e.standIn).toBeUndefined();
+    // The standard copy stands in for it instead.
+    const onlyStd = entryFromInfo(info(std('Y')), US, NOW + 1, 'Foo: Deluxe Edition', e);
+    expect(worth(onlyStd)).toEqual([150, 1]);
   });
 });
 

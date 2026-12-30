@@ -518,6 +518,17 @@ export function defaultEditionKey(items: PriceItem[], title?: string): string | 
 }
 
 /**
+ * True when a deal only stands in for the game: another edition than its own
+ * (see defaultEditionKey), or not in the user's languages. Deals falls back to
+ * these when nobody lists the game itself.
+ */
+export function isStandIn(deal: Deal, languages: string[], title?: string): boolean {
+  const label = title ? splitEdition(title).label : null;
+  const own = label ? editionFromLabel(label).key : STANDARD_EDITION.key;
+  return editionOf({ name: deal.itemName, edition: deal.edition }).key !== own || !isInLanguage(deal, languages);
+}
+
+/**
  * Offers for the game's own edition (see defaultEditionKey), in the user's
  * languages when there are any. A deluxe copy is another product at another
  * price, so it never stands in for the standard one while that is sold.
