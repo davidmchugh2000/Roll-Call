@@ -192,7 +192,7 @@ describe('sold out', () => {
 
   it("counts at the listing's price when never seen in stock, unless the user set one", () => {
     const e = { '7': entryFromInfo(soldOut(), US, NOW), '8': entryFromInfo(infoFor('8', [{ price: 5 }]), US, NOW) };
-    expect(e['7'].last!['withShipping|local']).toEqual({ price: 15, at: NOW, guess: true });
+    expect(e['7'].last!['withShipping|local']).toEqual({ price: 15, at: NOW, guess: 'listing' });
     expect(e['8']).not.toHaveProperty('last');
     expect(computeWorth(['7', '8'], e, US, 'withShipping', true)).toMatchObject({ total: 20, pricedCount: 2, ownedCount: 2, outOfStockCount: 1, unpricedIds: [] });
     // The user's own price still wins.
@@ -222,7 +222,7 @@ describe('sold out', () => {
     expect(worthOf(e)).toMatchObject({ total: 30, pricedCount: 1, outOfStockCount: 1, unpricedIds: [] });
     // So does a listing's price, when the listing goes.
     const listed = entryFromInfo(none(), US, NOW + 1, undefined, entryFromInfo(soldOut(), US, NOW));
-    expect(listed.last!['withShipping|local']).toEqual({ price: 15, at: NOW, guess: true });
+    expect(listed.last!['withShipping|local']).toEqual({ price: 15, at: NOW, guess: 'listing' });
   });
 
   it('uses the new price on a restock, and forgets the old one', () => {
@@ -243,7 +243,7 @@ describe('sold out', () => {
   it('carries nothing over from prices in another currency', () => {
     const eur = entryFromInfo(infoFor('7', [{ price: 99 }], 'EUR'), US, NOW);
     expect(entryFromInfo(none(), US, NOW + 1, undefined, eur)).not.toHaveProperty('last');
-    expect(entryFromInfo(soldOut(), US, NOW + 1, undefined, eur).last!['withShipping|local']).toEqual({ price: 15, at: NOW + 1, guess: true });
+    expect(entryFromInfo(soldOut(), US, NOW + 1, undefined, eur).last!['withShipping|local']).toEqual({ price: 15, at: NOW + 1, guess: 'listing' });
   });
 
   const depsFor = (info: () => PriceInfo, at: number) => ({
@@ -371,6 +371,15 @@ describe('another edition or language standing in', () => {
     const gone = entryFromInfo(info(deluxe('N')), US, NOW + 1, undefined, first);
     expect(worth(gone)).toEqual([150, 1]);
     expect(worth(entryFromInfo(info(std('Y')), US, NOW + 2, undefined, gone))).toEqual([30, 0]);
+  });
+
+  it("doesn't replace what the game's own sold-out listing said either", () => {
+    const first = entryFromInfo(info(std('N', 40)), US, NOW);
+    const onlyOther = entryFromInfo(info(deluxe()), US, NOW + 1, undefined, first);
+    expect(worth(onlyOther)).toEqual([40, 1]);
+    const gone = entryFromInfo(info(), US, NOW + 2, undefined, onlyOther);
+    expect(worth(gone)).toEqual([40, 1]);
+    expect(worth(entryFromInfo(info(std('Y')), US, NOW + 3, undefined, gone))).toEqual([30, 0]);
   });
 
   it("isn't a stand-in when the game's own title names that edition", () => {

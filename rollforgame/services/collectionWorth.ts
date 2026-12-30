@@ -76,8 +76,8 @@ export type LastPrice = {
   price: number;
   /** When that price was looked up. */
   at: number;
-  /** The game itself was never seen for sale at it: a sold-out listing's price, or another edition's. Gives way to a real one. */
-  guess?: true;
+  /** The game itself was never seen for sale at it: its own sold-out listing's price, or another edition's. Gives way to a real one. */
+  guess?: 'listing' | 'other';
 };
 export type WorthPrice = number | 'sold_out' | null;
 export type WorthEntries = Record<string, WorthEntry>;
@@ -160,7 +160,7 @@ export function entryFromInfo(info: PriceInfo, region: Region, now: number, titl
       if (forSale && other) standIn[k] = true;
       if (forSale && !other) continue;
       const seen = ownLastPrice(before, k);
-      const known = seen ?? (forSale ? undefined : guessedPrice(before, k, top && dealPrice(top, mode), other, now));
+      const known = seen ?? (forSale ? ownListing(before, k) : guessedPrice(before, k, top && dealPrice(top, mode), other, now));
       if (known) last[k] = known;
     }
   }
@@ -181,16 +181,24 @@ function ownLastPrice(before: WorthEntry | undefined, k: string): LastPrice | un
   return kept && !kept.guess ? kept : undefined;
 }
 
+/** What the game's own sold-out listing said, when that is all that was known. */
+function ownListing(before: WorthEntry | undefined, k: string): LastPrice | undefined {
+  const kept = before?.last?.[k];
+  return kept?.guess === 'listing' ? kept : undefined;
+}
+
 /**
  * The next best thing when the game itself was never seen for sale: its
- * sold-out listing's price, else what another edition last sold for, else
+ * sold-out listing's price (now, or as last seen), else what another edition last sold for, else
  * whatever was guessed before, else another edition's sold-out listing.
  */
 function guessedPrice(before: WorthEntry | undefined, k: string, listing: number | undefined, listingIsOther: boolean, now: number): LastPrice | undefined {
-  const listed: LastPrice | undefined = listing && listing > 0 ? { price: listing, at: now, guess: true } : undefined;
+  const listed: LastPrice | undefined = listing && listing > 0 ? { price: listing, at: now, guess: listingIsOther ? 'other' : 'listing' } : undefined;
   if (listed && !listingIsOther) return listed;
+  const own = ownListing(before, k);
+  if (own) return own;
   const price = before?.p[k];
-  if (before && typeof price === 'number') return { price, at: before.at, guess: true };
+  if (before && typeof price === 'number') return { price, at: before.at, guess: 'other' };
   return before?.last?.[k] ?? listed;
 }
 
@@ -287,7 +295,7 @@ export function parseWorthEntries(saved: unknown, region: Region): WorthEntries 
         if (typeof p[k] === 'number' && isPlainObject(raw.standIn) && raw.standIn[k] === true) standIn[k] = true;
         const l = isPlainObject(raw.last) ? raw.last[k] : undefined;
         if ((typeof p[k] !== 'number' || standIn[k]) && isPlainObject(l) && isNum(l.price) && l.price > 0 && isNum(l.at)) {
-          last[k] = { price: l.price, at: l.at, ...(l.guess === true && { guess: true }) };
+          last[k] = { price: l.price, at: l.at, ...((l.guess === 'listing' || l.guess === 'other') && { guess: l.guess }) };
         }
       }
     }
