@@ -36,9 +36,11 @@ import {
   bestDeals,
   dealPrice,
   isStandIn,
+  ownItemsOnly,
   fetchPricesBatch,
   peekPrices,
   PRICES_TTL_MS,
+  type Deal,
   type DealPriceMode,
   type PriceInfo,
   type Region,
@@ -81,6 +83,8 @@ export type LastPrice = {
   at: number;
   /** The game itself was never seen for sale at it: its own sold-out listing's price, or another edition's. Gives way to a real one. */
   guess?: 'listing' | 'other';
+  /** It could be bought at it on the last look, though Deals puts something else first. */
+  forSale?: true;
 };
 export type WorthPrice = number | 'sold_out' | null;
 export type WorthEntries = Record<string, WorthEntry>;
@@ -136,9 +140,12 @@ function topDeal(info: PriceInfo, region: Region, mode: DealPriceMode, localOnly
  * even the top deal is (it ranks last), null with no offers.
  */
 export function topDealPrice(info: PriceInfo, region: Region, mode: DealPriceMode, localOnly: boolean, title?: string): WorthPrice {
-  const top = topDeal(info, region, mode, localOnly, title);
-  if (!top) return null;
-  return top.stock === 'out_of_stock' ? 'sold_out' : dealPrice(top, mode);
+  return dealWorth(topDeal(info, region, mode, localOnly, title), mode);
+}
+
+function dealWorth(deal: Deal | undefined, mode: DealPriceMode): WorthPrice {
+  if (!deal) return null;
+  return deal.stock === 'out_of_stock' ? 'sold_out' : dealPrice(deal, mode);
 }
 
 /**
@@ -152,18 +159,27 @@ export function entryFromInfo(info: PriceInfo, region: Region, now: number, titl
   const p: Record<string, WorthPrice> = {};
   const last: Record<string, LastPrice> = {};
   const standIn: Record<string, true> = {};
+  const ownInfo = ownItemsOnly(info, region.languages, title);
   for (const mode of MODES) {
     for (const local of [true, false]) {
       const k = variantKey(mode, local);
-      const price = topDealPrice(info, region, mode, local, title);
-      p[k] = price === 'sold_out' || (price !== null && price > 0) ? price : null;
       const top = topDeal(info, region, mode, local, title);
-      const other = !!top && isStandIn(top, region.languages, title);
+      const price = dealWorth(top, mode);
+      p[k] = price === 'sold_out' || (price !== null && price > 0) ? price : null;
       const forSale = typeof p[k] === 'number';
-      if (forSale && other) standIn[k] = true;
-      if (forSale && !other) continue;
-      const seen = ownLastPrice(before, k, forSale);
-      const known = seen ?? (forSale ? ownListing(before, k) : guessedPrice(before, k, top && dealPrice(top, mode), other, now));
+      if (forSale && !isStandIn({ ...top, name: top.itemName }, region.languages, title)) continue;
+      if (forSale) standIn[k] = true;
+      // Deals' first offer isn't a copy of the game one can buy, but another listing may be.
+      const own = topDeal(ownInfo, region, mode, local, title);
+      const ownPrice = dealWorth(own, mode);
+      if (typeof ownPrice === 'number' && ownPrice > 0) {
+        last[k] = { price: ownPrice, at: now, forSale: true };
+        continue;
+      }
+      const listing = own ?? (forSale ? undefined : top);
+      const known =
+        ownLastPrice(before, k, forSale) ??
+        guessedPrice(before, k, listing && dealPrice(listing, mode), !own, now, forSale);
       if (known) last[k] = known;
     }
   }
@@ -185,28 +201,32 @@ function ownLastPrice(before: WorthEntry | undefined, k: string, standInForSale:
   const price = before?.p[k];
   if (before && typeof price === 'number' && !before.standIn?.[k] && (before.standIn || !standInForSale)) return { price, at: before.at };
   const kept = before?.last?.[k];
-  return kept && !kept.guess ? kept : undefined;
-}
-
-/** What the game's own sold-out listing said, when that is all that was known. */
-function ownListing(before: WorthEntry | undefined, k: string): LastPrice | undefined {
-  const kept = before?.last?.[k];
-  return kept?.guess === 'listing' ? kept : undefined;
+  return kept && !kept.guess ? { price: kept.price, at: kept.at } : undefined;
 }
 
 /**
  * The next best thing when the game itself was never seen for sale: its
- * sold-out listing's price (now, or as last seen), else what another edition last sold for, else
- * whatever was guessed before, else another edition's sold-out listing.
+ * sold-out listing's price (now, or as last seen), else what another edition
+ * last sold for, else whatever was guessed before, else another edition's
+ * sold-out listing. With a stand-in for sale only the game's own listing will
+ * do: today's stand-in price beats an old one.
  */
-function guessedPrice(before: WorthEntry | undefined, k: string, listing: number | undefined, listingIsOther: boolean, now: number): LastPrice | undefined {
+function guessedPrice(
+  before: WorthEntry | undefined,
+  k: string,
+  listing: number | undefined,
+  listingIsOther: boolean,
+  now: number,
+  standInForSale: boolean
+): LastPrice | undefined {
   const listed: LastPrice | undefined = listing && listing > 0 ? { price: listing, at: now, guess: listingIsOther ? 'other' : 'listing' } : undefined;
   if (listed && !listingIsOther) return listed;
-  const own = ownListing(before, k);
-  if (own) return own;
+  const kept = before?.last?.[k];
+  if (kept?.guess === 'listing') return kept;
+  if (standInForSale) return undefined;
   const price = before?.p[k];
   if (before && typeof price === 'number') return { price, at: before.at, guess: 'other' };
-  return before?.last?.[k] ?? listed;
+  return kept ?? listed;
 }
 
 function isFresh(entry: WorthEntry, now: number): boolean {
@@ -259,14 +279,14 @@ export function computeWorth(
     const entry = entries[id];
     const usable = entry && entry.currency === region.currency ? entry : undefined;
     const now = usable?.p[key];
-    // `last` is there only when the game itself isn't for sale; it beats a deluxe copy's price.
+    // `last` is there only when Deals' first offer isn't the game itself; it beats a deluxe copy's price.
     const price = usable?.last?.[key]?.price ?? now;
     if (typeof price !== 'number' || !(price > 0)) {
       // Only games it was asked about: one a failed run never reached isn't "no offer".
       if (entry) unpricedIds.push(id);
       continue;
     }
-    if (usable?.last?.[key]) outOfStockCount++;
+    if (usable?.last?.[key] && !usable.last[key].forSale) outOfStockCount++;
     cents += Math.round(price * 100);
     pricedCount++;
   }
@@ -302,7 +322,7 @@ export function parseWorthEntries(saved: unknown, region: Region): WorthEntries 
         if (typeof p[k] === 'number' && isPlainObject(raw.standIn) && raw.standIn[k] === true) standIn[k] = true;
         const l = isPlainObject(raw.last) ? raw.last[k] : undefined;
         if ((typeof p[k] !== 'number' || standIn[k]) && isPlainObject(l) && isNum(l.price) && l.price > 0 && isNum(l.at)) {
-          last[k] = { price: l.price, at: l.at, ...((l.guess === 'listing' || l.guess === 'other') && { guess: l.guess }) };
+          last[k] = { price: l.price, at: l.at, ...((l.guess === 'listing' || l.guess === 'other') && { guess: l.guess }), ...(l.forSale === true && { forSale: true }) };
         }
       }
     }

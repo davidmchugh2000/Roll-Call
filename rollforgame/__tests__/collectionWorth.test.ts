@@ -411,10 +411,32 @@ describe('another edition or language standing in', () => {
   it("isn't a stand-in when the game's own title names that edition", () => {
     const e = entryFromInfo(info(deluxe()), US, NOW, 'Foo: Deluxe Edition');
     expect(e.standIn).toEqual({});
-    // The standard copy stands in for it instead.
-    const onlyStd = entryFromInfo(info(std('Y')), US, NOW + 1, 'Foo: Deluxe Edition', e);
-    expect(worth(onlyStd)).toEqual([150, 1]);
+    // Nor is a copy without a label, or with part of the name: it is listed under that game's own id.
+    for (const item of [std('Y'), { ...rawItem('7', [{ price: 30 }], 5000), versions: ['Deluxe Artisan'] }]) {
+      expect(worth(entryFromInfo(info(item), US, NOW + 1, 'Foo: Deluxe Edition', e))).toEqual([30, 0]);
+    }
   });
+
+  it('counts a labelled copy that is for sale beside a sold-out plain one, or a deluxe one', () => {
+    const first = entryFromInfo(info(std('Y', 40)), US, NOW);
+    for (const other of [std('N', 41), deluxe(), { ...rawItem('7', [{ price: 5, country: 'DE' }], 6000) }]) {
+      const next = entryFromInfo(info(other, labelled(47)), US, NOW + 1, undefined, first);
+      expect(worth(next)).toEqual([47, 0]);
+      const later = entryFromInfo(info(other, labelled(60)), US, NOW + 2, undefined, next);
+      expect(worth(later)).toEqual([60, 0]);
+      // Gone: what it last sold for.
+      expect(worth(entryFromInfo(info(std('N', 41)), US, NOW + 3, undefined, later))).toEqual([60, 1]);
+    }
+  });
+
+  it.each(['Gamefound All-In Exclusive Deluxe Edition', 'A Very Long Publisher Name 10th Anniversary Edition', 'KS', 'CE', 'Big Box'])(
+    'knows %s for another edition',
+    (label) => {
+      const first = entryFromInfo(info(std('Y', 40)), US, NOW);
+      const special = { ...rawItem('7', [{ price: 200 }], 2000), versions: [label] };
+      expect(worth(entryFromInfo(info(special), US, NOW + 1, undefined, first))).toEqual([40, 1]);
+    }
+  );
 });
 
 describe('saved entries', () => {

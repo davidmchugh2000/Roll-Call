@@ -518,17 +518,30 @@ export function defaultEditionKey(items: PriceItem[], title?: string): string | 
 }
 
 /**
- * True when a deal only stands in for the game: another edition than its own
- * (see defaultEditionKey), or not in the user's languages. Deals falls back to
- * these when nobody lists the game itself. For an ordinary game only a known
- * special edition is another one: a label we can't read is often just a
- * printing's name.
+ * True when an item only stands in for the game: a special edition that the
+ * game's own title doesn't name, or a copy not in the user's languages. Deals
+ * falls back to these when nobody lists the game itself. A label we can't read
+ * is often just a printing's name, so it counts as the game.
  */
-export function isStandIn(deal: Deal, languages: string[], title?: string): boolean {
-  if (!isInLanguage(deal, languages)) return true;
+export function isStandIn(item: Pick<PriceItem, 'name' | 'edition' | 'languages'>, languages: string[], title?: string): boolean {
+  if (!isInLanguage(item, languages)) return true;
+  if (!isSpecialEdition(item)) return false;
   const label = title ? splitEdition(title).label : null;
-  const edition = editionOf({ name: deal.itemName, edition: deal.edition });
-  return label ? edition.key !== editionFromLabel(label).key : isSpecialEdition(edition);
+  if (!label) return true;
+  // "Anniversary" is the "10th Anniversary" its title names.
+  const own = editionFromLabel(label).key.split(' ');
+  return !editionOf(item).key.split(' ').some((w) => own.includes(w));
+}
+
+/**
+ * Only the items that are the game itself (see isStandIn), with their edition
+ * names taken off so bestDeals ranks them all together.
+ */
+export function ownItemsOnly(info: PriceInfo, languages: string[], title?: string): PriceInfo {
+  return {
+    ...info,
+    items: info.items.filter((it) => !isStandIn(it, languages, title)).map((it) => ({ ...it, name: '', edition: undefined })),
+  };
 }
 
 /**
