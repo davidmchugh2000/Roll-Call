@@ -382,9 +382,35 @@ describe('another edition or language standing in', () => {
     expect(worth(entryFromInfo(info(std('Y')), US, NOW + 3, undefined, gone))).toEqual([30, 0]);
   });
 
+  // Pandemic, Dec 30 2026: the only English copy for sale was labelled "A New Challenge (2013 version)".
+  const labelled = (price: number) => ({ ...rawItem('7', [{ price }], 4000), versions: { version: ['A New Challenge (2013 version)'], lang: ['GB'] } });
+
+  it('takes a printing whose label it cannot read for the game itself', () => {
+    const first = entryFromInfo(info(std('Y', 40)), US, NOW);
+    const next = entryFromInfo(info(labelled(46.89)), US, NOW + 1, undefined, first);
+    expect(worth(next)).toEqual([46.89, 0]);
+    expect(worth(entryFromInfo(info(labelled(50)), US, NOW + 2, undefined, next))).toEqual([50, 0]);
+  });
+
+  it.each([['deluxe', deluxe()], ['foreign language', german], ['labelled', labelled(46.89)]])(
+    "doesn't freeze a price an older version saved for a %s copy still for sale",
+    (_n, item) => {
+      const { standIn: _s, ...old } = entryFromInfo(info(item), US, NOW);
+      const next = entryFromInfo(info(item), US, NOW + 1, undefined, old);
+      expect(worth(next)[1]).toBe(0);
+      const p = { ...item, prices: ((item as { prices?: unknown }).prices as Record<string, unknown>[]).map((o) => ({ ...o, price: 77, product: 77 })) };
+      expect(worth(entryFromInfo(info(p), US, NOW + 2, undefined, next))).toEqual([77, 0]);
+    }
+  );
+
+  it('keeps a price an older version saved once the game sells out', () => {
+    const { standIn: _s, ...old } = entryFromInfo(info(std('Y')), US, NOW);
+    expect(worth(entryFromInfo(info(std('N', 20)), US, NOW + 1, undefined, old))).toEqual([30, 1]);
+  });
+
   it("isn't a stand-in when the game's own title names that edition", () => {
     const e = entryFromInfo(info(deluxe()), US, NOW, 'Foo: Deluxe Edition');
-    expect(e.standIn).toBeUndefined();
+    expect(e.standIn).toEqual({});
     // The standard copy stands in for it instead.
     const onlyStd = entryFromInfo(info(std('Y')), US, NOW + 1, 'Foo: Deluxe Edition', e);
     expect(worth(onlyStd)).toEqual([150, 1]);

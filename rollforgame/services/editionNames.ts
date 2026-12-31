@@ -264,6 +264,16 @@ export function editionOf(item: { name?: string; edition?: string }): Edition {
   return byName.key === byLabel.key ? byLabel : byName;
 }
 
+/**
+ * True when an edition's name has a word for another product in it ("Deluxe",
+ * "10th Anniversary", "Big Box"). A label the vocabulary doesn't know ("A New
+ * Challenge", an ordinary printing of Pandemic) says nothing either way.
+ */
+export function isSpecialEdition(edition: Edition): boolean {
+  const words = tokenize(edition.label).map((t) => t.word);
+  return words.some((_, i) => namingUnit(words, i + 1) > 0);
+}
+
 /** The edition for a sentence: "Deluxe edition", "Complete Collection". */
 export function editionPhrase(label: string): string {
   return /(edition|collection|box|set)$/i.test(label) ? label : `${label} edition`;

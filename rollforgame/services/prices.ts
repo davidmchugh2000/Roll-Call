@@ -21,7 +21,7 @@
  * data is shown, and present it with the returned `logo` and `sitename`.
  */
 import { cachedFetch, createDeviceCache, type Fetched } from './deviceCache';
-import { editionFromLabel, editionOf, splitEdition, STANDARD_EDITION } from './editionNames';
+import { editionFromLabel, editionOf, isSpecialEdition, splitEdition, STANDARD_EDITION } from './editionNames';
 
 const API_URL = 'https://boardgameprices.com/api/info';
 /** Identifies the app to BoardGamePrices.com (they ask for "a URL to your site"). */
@@ -520,12 +520,15 @@ export function defaultEditionKey(items: PriceItem[], title?: string): string | 
 /**
  * True when a deal only stands in for the game: another edition than its own
  * (see defaultEditionKey), or not in the user's languages. Deals falls back to
- * these when nobody lists the game itself.
+ * these when nobody lists the game itself. For an ordinary game only a known
+ * special edition is another one: a label we can't read is often just a
+ * printing's name.
  */
 export function isStandIn(deal: Deal, languages: string[], title?: string): boolean {
+  if (!isInLanguage(deal, languages)) return true;
   const label = title ? splitEdition(title).label : null;
-  const own = label ? editionFromLabel(label).key : STANDARD_EDITION.key;
-  return editionOf({ name: deal.itemName, edition: deal.edition }).key !== own || !isInLanguage(deal, languages);
+  const edition = editionOf({ name: deal.itemName, edition: deal.edition });
+  return label ? edition.key !== editionFromLabel(label).key : isSpecialEdition(edition);
 }
 
 /**

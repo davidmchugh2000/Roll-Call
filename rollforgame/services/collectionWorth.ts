@@ -69,7 +69,10 @@ export type WorthEntry = {
   p: Record<string, WorthPrice>;
   /** The most recent price per `variantKey`, where `p` has none or only a stand-in's. */
   last?: Record<string, LastPrice>;
-  /** Variants whose `p` is for another edition or language, as nobody lists the game itself (isStandIn). */
+  /**
+   * Variants whose `p` is for another edition or language, as nobody lists the
+   * game itself (isStandIn). Missing on entries saved before this was kept.
+   */
   standIn?: Record<string, true>;
 };
 export type LastPrice = {
@@ -159,7 +162,7 @@ export function entryFromInfo(info: PriceInfo, region: Region, now: number, titl
       const forSale = typeof p[k] === 'number';
       if (forSale && other) standIn[k] = true;
       if (forSale && !other) continue;
-      const seen = ownLastPrice(before, k);
+      const seen = ownLastPrice(before, k, forSale);
       const known = seen ?? (forSale ? ownListing(before, k) : guessedPrice(before, k, top && dealPrice(top, mode), other, now));
       if (known) last[k] = known;
     }
@@ -169,14 +172,18 @@ export function entryFromInfo(info: PriceInfo, region: Region, now: number, titl
     currency: info.currency,
     p,
     ...(Object.keys(last).length > 0 && { last }),
-    ...(Object.keys(standIn).length > 0 && { standIn }),
+    standIn,
   };
 }
 
-/** The last price the game itself was for sale at. */
-function ownLastPrice(before: WorthEntry | undefined, k: string): LastPrice | undefined {
+/**
+ * The last price the game itself was for sale at. An older version didn't save
+ * whether a price was a stand-in's. With only a stand-in for sale now
+ * (`standInForSale`) it likely was one, so today's price counts instead.
+ */
+function ownLastPrice(before: WorthEntry | undefined, k: string, standInForSale: boolean): LastPrice | undefined {
   const price = before?.p[k];
-  if (before && typeof price === 'number' && !before.standIn?.[k]) return { price, at: before.at };
+  if (before && typeof price === 'number' && !before.standIn?.[k] && (before.standIn || !standInForSale)) return { price, at: before.at };
   const kept = before?.last?.[k];
   return kept && !kept.guess ? kept : undefined;
 }
@@ -304,7 +311,7 @@ export function parseWorthEntries(saved: unknown, region: Region): WorthEntries 
       currency: raw.currency,
       p,
       ...(Object.keys(last).length > 0 && { last }),
-      ...(Object.keys(standIn).length > 0 && { standIn }),
+      ...(isPlainObject(raw.standIn) && { standIn }),
     };
   }
   return out;
