@@ -10,8 +10,9 @@ import { DiceIcon } from '@/components/DiceIcon';
 export type UnpricedGame = { bggId: string; title: string; thumbnail: string };
 
 /**
- * A sheet listing games BoardGamePrices has no price for, sold-out ones
- * included (collection worth and the wishlist). Each row opens the game page; `onOpen` gets the id after
+ * A sheet listing games BoardGamePrices has no price for (collection worth,
+ * where a sold-out game with a known price isn't one, and the wishlist, where
+ * sold-out ones are). Each row opens the game page; `onOpen` gets the id after
  * the sheet starts closing. "Add price" sets the user's own price over the
  * list; the game then drops out of `games`.
  */

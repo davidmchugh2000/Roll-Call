@@ -156,8 +156,32 @@ describe('Collection tab: worth line', () => {
     await act(() => byLabelStart('Collection worth')[0].props.onPress());
     expect(textOf(tree!)).toContain('An estimate');
     expect(textOf(tree!)).toContain('BoardGamePrices.com');
+    expect(textOf(tree!)).not.toContain('out of stock');
     await act(() => byLabel('Open BoardGamePrices.com')[0].props.onPress());
     expect(open).toHaveBeenCalledWith('https://boardgameprices.com');
+  });
+
+  it('says how many count at their most recent price because they are out of stock', async () => {
+    useSettingsStore.setState({ showCollectionWorth: true });
+    const gone = (ext: string, price: number) => ({ ...item(ext, price), prices: [{ ...item(ext, price).prices[0], stock: 'N' }] });
+    const answer = (items: unknown[]) => async () => ({ ok: true, status: 200, json: async () => ({ currency: 'USD', items }) });
+    const note = async () => {
+      await mount(<CollectionScreen />);
+      await act(() => byLabelStart('Collection worth')[0].props.onPress());
+      return textOf(tree!);
+    };
+
+    fetchMock.mockImplementation(answer([gone('1', 40), item('2', 10)]));
+    const one = await note();
+    expect(one).toContain('Worth about $50 via BoardGamePrices · 2 of 3 priced');
+    expect(one).toContain('Games with no price found are left out');
+    expect(one).toContain('1 game is out of stock right now and counts at the most recent price found.');
+
+    await act(() => tree!.unmount());
+    await AsyncStorage.clear();
+    resetCollectionWorthCache();
+    fetchMock.mockImplementation(answer([gone('1', 40), gone('2', 10)]));
+    expect(await note()).toContain('2 games are out of stock right now and count at the most recent price found.');
   });
 
   it('a second tap closes the note, on the line or on the note itself', async () => {

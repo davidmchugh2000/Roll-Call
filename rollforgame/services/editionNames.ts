@@ -264,6 +264,18 @@ export function editionOf(item: { name?: string; edition?: string }): Edition {
   return byName.key === byLabel.key ? byLabel : byName;
 }
 
+/**
+ * True when an item's name or label has a word for another product in it
+ * ("Deluxe", "10th Anniversary", "Big Box"). A label the vocabulary doesn't
+ * know ("A New Challenge", an ordinary printing of Pandemic) says nothing
+ * either way. Reads the whole label, not the chip's shortened one.
+ */
+export function isSpecialEdition(item: { name?: string; edition?: string }): boolean {
+  if (splitEdition(item.name ?? '').label) return true;
+  const words = tokenize(item.edition ?? '').map((t) => (has(SHORT_LABELS, t.word) ? SHORT_LABELS[t.word] : t.word));
+  return words.some((_, i) => namingUnit(words, i + 1) > 0);
+}
+
 /** The edition for a sentence: "Deluxe edition", "Complete Collection". */
 export function editionPhrase(label: string): string {
   return /(edition|collection|box|set)$/i.test(label) ? label : `${label} edition`;

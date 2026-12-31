@@ -21,7 +21,7 @@
  * data is shown, and present it with the returned `logo` and `sitename`.
  */
 import { cachedFetch, createDeviceCache, type Fetched } from './deviceCache';
-import { editionFromLabel, editionOf, splitEdition, STANDARD_EDITION } from './editionNames';
+import { editionFromLabel, editionOf, isSpecialEdition, splitEdition, STANDARD_EDITION } from './editionNames';
 
 const API_URL = 'https://boardgameprices.com/api/info';
 /** Identifies the app to BoardGamePrices.com (they ask for "a URL to your site"). */
@@ -515,6 +515,33 @@ export function defaultEditionKey(items: PriceItem[], title?: string): string | 
   const own = label ? editionFromLabel(label).key : STANDARD_EDITION.key;
   if (keys.has(own)) return own;
   return keys.has(STANDARD_EDITION.key) ? STANDARD_EDITION.key : null;
+}
+
+/**
+ * True when an item only stands in for the game: a special edition that the
+ * game's own title doesn't name, or a copy not in the user's languages. Deals
+ * falls back to these when nobody lists the game itself. A label we can't read
+ * is often just a printing's name, so it counts as the game.
+ */
+export function isStandIn(item: Pick<PriceItem, 'name' | 'edition' | 'languages'>, languages: string[], title?: string): boolean {
+  if (!isInLanguage(item, languages)) return true;
+  if (!isSpecialEdition(item)) return false;
+  const label = title ? splitEdition(title).label : null;
+  if (!label) return true;
+  // "Anniversary" is the "10th Anniversary" its title names.
+  const own = editionFromLabel(label).key.split(' ');
+  return !editionOf(item).key.split(' ').some((w) => own.includes(w));
+}
+
+/**
+ * Only the items that are the game itself (see isStandIn), with their edition
+ * names taken off so bestDeals ranks them all together.
+ */
+export function ownItemsOnly(info: PriceInfo, languages: string[], title?: string): PriceInfo {
+  return {
+    ...info,
+    items: info.items.filter((it) => !isStandIn(it, languages, title)).map((it) => ({ ...it, name: '', edition: undefined })),
+  };
 }
 
 /**

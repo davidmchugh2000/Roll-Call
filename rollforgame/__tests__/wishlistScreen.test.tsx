@@ -290,12 +290,21 @@ describe('Sold out games', () => {
     expect(textOf(tree!)).not.toContain('Best offer found');
   });
 
-  it('collection worth leaves it out', async () => {
+  it('still says "Sold out" for a game whose last in-stock price is remembered', async () => {
+    const all = (v: unknown) => ({ 'withShipping|local': v, 'withShipping|all': v, 'withoutShipping|local': v, 'withoutShipping|all': v });
+    const entry = { at: Date.now(), currency: 'USD', p: all('sold_out'), last: all({ price: 45.5, at: Date.now() - 1000 }) };
+    await AsyncStorage.setItem('@rfg/collectionWorth', JSON.stringify({ v: 2, region: 'USD|US|US', entries: { '266192': entry } }));
+    await mount(<WishlistScreen />);
+    expect(byLabel('Wingspan, 2019, sold out').length).toBeGreaterThan(0);
+    expect(textOf(tree!)).not.toContain('$45');
+  });
+
+  it("collection worth counts it at the listing's price", async () => {
     answer([offer('174430', 120), soldOut('1', 30)]);
     useSettingsStore.setState({ showCollectionWorth: true });
     useCollectionStore.setState({ games: [game('1', { title: 'Azul' }), game('174430', { title: 'Gloomhaven' })] });
     await mount(<CollectionScreen />);
-    expect(textOf(tree!)).toContain('Worth about $120 via BoardGamePrices · 1 of 2 priced');
+    expect(textOf(tree!)).toContain('Worth about $150 via BoardGamePrices · 2 of 2 priced');
   });
 });
 
