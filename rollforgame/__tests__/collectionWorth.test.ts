@@ -403,6 +403,16 @@ describe('another edition or language standing in', () => {
     }
   );
 
+  it("doesn't freeze it either when that copy sells out and comes back", () => {
+    const { standIn: _s, ...old } = entryFromInfo(info(deluxe()), US, NOW);
+    for (const nothing of [info(deluxe('N')), info()]) {
+      const gone = entryFromInfo(nothing, US, NOW + 1, undefined, old);
+      expect(worth(gone)).toEqual([150, 1]);
+      const back = { ...rawItem('7', [{ price: 100 }], 2000), versions: ['Deluxe'] };
+      expect(worth(entryFromInfo(info(back), US, NOW + 2, undefined, gone))).toEqual([100, 0]);
+    }
+  });
+
   it('keeps a price an older version saved once the game sells out', () => {
     const { standIn: _s, ...old } = entryFromInfo(info(std('Y')), US, NOW);
     expect(worth(entryFromInfo(info(std('N', 20)), US, NOW + 1, undefined, old))).toEqual([30, 1]);

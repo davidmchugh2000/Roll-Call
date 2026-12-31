@@ -81,8 +81,12 @@ export type LastPrice = {
   price: number;
   /** When that price was looked up. */
   at: number;
-  /** The game itself was never seen for sale at it: its own sold-out listing's price, or another edition's. Gives way to a real one. */
-  guess?: 'listing' | 'other';
+  /**
+   * The game itself was not surely seen for sale at it: its own sold-out
+   * listing's price, another edition's, or one an older version saved without
+   * saying which. Gives way to a real one.
+   */
+  guess?: 'listing' | 'other' | 'unsure';
   /** It could be bought at it on the last look, though Deals puts something else first. */
   forSale?: true;
 };
@@ -194,14 +198,20 @@ export function entryFromInfo(info: PriceInfo, region: Region, now: number, titl
 
 /**
  * The last price the game itself was for sale at. An older version didn't save
- * whether a price was a stand-in's. With only a stand-in for sale now
- * (`standInForSale`) it likely was one, so today's price counts instead.
+ * whether a price was a stand-in's, so its prices are 'unsure': with only a
+ * stand-in for sale (`standInForSale`) it likely was one, and today's price
+ * counts instead.
  */
 function ownLastPrice(before: WorthEntry | undefined, k: string, standInForSale: boolean): LastPrice | undefined {
   const price = before?.p[k];
-  if (before && typeof price === 'number' && !before.standIn?.[k] && (before.standIn || !standInForSale)) return { price, at: before.at };
-  const kept = before?.last?.[k];
-  return kept && !kept.guess ? { price: kept.price, at: kept.at } : undefined;
+  let seen: LastPrice | undefined;
+  if (before && typeof price === 'number' && !before.standIn?.[k]) {
+    seen = { price, at: before.at, ...(!before.standIn && { guess: 'unsure' as const }) };
+  } else {
+    const kept = before?.last?.[k];
+    if (kept && (!kept.guess || kept.guess === 'unsure')) seen = { price: kept.price, at: kept.at, ...(kept.guess && { guess: kept.guess }) };
+  }
+  return seen?.guess && standInForSale ? undefined : seen;
 }
 
 /**
@@ -322,7 +332,7 @@ export function parseWorthEntries(saved: unknown, region: Region): WorthEntries 
         if (typeof p[k] === 'number' && isPlainObject(raw.standIn) && raw.standIn[k] === true) standIn[k] = true;
         const l = isPlainObject(raw.last) ? raw.last[k] : undefined;
         if ((typeof p[k] !== 'number' || standIn[k]) && isPlainObject(l) && isNum(l.price) && l.price > 0 && isNum(l.at)) {
-          last[k] = { price: l.price, at: l.at, ...((l.guess === 'listing' || l.guess === 'other') && { guess: l.guess }), ...(l.forSale === true && { forSale: true }) };
+          last[k] = { price: l.price, at: l.at, ...((l.guess === 'listing' || l.guess === 'other' || l.guess === 'unsure') && { guess: l.guess }), ...(l.forSale === true && { forSale: true }) };
         }
       }
     }
